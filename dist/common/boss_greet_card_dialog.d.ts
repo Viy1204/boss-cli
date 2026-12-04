@@ -29,6 +29,35 @@ export type GreetCardDialogState = {
 export declare function readGreetCardDialog(page: Page): Promise<GreetCardDialogState>;
 /** 轮询等待弹层出现并渲染完；超时返回最后一次读到的状态。 */
 export declare function waitForGreetCardDialog(page: Page, timeoutMs: number): Promise<GreetCardDialogState>;
+export type SearchPoolOverlayDiagnostic = {
+    scope: 'top' | 'frame';
+    classes: string;
+    title: string;
+    buttons: string[];
+    excerpt: string;
+    closable: boolean;
+};
+export type SearchPoolPostClickOutcome = {
+    kind: 'dialog';
+    dialog: GreetCardDialogState;
+} | {
+    kind: 'promo';
+    overlay: SearchPoolOverlayDiagnostic;
+} | {
+    kind: 'unknown_overlay';
+    overlay: SearchPoolOverlayDiagnostic;
+} | {
+    kind: 'none';
+};
+export declare function sanitizeDiagnosticText(text: string, redactions?: string[]): string;
+export declare function sanitizeOverlayDiagnostic(raw: Partial<SearchPoolOverlayDiagnostic>, redactions?: string[]): SearchPoolOverlayDiagnostic;
+export declare function formatOverlayDiagnostic(overlay: SearchPoolOverlayDiagnostic): string;
+export declare function snapshotVisibleSearchPoolOverlays(page: Page): Promise<string[]>;
+export declare function waitForSearchPoolPostClickOutcome(page: Page, timeoutMs: number, opts?: {
+    ignoreKeys?: string[];
+    redactions?: string[];
+}): Promise<SearchPoolPostClickOutcome>;
+export declare function closeSearchPoolOverlay(page: Page, overlay: SearchPoolOverlayDiagnostic): Promise<boolean>;
 /** 在弹层内按关键字模糊选职位；不传或没匹配上时保持平台预选项不动。 */
 export declare function selectGreetCardDialogJob(page: Page, keyword: string): Promise<string>;
 /**
