@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
-import { SEARCH_CANDIDATE_READER_SCRIPT, VALIDATE_SEARCH_SNAPSHOT_SCRIPT, cancelGreetCardDialog, confirmGreetCardDialog, readGreetCardDialog, renderGreetCardDialog, selectGreetCardDialogJob, validatedSearchSelectionScript, waitForGreetCardDialog, } from '../common/boss_greet_card_dialog.js';
+import { SEARCH_CANDIDATE_READER_SCRIPT, VALIDATE_SEARCH_SNAPSHOT_SCRIPT, cancelGreetCardDialog, closeSearchPoolOverlay, confirmGreetCardDialog, formatOverlayDiagnostic, readGreetCardDialog, renderGreetCardDialog, sanitizeDiagnosticText, selectGreetCardDialogJob, snapshotVisibleSearchPoolOverlays, validatedSearchSelectionScript, waitForSearchPoolPostClickOutcome, } from '../common/boss_greet_card_dialog.js';
 /** 点「畅聊卡」后等确认弹层出现**并渲染完**（职位列表是异步拉的）的最长时间 */
 const GREET_CARD_DIALOG_WAIT_MS = 12_000;
 const SEARCH_FRAME_READY_TIMEOUT_MS = 18_000;
@@ -1652,6 +1652,49 @@ function renderNormalSearchCandidates(candidates, meta) {
     });
     return lines.join('\n');
 }
+function formatGreetDialogFailureDetail(state, redactions) {
+    const sanitized = sanitizeDiagnosticText(state.text, redactions);
+    const excerpt = sanitized.length <= 160 ? sanitized : `${sanitized.slice(0, 159)}…`;
+    return `disabled=${state.confirmDisabled}${excerpt ? `；摘要=${excerpt}` : ''}`;
+}
+async function handleNonDialogPostClickOutcome(page, outcome, opts) {
+    if (outcome.kind === 'promo') {
+        const closed = await closeSearchPoolOverlay(page, outcome.overlay);
+        const diag = formatOverlayDiagnostic(outcome.overlay);
+        if (opts.dryRun) {
+            return [
+                opts.head,
+                `⚠️ 点击后出现 VIP/推广弹层（非确认弹层）：${diag}`,
+                closed
+                    ? '已安全关闭该 VIP/推广弹层（未点击开通/权益按钮），未做进一步操作。'
+                    : '⚠️ 未找到可安全关闭的关闭按钮（未点击开通/权益按钮），请人工在浏览器处理。',
+            ].join('\n');
+        }
+        const closeNote = closed
+            ? '已安全关闭该弹层（未点击开通按钮）'
+            : '未能自动关闭该弹层（未点击开通按钮）';
+        throw new Error(`点击后出现 VIP/推广弹层，已停止操作（${diag}）；${closeNote}；未确认、未切卡、未重试。`);
+    }
+    if (outcome.kind === 'unknown_overlay') {
+        const diag = formatOverlayDiagnostic(outcome.overlay);
+        if (opts.dryRun) {
+            return [
+                opts.head,
+                `⚠️ 点击后出现未识别弹层（非确认弹层）：${diag}`,
+                '未点击该弹层内任何按钮，未做进一步操作。请人工在浏览器确认当前状态。',
+            ].join('\n');
+        }
+        throw new Error(`点击后出现未识别弹层，未点击其中任何按钮（${diag}）；未确认、未切卡、未重试。`);
+    }
+    if (opts.retry) {
+        throw new Error('切卡后未出现畅聊卡确认弹层；未确认、未继续重试。');
+    }
+    return [
+        opts.head,
+        '⚠️ 点击后未出现确认弹层。可能是平台改版、风控拦截，或该卡片无需确认。',
+        '未做进一步操作。请人工在浏览器确认当前状态。',
+    ].join('\n');
+}
 export async function greetSearchPoolOnPage(page, options) {
     const { index, target, jobKeyword, dryRun } = options;
     if (index === undefined && !(target ?? '').trim()) {
@@ -1672,6 +1715,7 @@ export async function greetSearchPoolOnPage(page, options) {
                 await openSearchPoolCardDetail(frame, selection);
                 await ensureSearchPoolChatMode(page, 'account');
             }
+            const preClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
             const clicked = await clickSearchPoolContactButton(frame, selection);
             switch (clicked.kind) {
                 case 'no_btn':
@@ -1682,13 +1726,17 @@ export async function greetSearchPoolOnPage(page, options) {
                     break;
             }
             const head = `目标：#${clicked.index} ${clicked.name}｜按钮：${clicked.text}`;
-            let dialog = await waitForGreetCardDialog(page, GREET_CARD_DIALOG_WAIT_MS);
+            const redactions = [clicked.name, clicked.summary];
+            const outcome = await waitForSearchPoolPostClickOutcome(page, GREET_CARD_DIALOG_WAIT_MS, {
+                ignoreKeys: preClickOverlays,
+                redactions,
+            });
+            if (outcome.kind !== 'dialog') {
+                return handleNonDialogPostClickOutcome(page, outcome, { head, dryRun });
+            }
+            const dialog = outcome.dialog;
             if (!dialog.present) {
-                return [
-                    head,
-                    '⚠️ 点击后未出现确认弹层。可能是平台改版、风控拦截，或该卡片无需确认。',
-                    '未做进一步操作。请人工在浏览器确认当前状态。',
-                ].join('\n');
+                return handleNonDialogPostClickOutcome(page, { kind: 'none' }, { head, dryRun });
             }
             let switched = '';
             if ((jobKeyword ?? '').trim()) {
@@ -1711,23 +1759,30 @@ export async function greetSearchPoolOnPage(page, options) {
                 if (!(await cancelGreetCardDialog(page)) || (await readGreetCardDialog(page)).present)
                     throw new Error('权益不足但无法关闭弹层；未切卡、未重试。');
                 await ensureSearchPoolChatMode(page, 'card');
+                const retryPreClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
                 const retried = await clickSearchPoolContactButton(frame, selection);
                 if (retried.kind !== 'clicked' || retried.name !== selection.name)
                     throw new Error('切卡后候选人定位失败；未确认、未继续重试。');
-                dialog = await waitForGreetCardDialog(page, GREET_CARD_DIALOG_WAIT_MS);
+                const retryOutcome = await waitForSearchPoolPostClickOutcome(page, GREET_CARD_DIALOG_WAIT_MS, {
+                    ignoreKeys: retryPreClickOverlays,
+                    redactions: [retried.name, retried.summary],
+                });
+                if (retryOutcome.kind !== 'dialog') {
+                    return handleNonDialogPostClickOutcome(page, retryOutcome, { head, dryRun: false, retry: true });
+                }
                 if ((jobKeyword ?? '').trim())
                     await selectGreetCardDialogJob(page, jobKeyword.trim());
                 Object.assign(state, await readGreetCardDialog(page));
                 funding = searchPoolDialogFunding(state);
                 if (funding !== 'card') {
                     await cancelGreetCardDialog(page);
-                    throw new Error(`切卡后未得到可用畅聊卡弹层（${state.title} / ${state.confirmLabel}）；未确认、未继续重试。`);
+                    throw new Error(`切卡后未得到可用畅聊卡弹层（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未继续重试。`);
                 }
                 lines.push('账号权益明确不足且确认不可用；已验证切卡模式和新弹层。', renderGreetCardDialog(state));
             }
             else if (funding !== 'account') {
                 await cancelGreetCardDialog(page);
-                throw new Error(`无法可靠确认账号权益状态（${state.title} / ${state.confirmLabel}）；未确认、未切卡、未重试。`);
+                throw new Error(`无法可靠确认账号权益状态（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未切卡、未重试。`);
             }
             if (!state.activeJob || !state.jobs.some(j => j.active && j.name === state.activeJob)) {
                 await cancelGreetCardDialog(page);

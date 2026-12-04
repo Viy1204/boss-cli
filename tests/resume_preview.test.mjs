@@ -53,7 +53,15 @@ async function searchFixture() {
   window.top = topWindow;
   const context = vm.createContext({ document, window, HTMLElement: Element, MouseEvent: class { constructor(type) { this.type = type; } } });
   const frame = { evaluate: async script => vm.runInContext(script, context) };
-  const dialog = await loadSource('../src/common/boss_greet_card_dialog.ts', { '../browser/timing.js': { sleepRandom: async () => {} } });
+  const paywall = await loadSource('../src/common/boss_paywall_popup.ts', {
+    '../browser/human_delay.js': { GREET_PAYWALL_WAIT_MAX_MS: 0, ONLINE_RESUME_IFRAME_WAIT_MAX_MS: 0 },
+    '../browser/timing.js': { sleepRandom: async () => {} },
+    './c_resume_capture.js': { frameHasVisibleCResumeIframe: async () => false },
+  });
+  const dialog = await loadSource('../src/common/boss_greet_card_dialog.ts', {
+    '../browser/timing.js': { sleepRandom: async () => {} },
+    './boss_paywall_popup.js': paywall,
+  });
   const api = await loadSource('../src/toolset/normal-search.ts', {
     'node:crypto': { randomUUID: () => 'snapshot-id' },
     'puppeteer-core': { TimeoutError: Error },

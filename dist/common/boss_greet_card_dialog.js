@@ -1,4 +1,5 @@
 import { sleepRandom } from '../browser/timing.js';
+import { OVERLAY_CLOSE_SELECTOR, OVERLAY_EXCLUDED_SELECTOR, OVERLAY_ROOT_SELECTOR, OVERLAY_TITLE_SELECTORS, VIP_PAYWALL_TEXT_PATTERN_SOURCE, VIP_PAYWALL_UI_SELECTOR, } from './boss_paywall_popup.js';
 /**
  * 搜索池（/web/chat/search）点「畅聊卡 N/M」后弹出的确认弹层。
  *
@@ -90,8 +91,18 @@ const READ_DIALOG_SCRIPT = `(() => {
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
   const isVisible = (el) => {
     if (!(el instanceof HTMLElement)) return false;
-    const st = window.getComputedStyle(el);
-    if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) < 0.05) return false;
+    for (let cur = el; cur; cur = cur.parentElement) {
+      if (!(cur instanceof HTMLElement)) continue;
+      const st = typeof window.getComputedStyle === "function" ? window.getComputedStyle(cur) : null;
+      if (
+        st &&
+        (st.display === "none" ||
+          st.visibility === "hidden" ||
+          (st.opacity !== "" && st.opacity !== undefined && Number(st.opacity) < 0.05))
+      ) {
+        return false;
+      }
+    }
     const r = el.getBoundingClientRect();
     return r.width > 40 && r.height > 40;
   };
@@ -140,6 +151,317 @@ export async function waitForGreetCardDialog(page, timeoutMs) {
         last = await readGreetCardDialog(page);
     }
     return last;
+}
+function collapseWhitespace(text) {
+    return (text ?? '').replace(/\s+/g, ' ').trim();
+}
+function capText(text, maxLen) {
+    if (text.length <= maxLen)
+        return text;
+    if (maxLen <= 1)
+        return text.slice(0, maxLen);
+    return `${text.slice(0, maxLen - 1)}…`;
+}
+export function sanitizeDiagnosticText(text, redactions) {
+    let out = collapseWhitespace(text);
+    if (!out)
+        return '';
+    const targets = Array.from(new Set((redactions ?? [])
+        .map((r) => collapseWhitespace(r))
+        .filter((r) => r.length >= 2))).sort((a, b) => b.length - a.length);
+    for (const target of targets) {
+        out = out.split(target).join('[已脱敏]');
+    }
+    out = out
+        .replace(/\b1[3-9]\d{9}\b/g, '[已脱敏]')
+        .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[已脱敏]')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[已脱敏]')
+        .replace(/[一-龥A-Za-z]\*{2,}/g, '[已脱敏]');
+    return collapseWhitespace(out);
+}
+export function sanitizeOverlayDiagnostic(raw, redactions) {
+    const buttons = Array.from(new Set((raw.buttons ?? [])
+        .map((b) => capText(sanitizeDiagnosticText(b, redactions), 30))
+        .filter(Boolean))).slice(0, 6);
+    return {
+        scope: raw.scope === 'frame' ? 'frame' : 'top',
+        classes: capText(collapseWhitespace(raw.classes ?? ''), 120),
+        title: capText(sanitizeDiagnosticText(raw.title ?? '', redactions), 60),
+        buttons,
+        excerpt: capText(sanitizeDiagnosticText(raw.excerpt ?? '', redactions), 160),
+        closable: Boolean(raw.closable),
+    };
+}
+export function formatOverlayDiagnostic(overlay) {
+    const parts = [
+        `位置=${overlay.scope}`,
+        overlay.title ? `标题=${overlay.title}` : '',
+        overlay.buttons.length > 0 ? `按钮=[${overlay.buttons.join(' | ')}]` : '',
+        overlay.classes ? `class=${overlay.classes}` : '',
+        `可安全关闭=${overlay.closable ? '是' : '否'}`,
+        overlay.excerpt ? `摘要=${overlay.excerpt}` : '',
+    ].filter(Boolean);
+    return parts.join('；');
+}
+function buildOverlayVisibilityAndExclusionHelpers() {
+    return `
+    const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
+    const isNodeVisible = (el) => {
+      for (let cur = el; cur; cur = cur.parentElement) {
+        if (!(cur instanceof HTMLElement)) continue;
+        const st = typeof window.getComputedStyle === "function" ? window.getComputedStyle(cur) : null;
+        if (
+          st &&
+          (st.display === "none" ||
+            st.visibility === "hidden" ||
+            (st.opacity !== "" && st.opacity !== undefined && Number(st.opacity) < 0.05))
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const excludedSel = ${JSON.stringify(OVERLAY_EXCLUDED_SELECTOR)};
+    const isExcluded = (root) => {
+      if (typeof root.matches === "function" && root.matches(excludedSel)) return true;
+      if (typeof root.querySelector === "function" && root.querySelector(excludedSel)) return true;
+      for (let p = root.parentElement; p; p = p.parentElement) {
+        if (typeof p.matches === "function" && p.matches(excludedSel)) return true;
+      }
+      return false;
+    };
+    const findVisibleOverlayRoots = () => {
+      const roots = Array.from(document.querySelectorAll(${JSON.stringify(OVERLAY_ROOT_SELECTOR)}));
+      return roots.filter((root) => {
+        if (!(root instanceof HTMLElement)) return false;
+        if (!isNodeVisible(root)) return false;
+        const rect = typeof root.getBoundingClientRect === "function" ? root.getBoundingClientRect() : null;
+        if (!rect || rect.width < 20 || rect.height < 20) return false;
+        if (isExcluded(root)) return false;
+        return true;
+      });
+    };
+  `;
+}
+function buildInspectVisibleOverlaysScript(scope) {
+    return `(() => {
+    ${buildOverlayVisibilityAndExclusionHelpers()}
+    const visibleRoots = findVisibleOverlayRoots();
+    const visibleSet = new Set(visibleRoots);
+    const outermostRoots = visibleRoots.filter((root) => {
+      for (let p = root.parentElement; p; p = p.parentElement) {
+        if (visibleSet.has(p)) return false;
+      }
+      return true;
+    });
+    const vipUiSel = ${JSON.stringify(VIP_PAYWALL_UI_SELECTOR)};
+    const payTextRe = new RegExp(${JSON.stringify(VIP_PAYWALL_TEXT_PATTERN_SOURCE)});
+    const closeSel = ${JSON.stringify(OVERLAY_CLOSE_SELECTOR)};
+    const titleSels = ${JSON.stringify(OVERLAY_TITLE_SELECTORS)};
+    const scope = ${JSON.stringify(scope)};
+    const out = [];
+    for (const root of outermostRoots) {
+      const classes = norm(typeof root.className === "string" ? root.className : "");
+      let title = "";
+      for (const sel of titleSels) {
+        const h = typeof root.querySelector === "function" ? root.querySelector(sel) : null;
+        const t = norm(h?.innerText || h?.textContent);
+        if (t) {
+          title = t;
+          break;
+        }
+      }
+      const btnEls =
+        typeof root.querySelectorAll === "function"
+          ? Array.from(root.querySelectorAll("button, a"))
+          : [];
+      const buttons = btnEls
+        .map((b) => norm(b?.innerText || b?.textContent))
+        .filter(Boolean);
+      const excerpt = norm(root.innerText || root.textContent);
+      const closeEls =
+        typeof root.querySelectorAll === "function"
+          ? Array.from(root.querySelectorAll(closeSel))
+          : [];
+      const closable = closeEls.some(
+        (btn) =>
+          btn instanceof HTMLElement &&
+          isNodeVisible(btn) &&
+          !(typeof btn.matches === "function" && btn.matches(".vip-but, .vip-btn, .boss-btn-primary")),
+      );
+      const hasVipUi =
+        (typeof root.matches === "function" && root.matches(vipUiSel)) ||
+        (typeof root.querySelector === "function" && Boolean(root.querySelector(vipUiSel)));
+      const hasPayText = payTextRe.test(excerpt);
+      const isPromo = Boolean(hasVipUi || hasPayText);
+      const keyParts = [scope, classes, title, buttons.slice(0, 6).join(",")];
+      if (!title && buttons.length === 0) keyParts.push(excerpt.slice(0, 60));
+      out.push({
+        key: keyParts.join("|"),
+        isPromo,
+        raw: {
+          scope,
+          classes,
+          title,
+          buttons,
+          excerpt,
+          closable,
+        },
+      });
+    }
+    return out;
+  })()`;
+}
+function getChildFrames(page) {
+    const frames = typeof page.frames === 'function' ? page.frames() : [];
+    const main = typeof page.mainFrame === 'function' ? page.mainFrame() : null;
+    const pageUrl = typeof page.url === 'function' ? page.url() : '';
+    return frames.filter((frame) => {
+        if (!frame || typeof frame.evaluate !== 'function')
+            return false;
+        if (main && frame === main)
+            return false;
+        if (typeof frame.parentFrame === 'function' && frame.parentFrame() === null)
+            return false;
+        if (!main &&
+            typeof frame.name === 'function' &&
+            frame.name() === '' &&
+            typeof frame.url === 'function' &&
+            frame.url() === pageUrl) {
+            return false;
+        }
+        return true;
+    });
+}
+async function readVisibleSearchPoolOverlays(page) {
+    const topList = (await page.evaluate(buildInspectVisibleOverlaysScript('top')));
+    const results = Array.isArray(topList) ? [...topList] : [];
+    const frameScript = buildInspectVisibleOverlaysScript('frame');
+    for (const frame of getChildFrames(page)) {
+        try {
+            const frameList = (await frame.evaluate(frameScript));
+            if (Array.isArray(frameList)) {
+                results.push(...frameList);
+            }
+        }
+        catch { }
+    }
+    return results;
+}
+export async function snapshotVisibleSearchPoolOverlays(page) {
+    const overlays = await readVisibleSearchPoolOverlays(page);
+    return Array.from(new Set(overlays.map((o) => o.key)));
+}
+export async function waitForSearchPoolPostClickOutcome(page, timeoutMs, opts) {
+    const ignore = new Set(opts?.ignoreKeys ?? []);
+    const redactions = opts?.redactions;
+    const deadline = Date.now() + timeoutMs;
+    let lastDialog = await readGreetCardDialog(page);
+    for (;;) {
+        if (isDialogReady(lastDialog)) {
+            return { kind: 'dialog', dialog: lastDialog };
+        }
+        if (!lastDialog.present) {
+            const overlays = await readVisibleSearchPoolOverlays(page);
+            const promo = overlays.find((o) => o.isPromo);
+            if (promo) {
+                return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
+            }
+        }
+        if (Date.now() >= deadline) {
+            break;
+        }
+        await sleepRandom(DIALOG_WAIT_POLL_MS.min, DIALOG_WAIT_POLL_MS.max);
+        lastDialog = await readGreetCardDialog(page);
+    }
+    if (lastDialog.present) {
+        return { kind: 'dialog', dialog: lastDialog };
+    }
+    const overlays = await readVisibleSearchPoolOverlays(page);
+    const promo = overlays.find((o) => o.isPromo);
+    if (promo) {
+        return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
+    }
+    const unknown = overlays.find((o) => !o.isPromo && !ignore.has(o.key));
+    if (unknown) {
+        return { kind: 'unknown_overlay', overlay: sanitizeOverlayDiagnostic(unknown.raw, redactions) };
+    }
+    return { kind: 'none' };
+}
+function buildClosePromoOverlayScript(targetClasses) {
+    return `(() => {
+    ${buildOverlayVisibilityAndExclusionHelpers()}
+    const vipUiSel = ${JSON.stringify(VIP_PAYWALL_UI_SELECTOR)};
+    const payTextRe = new RegExp(${JSON.stringify(VIP_PAYWALL_TEXT_PATTERN_SOURCE)});
+    const roots = findVisibleOverlayRoots().filter((root) => {
+      const hasVipUi =
+        (typeof root.matches === "function" && root.matches(vipUiSel)) ||
+        (typeof root.querySelector === "function" && Boolean(root.querySelector(vipUiSel)));
+      const text = norm(root.innerText || root.textContent);
+      return Boolean(hasVipUi || payTextRe.test(text));
+    });
+    if (roots.length === 0) return false;
+    const wantClasses = ${JSON.stringify(targetClasses)};
+    const ordered = wantClasses
+      ? [
+          ...roots.filter((r) => norm(typeof r.className === "string" ? r.className : "") === wantClasses),
+          ...roots.filter((r) => norm(typeof r.className === "string" ? r.className : "") !== wantClasses),
+        ]
+      : roots;
+    for (const root of ordered) {
+      const closeEls =
+        typeof root.querySelectorAll === "function"
+          ? Array.from(root.querySelectorAll(${JSON.stringify(OVERLAY_CLOSE_SELECTOR)}))
+          : [];
+      const closeBtn = closeEls.find(
+        (btn) =>
+          btn instanceof HTMLElement &&
+          isNodeVisible(btn) &&
+          !(typeof btn.matches === "function" && btn.matches(".vip-but, .vip-btn, .boss-btn-primary")),
+      );
+      if (closeBtn instanceof HTMLElement) {
+        closeBtn.click();
+        return true;
+      }
+    }
+    return false;
+  })()`;
+}
+export async function closeSearchPoolOverlay(page, overlay) {
+    const script = buildClosePromoOverlayScript(overlay.classes);
+    let closed = false;
+    if (overlay.scope === 'top') {
+        closed = Boolean(await page.evaluate(script));
+        if (!closed) {
+            for (const frame of getChildFrames(page)) {
+                try {
+                    if (await frame.evaluate(script)) {
+                        closed = true;
+                        break;
+                    }
+                }
+                catch { }
+            }
+        }
+    }
+    else {
+        for (const frame of getChildFrames(page)) {
+            try {
+                if (await frame.evaluate(script)) {
+                    closed = true;
+                    break;
+                }
+            }
+            catch { }
+        }
+        if (!closed) {
+            closed = Boolean(await page.evaluate(script));
+        }
+    }
+    if (closed) {
+        await sleepRandom(220, 480);
+    }
+    return closed;
 }
 /** 在弹层内按关键字模糊选职位；不传或没匹配上时保持平台预选项不动。 */
 export async function selectGreetCardDialogJob(page, keyword) {
