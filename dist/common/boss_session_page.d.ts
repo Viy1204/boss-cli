@@ -3,6 +3,8 @@
  * 再执行 {@link withBossSessionPage} 回调。与 `src/toolset/chat.ts`（按姓名打开会话等业务）无关。
  */
 import type { Page } from 'puppeteer-core';
+import { getBossPageRiskState } from './boss_page_guards.js';
+export { getBossPageRiskState };
 type BossSessionPageOptions = {
     ensureChatShell?: boolean;
     ensureMenuList?: boolean;
@@ -30,5 +32,4 @@ export declare function ensureMenuListMountedAfterLoad(page: Page): Promise<void
  * 再校验侧栏；需要严格使用当前页面的命令可通过 options 关闭这些预检查。
  */
 export declare function withBossSessionPage<T>(callback: (page: Page) => Promise<T>, options?: BossSessionPageOptions): Promise<T>;
-export {};
 //# sourceMappingURL=boss_session_page.d.ts.map

@@ -175,6 +175,7 @@ function fixture(config = {}) {
       document,
       window: { getComputedStyle: element => element.style },
       HTMLElement: Element,
+      Event: class { constructor(type) { this.type = type; } },
       MouseEvent: class { constructor(type) { this.type = type; } },
       Error,
     });
@@ -241,6 +242,7 @@ function fixture(config = {}) {
   };
   const browser = {
     LIST_FILTER_GAP_MS: { min: 1, max: 1 },
+    LIST_LAZY_LOAD_WAIT_MS: { min: 1, max: 1 },
     LIST_POLL_MS: { min: 500, max: 500 },
     LIST_MIN_BEFORE_READY_MS: 5000,
     CHAT_HISTORY_DIALOG_WAIT_MS: { min: 1, max: 1 },
@@ -257,7 +259,11 @@ function fixture(config = {}) {
     '../browser/index.js': browser,
     '../common/auth.js': auth,
     '../common/ensure_page.js': loadSource('../src/common/ensure_page.ts', {}),
-    '../common/boss_session_page.js': { withBossSessionPage: async callback => callback(page) },
+    '../common/boss_session_page.js': {
+      withBossSessionPage: async callback => callback(page),
+      assertNoPageRisk: () => undefined,
+      getBossPageRiskState: () => null,
+    },
   });
   const chat = loadSource('../src/toolset/chat.ts', {
     '../browser/index.js': browser,

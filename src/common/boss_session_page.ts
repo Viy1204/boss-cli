@@ -16,6 +16,8 @@ import { sleepRandom } from '../browser/timing.js';
 import { getBossPageRiskState, installBossPageGuards } from './boss_page_guards.js';
 import { withBossSessionLock } from './boss_session_lock.js';
 
+export { getBossPageRiskState };
+
 const SHOULD_DISABLE_JS =
   process.env.BOSS_BROWSER_DISABLE_JS === 'true' || process.env.BOSS_BROWSER_DISABLE_JS === '1';
 

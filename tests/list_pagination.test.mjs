@@ -199,6 +199,33 @@ function listFixture(config = {}) {
     scroller.append(...slice);
   };
 
+  const triggerScrollSideEffects = () => {
+    const next = scroller._scrollTop;
+    renderWindow();
+
+    const loadedCount = tabLoaded.get(state.currentTab) ?? 0;
+    const totalCount = (tabData[state.currentTab] ?? []).length;
+    if (
+      next + scroller.clientHeight >= scroller.scrollHeight - 2 &&
+      loadedCount < totalCount &&
+      !lazyTriggered.has(`${state.currentTab}:${loadedCount}`)
+    ) {
+      lazyTriggered.add(`${state.currentTab}:${loadedCount}`);
+      const batch = config.lazyBatchSize ?? 25;
+      schedule(config.lazyLoadDelayMs ?? 50, () => {
+        const cur = tabLoaded.get(state.currentTab) ?? 0;
+        tabLoaded.set(state.currentTab, Math.min(totalCount, cur + batch));
+        renderWindow();
+      });
+    }
+  };
+
+  scroller.dispatchEvent = event => {
+    if (event?.type === 'scroll') {
+      triggerScrollSideEffects();
+    }
+  };
+
   Object.defineProperty(scroller, 'scrollTop', {
     get() {
       return this._scrollTop;
@@ -211,27 +238,12 @@ function listFixture(config = {}) {
       if (next !== prev) state.scrollMoves++;
       if (next > state.maxScrollTop) state.maxScrollTop = next;
       config.onScroll?.({ prev, next, state, tabData });
-      renderWindow();
-
-      const loadedCount = tabLoaded.get(state.currentTab) ?? 0;
-      const totalCount = (tabData[state.currentTab] ?? []).length;
-      if (
-        next + this.clientHeight >= this.scrollHeight - 2 &&
-        loadedCount < totalCount &&
-        !lazyTriggered.has(`${state.currentTab}:${loadedCount}`)
-      ) {
-        lazyTriggered.add(`${state.currentTab}:${loadedCount}`);
-        const batch = config.lazyBatchSize ?? 25;
-        schedule(config.lazyLoadDelayMs ?? 50, () => {
-          const cur = tabLoaded.get(state.currentTab) ?? 0;
-          tabLoaded.set(state.currentTab, Math.min(totalCount, cur + batch));
-          renderWindow();
-        });
+      if (!config.requireScrollEvent) {
+        triggerScrollSideEffects();
       }
     },
   });
 
-  // Top category tabs: .chat-label .label-list > .chat-label-item
   if (config.includeTopTabs !== false) {
     const labelList = new Element('label-list');
     const labelItems = tabLabels.map(rawLabel => {
@@ -258,7 +270,6 @@ function listFixture(config = {}) {
     document.append(new Element('chat-label', '', [labelList]));
   }
 
-  // Left filter tabs: .chat-message-filter-left > span
   const filterSpans = ['all', 'unread'].map(key => {
     const span = new Element(
       key === 'all' ? 'selected' : '',
@@ -286,6 +297,11 @@ function listFixture(config = {}) {
       document,
       window: { getComputedStyle: el => el.style },
       HTMLElement: Element,
+      Event: class {
+        constructor(type) {
+          this.type = type;
+        }
+      },
       MouseEvent: class {
         constructor(type) {
           this.type = type;
@@ -453,27 +469,47 @@ test('--all 穿透 40 条虚拟窗口与触底懒加载收集全量会话并在 
   assert.match(unreadOut, /19\. 候选人095/);
 });
 
+test('最小化窗口下虚拟列表仅响应显式 scroll 事件时仍可完整翻页并回顶复位', async () => {
+  const f = listFixture({
+    tabs: { 全部: makeRows(85) },
+    initialLoadedByTab: { 全部: 55 },
+    lazyBatchSize: 30,
+    requireScrollEvent: true,
+  });
+
+  const out = await f.list.runGetCandidateList({ mode: { kind: 'all' } });
+  assert.ok(
+    out.startsWith('沟通列表共 85 人，其中 17 人有未读消息（已读取全部 85 人，已到底）。'),
+    out,
+  );
+  assert.match(out, /85\. 候选人085/);
+  assert.equal(f.scroller.scrollTop, 0);
+  const firstVisibleName = f.scroller.querySelector('.geek-name')?.textContent;
+  assert.equal(firstVisibleName, '候选人001');
+});
+
 test('去重优先使用 data-id 保留同名同消息候选人，无 data-id 时按复合文本去重并在后续轮次更新更高未读角标', async () => {
   const sameTextRows = [
     { id: 'uid-1', name: '张伟', job: '架构师', time: '今天', message: '您好', badge: '' },
     { id: 'uid-2', name: '张伟', job: '架构师', time: '今天', message: '您好', badge: '1' },
+    ...makeRows(3, { prefix: '前置' }),
     { id: '', name: '无ID候选', job: '测试', time: '昨天', message: '在吗', badge: '' },
-    ...makeRows(45, { prefix: '填充' }),
+    ...makeRows(42, { prefix: '填充' }),
   ];
 
   const f = listFixture({
     tabs: { 全部: sameTextRows },
     onScroll: ({ next, tabData }) => {
       if (next > 0) {
-        tabData.全部[2].badge = '3';
+        tabData.全部[5].badge = '3';
       }
     },
   });
 
   const out = await f.list.runGetCandidateList({ mode: { kind: 'all' } });
-  assert.ok(out.startsWith('沟通列表共 48 人，其中 11 人有未读消息（已读取全部 48 人，已到底）。'), out);
+  assert.ok(out.startsWith('沟通列表共 48 人，其中 10 人有未读消息（已读取全部 48 人，已到底）。'), out);
   assert.match(out, /1\. 张伟｜架构师｜时间:今天｜消息:您好\n2\. 张伟｜架构师｜未读:1｜时间:今天｜消息:您好/);
-  assert.match(out, /3\. 无ID候选｜测试｜未读:3｜时间:昨天｜消息:在吗/);
+  assert.match(out, /6\. 无ID候选｜测试｜未读:3｜时间:昨天｜消息:在吗/);
 });
 
 test('--limit 分别在小于 40、大于 40 及总数不足或刚好等于上限时输出正确截断状态', async () => {
@@ -494,11 +530,27 @@ test('--limit 分别在小于 40、大于 40 及总数不足或刚好等于上�
   assert.match(over40, /50\. 候选人050/);
   assert.doesNotMatch(over40, /51\. 候选人051/);
 
-  const exactFixture = listFixture({ allCount: 50 });
+  const exactUnderWindow = listFixture({ allCount: 25 });
+  const exactUnderWindowOut = await exactUnderWindow.list.runGetCandidateList({
+    mode: { kind: 'limit', limit: 25 },
+  });
+  assert.ok(
+    exactUnderWindowOut.startsWith('沟通列表共 25 人，其中 5 人有未读消息（已读取全部 25 人，已到底）。'),
+    exactUnderWindowOut,
+  );
+
+  const exactFixture = listFixture({ allCount: 50, windowSize: 11 });
   const exactEnd = await exactFixture.list.runGetCandidateList({ mode: { kind: 'limit', limit: 50 } });
   assert.ok(
     exactEnd.startsWith('沟通列表共 50 人，其中 10 人有未读消息（已读取全部 50 人，已到底）。'),
     exactEnd,
+  );
+
+  const fewerFixture = listFixture({ allCount: 30 });
+  const fewerEnd = await fewerFixture.list.runGetCandidateList({ mode: { kind: 'limit', limit: 50 } });
+  assert.ok(
+    fewerEnd.startsWith('沟通列表共 30 人，其中 6 人有未读消息（已读取全部 30 人，已到底）。'),
+    fewerEnd,
   );
 });
 
@@ -516,16 +568,17 @@ test('--tab 切换带数量后缀的顶部分类并支持跨页与未读；后�
   const windowTab = await f.list.runGetCandidateList({ tab: '新招呼' });
   assert.ok(
     windowTab.startsWith(
-      '沟通列表（新招呼）共 40 人，其中 8 人有未读消息（当前仅读取首屏窗口，列表仍有更多，可用 --all 或 --limit <数量> 读取更多）。',
+      '沟通列表（新招呼）共 40 人，其中 8 人有未读消息（当前仅读取首屏窗口，如需完整列表可用 --all 或 --limit <数量>）。',
     ),
     windowTab,
   );
   assert.match(windowTab, /1\. 招001/);
+  assert.deepEqual(f.state.tabClicks, ['新招呼'], '单次切 tab 不应重复触发点击');
 
   const windowTabUnread = await f.list.runGetCandidateList({ tab: '新招呼', unreadOnly: true });
   assert.ok(
     windowTabUnread.startsWith(
-      '未读筛选（新招呼）：共 8 人（当前首屏窗口共 40 人，列表仍有更多，可用 --all 或 --limit <数量> 读取更多，按未读角标筛选）。',
+      '未读筛选（新招呼）：共 8 人（当前首屏窗口共 40 人，当前仅读取首屏窗口，如需完整列表可用 --all 或 --limit <数量>，按未读角标筛选）。',
     ),
     windowTabUnread,
   );

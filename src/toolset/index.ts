@@ -1,6 +1,13 @@
 /** 业务实现聚合出口：impl* 供 CLI 与其它模块调用 */
 import { runLogin } from './login.js';
-import { runGetCandidateList } from './list.js';
+import {
+  CHAT_LIST_TABS,
+  parseChatListTab,
+  runGetCandidateList,
+  type ChatListTab,
+  type ListCandidatesOptions,
+  type ListFetchMode,
+} from './list.js';
 import { runListOpenPositions } from './jd.js';
 import { runOpenCandidateChat, runOpenCandidateChatByIndex } from './chat.js';
 import {
@@ -30,17 +37,26 @@ import { runPreview } from './preview.js';
 import { runRecommendGreet } from './greet.js';
 export type { ChatPageAction };
 export type { DeepSearchGeekItem } from './deep-search.js';
+export {
+  CHAT_LIST_TABS,
+  parseChatListTab,
+  type ChatListTab,
+  type ListCandidatesOptions,
+  type ListFetchMode,
+};
 
 export async function implLogin(): Promise<string> {
   return runLogin();
 }
 
-export async function implListCandidates(): Promise<string> {
-  return runGetCandidateList();
+export async function implListCandidates(opts: ListCandidatesOptions = {}): Promise<string> {
+  return runGetCandidateList(opts);
 }
 
-export async function implListUnreadCandidates(): Promise<string> {
-  return runGetCandidateList({ unreadOnly: true });
+export async function implListUnreadCandidates(
+  opts: ListCandidatesOptions = {},
+): Promise<string> {
+  return runGetCandidateList({ ...opts, unreadOnly: true });
 }
 
 export async function implOpenChat(

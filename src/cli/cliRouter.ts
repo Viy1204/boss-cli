@@ -12,6 +12,8 @@ import {
   resolveHeadlessFromEnv,
 } from '../browser/index.js';
 import {
+  CHAT_LIST_TABS,
+  parseChatListTab,
   implChatAction,
   implLogin,
   implListCandidates,
@@ -31,6 +33,7 @@ import {
   implBossSearch,
   implSendMessage,
   type ChatPageAction,
+  type ListCandidatesOptions,
 } from '../toolset/index.js';
 import { printBossInteractiveBanner } from './banner.js';
 import {
@@ -159,8 +162,10 @@ function printHelp(): void {
       不接受参数；登录/验证页须先人工处理，不会自动刷新或重做招聘操作
   boss login
       打开可见登录页后立即返回，不等待或确认登录成功；请在浏览器中完成人工登录和验证
-  boss list [--unread]
-      读取「全部」聊天列表候选人；--unread 仅显示未读（角标>0）
+  boss list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]
+      读取聊天列表候选人；默认读取「全部」顶部分类首屏窗口，--unread 仅显示未读（角标>0）
+      --all 向下滚动并等待懒加载读完当前分类全部会话；--limit <数量> 最多读取指定人数（与 --all 互斥）
+      --tab <全部|新招呼|沟通中|已约面> 切换沟通页顶部分类后再读取；不传时若存在顶部分类栏则切回「全部」
   boss chat <姓名> [--strict]
       打开指定联系人会话；默认包含匹配，--strict 为精确匹配
   boss chat [姓名] --index <序号> [--unread] [--strict]
@@ -494,11 +499,61 @@ export async function executeCommand(argv: string[]): Promise<string> {
   }
 
   if (cmd === 'list') {
-    const { flags } = parseOpts(tail);
-    if (flags.has('unread')) {
-      return implListUnreadCandidates();
+    const { rest, flags, opts } = parseOpts(tail);
+    const usage =
+      '❌ 用法: list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]';
+    if (rest.length > 0) {
+      die(usage);
     }
-    return implListCandidates();
+    if (flags.has('limit')) {
+      die(`❌ list --limit 需要提供正整数。\n${usage}`);
+    }
+    if (flags.has('tab')) {
+      die(`❌ list --tab 需要提供分类名称（${CHAT_LIST_TABS.join(' / ')}）。\n${usage}`);
+    }
+    const allowedFlags = new Set(['unread', 'all']);
+    const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
+    if (badFlags.length > 0) {
+      die(`❌ list 不支持参数: --${badFlags.join(', --')}\n${usage}`);
+    }
+    const allowedOpts = new Set(['limit', 'tab']);
+    const badOpts = Object.keys(opts).filter((k) => !allowedOpts.has(k));
+    if (badOpts.length > 0) {
+      die(`❌ list 不支持参数: --${badOpts.join(', --')}\n${usage}`);
+    }
+
+    const hasAll = flags.has('all');
+    const hasLimit = Object.hasOwn(opts, 'limit');
+    if (hasAll && hasLimit) {
+      die(`❌ list 中 --all 与 --limit 不能同时使用。\n${usage}`);
+    }
+
+    const listOpts: ListCandidatesOptions = {};
+    if (hasAll) {
+      listOpts.mode = { kind: 'all' };
+    } else if (hasLimit) {
+      const rawLimit = opts.limit!.trim();
+      const limitNum = Number(rawLimit);
+      if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(limitNum) || limitNum < 1) {
+        die(`❌ list --limit 必须是大于等于 1 的整数，当前值: ${opts.limit || '空'}`);
+      }
+      listOpts.mode = { kind: 'limit', limit: limitNum };
+    }
+
+    if (Object.hasOwn(opts, 'tab')) {
+      const tab = parseChatListTab(opts.tab!);
+      if (!tab) {
+        die(
+          `❌ list --tab 仅支持 ${CHAT_LIST_TABS.join(' / ')}，当前值: ${opts.tab?.trim() || '空'}`,
+        );
+      }
+      listOpts.tab = tab;
+    }
+
+    if (flags.has('unread')) {
+      return implListUnreadCandidates(listOpts);
+    }
+    return implListCandidates(listOpts);
   }
 
   if (cmd === 'chat') {

@@ -11,6 +11,7 @@ export const CONTEXT_DESTROY_RETRY_MS = { min: 900, max: 1800 };
 export const SIDEBAR_NAV_AFTER_CLICK_MS = { min: 420, max: 1100 };
 /** 列表滚动查找候选人时，每轮之间的间隔 */
 export const OPEN_CHAT_SCROLL_GAP_MS = { min: 240, max: 760 };
+export const LIST_LAZY_LOAD_WAIT_MS = { min: 700, max: 1100 };
 /** 点击会话行后，等待右侧面板出现的短停顿 */
 export const OPEN_CHAT_AFTER_ROW_CLICK_MS = { min: 420, max: 1200 };
 /** mouse.click 的按下/抬起间隔（Puppeteer delay 选项） */

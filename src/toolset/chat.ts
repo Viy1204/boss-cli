@@ -2,37 +2,19 @@ import type { Page } from 'puppeteer-core';
 import {
   CHAT_HISTORY_DIALOG_WAIT_MS,
   CHAT_HISTORY_TAB_SWITCH_MS,
+  LIST_LAZY_LOAD_WAIT_MS,
   OPEN_CHAT_AFTER_ROW_CLICK_MS,
   OPEN_CHAT_SCROLL_GAP_MS,
   sleepRandom,
 } from '../browser/index.js';
 import { isBossChatIndexUrl } from '../common/auth.js';
-import { ensureChatListReady, UNREAD_BADGE_COUNT_JS } from './list.js';
+import {
+  FIND_CHAT_LIST_SCROLLER_JS,
+  ensureChatListReady,
+  UNREAD_BADGE_COUNT_JS,
+} from './list.js';
 
 type ChatFrom = 'friend' | 'myself' | 'system' | 'unknown';
-
-/**
- * 从 `.geek-item-wrap` 向上找会话列表的滚动容器，注入后可直接用局部变量 `scroller`（可能为 null）。
- * Boss 现版本的列表容器是 `.user-list.b-scroll-stable`，`overflow-y: hidden` + 自绘滚动条，
- * 因此不能只认 `auto/scroll`——那样会判定不到滚动容器，导致只能扫到首屏 40 条会话
- * （实测该账号实际有 380 条）。改为「非 visible 且真的可滚」来识别。
- */
-const CHAT_LIST_SCROLLER_JS = `
-        const first = document.querySelector(".geek-item-wrap");
-        let scroller = null;
-        let node = first ? first.parentElement : null;
-        while (node) {
-          const overflowY = window.getComputedStyle(node).overflowY;
-          if (
-            overflowY !== "visible" &&
-            node.scrollHeight > node.clientHeight + 2 &&
-            node.clientHeight > 100
-          ) {
-            scroller = node;
-            break;
-          }
-          node = node.parentElement;
-        }`;
 
 function chatRoleTag(from: ChatFrom): string {
   switch (from) {
@@ -622,12 +604,17 @@ export async function runOpenCandidateChat(
       if (targetWrap) break;
 
       const scrollState = (await page.evaluate(
-        `(() => {${CHAT_LIST_SCROLLER_JS}
+        `(() => {
+        ${FIND_CHAT_LIST_SCROLLER_JS}
+        const scroller = findChatListScroller();
         if (!scroller) return { moved: false, atEnd: true, noScroller: true };
         const prev = scroller.scrollTop;
         const step = Math.max(160, Math.floor(scroller.clientHeight * 0.8));
         scroller.scrollTop = Math.min(scroller.scrollTop + step, scroller.scrollHeight);
         const moved = scroller.scrollTop !== prev;
+        if (moved) {
+          scroller.dispatchEvent(new Event("scroll"));
+        }
         const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
         return { moved, atEnd };
       })()`,
@@ -645,7 +632,7 @@ export async function runOpenCandidateChat(
       }
       // 触底时多等一会儿，等后续会话懒加载进来再继续扫
       if (scrollState.atEnd) {
-        await sleepRandom(700, 1100);
+        await sleepRandom(LIST_LAZY_LOAD_WAIT_MS.min, LIST_LAZY_LOAD_WAIT_MS.max);
       }
       await sleepRandom(OPEN_CHAT_SCROLL_GAP_MS.min, OPEN_CHAT_SCROLL_GAP_MS.max);
     }
@@ -665,25 +652,13 @@ export async function runOpenCandidateChat(
       const wrap = wraps.find((el) => matches(norm(el.querySelector(".geek-name")?.textContent)));
       if (!wrap) return false;
       const row = wrap.querySelector(".geek-item") || wrap;
-      let node = row.parentElement;
-      let scroller = null;
-      while (node) {
-        // 同 CHAT_LIST_SCROLLER_JS：Boss 列表容器是 overflow-y:hidden + 自绘滚动条
-        const overflowY = window.getComputedStyle(node).overflowY;
-        if (
-          overflowY !== "visible" &&
-          node.scrollHeight > node.clientHeight + 2 &&
-          node.clientHeight > 100
-        ) {
-          scroller = node;
-          break;
-        }
-        node = node.parentElement;
-      }
+      ${FIND_CHAT_LIST_SCROLLER_JS}
+      const scroller = findChatListScroller(row);
       if (scroller) {
         const rowRect = row.getBoundingClientRect();
         const scrollerRect = scroller.getBoundingClientRect();
         scroller.scrollTop += rowRect.top - scrollerRect.top - (scroller.clientHeight - rowRect.height) / 2;
+        scroller.dispatchEvent(new Event("scroll"));
       } else {
         row.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
       }
