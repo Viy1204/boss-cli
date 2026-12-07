@@ -25,6 +25,8 @@ import {
  * 点「取消」后弹层消失、卡片按钮文案不变，不消耗畅聊卡额度。
  */
 const DIALOG_ROOT_SELECTOR = '.common-job-list-dialog, .job-list-dialog-main-ui';
+export const TOAST_ROOT_SELECTOR =
+  '.boss-toast, .toast-con, .bzl-toast, .el-message, .ui-toast, [role="alert"]';
 
 const DIALOG_WAIT_POLL_MS = { min: 220, max: 420 } as const;
 const SEARCH_POOL_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
@@ -198,11 +200,33 @@ export type SearchPoolOverlayDiagnostic = {
   closable: boolean;
 };
 
+export type SearchPoolPostClickApiTrace = {
+  path: string;
+  status: number;
+  code?: number | string;
+  message?: string;
+};
+
+export type SearchPoolNoneDiagnostic = {
+  preOverlayCount: number;
+  postOverlayCount: number;
+  ignoredOverlayCount: number;
+  toasts: string[];
+  buttonBefore?: string;
+  buttonAfter?: string;
+  pagePath?: string;
+  chatMode?: string;
+  onlineJobCount?: number;
+  hasDefaultJob?: boolean;
+  hasPropCardChat?: boolean;
+  apis?: SearchPoolPostClickApiTrace[];
+};
+
 export type SearchPoolPostClickOutcome =
   | { kind: 'dialog'; dialog: GreetCardDialogState }
   | { kind: 'promo'; overlay: SearchPoolOverlayDiagnostic }
   | { kind: 'unknown_overlay'; overlay: SearchPoolOverlayDiagnostic }
-  | { kind: 'none' };
+  | { kind: 'none'; diagnostic: SearchPoolNoneDiagnostic };
 
 function collapseWhitespace(text: string): string {
   return (text ?? '').replace(/\s+/g, ' ').trim();
@@ -268,14 +292,49 @@ export function formatOverlayDiagnostic(overlay: SearchPoolOverlayDiagnostic): s
   return parts.join('；');
 }
 
+function formatApiTrace(trace: SearchPoolPostClickApiTrace): string {
+  const parts = [trace.path, String(trace.status)];
+  if (trace.code !== undefined) parts.push(`code=${trace.code}`);
+  if (trace.message) parts.push(trace.message);
+  return parts.join(' ');
+}
+
+export function formatNoneDiagnostic(diag: SearchPoolNoneDiagnostic): string {
+  const parts = [
+    `点击前可见弹层=${diag.preOverlayCount}`,
+    `点击后可见弹层=${diag.postOverlayCount}`,
+  ];
+  if (diag.ignoredOverlayCount > 0) {
+    parts.push(`沿用点击前=${diag.ignoredOverlayCount}`);
+  }
+  parts.push(`按钮前=${diag.buttonBefore || '未知'}`);
+  parts.push(`按钮后=${diag.buttonAfter || '未知'}`);
+  parts.push(`路径=${diag.pagePath || '未知'}`);
+  if (diag.chatMode) {
+    parts.push(`模式=${diag.chatMode}`);
+  }
+  if (diag.onlineJobCount !== undefined) {
+    parts.push(`在线职位=${diag.onlineJobCount}`);
+  }
+  if (diag.hasDefaultJob !== undefined) {
+    parts.push(`默认职位记忆=${diag.hasDefaultJob ? '有' : '无'}`);
+  }
+  if (diag.hasPropCardChat !== undefined) {
+    parts.push(`PropCardChat=${diag.hasPropCardChat ? '有' : '无'}`);
+  }
+  parts.push(`提示=[${diag.toasts.length > 0 ? diag.toasts.join(' | ') : '无'}]`);
+  const apis = diag.apis ?? [];
+  parts.push(`接口=[${apis.length > 0 ? apis.map(formatApiTrace).join(' | ') : '无相关响应'}]`);
+  return parts.join('；');
+}
+
 type RawOverlayObservation = {
   key: string;
   isPromo: boolean;
   raw: SearchPoolOverlayDiagnostic;
 };
 
-function buildOverlayVisibilityAndExclusionHelpers(): string {
-  return `
+const NODE_VISIBILITY_HELPER = `
     const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
     const isNodeVisible = (el) => {
       for (let cur = el; cur; cur = cur.parentElement) {
@@ -292,6 +351,11 @@ function buildOverlayVisibilityAndExclusionHelpers(): string {
       }
       return true;
     };
+`;
+
+function buildOverlayVisibilityAndExclusionHelpers(): string {
+  return `
+    ${NODE_VISIBILITY_HELPER}
     const excludedSel = ${JSON.stringify(OVERLAY_EXCLUDED_SELECTOR)};
     const isExcluded = (root) => {
       if (typeof root.matches === "function" && root.matches(excludedSel)) return true;
@@ -428,6 +492,42 @@ export async function snapshotVisibleSearchPoolOverlays(page: Page): Promise<str
   return Array.from(new Set(overlays.map((o) => o.key)));
 }
 
+function buildReadVisibleToastsScript(): string {
+  return `(() => {
+    ${NODE_VISIBILITY_HELPER}
+    const roots = Array.from(document.querySelectorAll(${JSON.stringify(TOAST_ROOT_SELECTOR)})).filter((el) => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (!isNodeVisible(el)) return false;
+      const rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+      return Boolean(rect && rect.width > 0 && rect.height > 0);
+    });
+    const visibleSet = new Set(roots);
+    const outermost = roots.filter((el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (visibleSet.has(p)) return false;
+      }
+      return true;
+    });
+    return outermost.map((el) => norm(el.innerText || el.textContent)).filter(Boolean);
+  })()`;
+}
+
+async function readVisibleSearchPoolToasts(page: Page): Promise<string[]> {
+  const script = buildReadVisibleToastsScript();
+  const out: string[] = [];
+  try {
+    const topList = (await page.evaluate(script)) as string[] | undefined;
+    if (Array.isArray(topList)) out.push(...topList);
+  } catch {}
+  for (const frame of getChildFrames(page)) {
+    try {
+      const frameList = (await frame.evaluate(script)) as string[] | undefined;
+      if (Array.isArray(frameList)) out.push(...frameList);
+    } catch {}
+  }
+  return out;
+}
+
 export async function waitForSearchPoolPostClickOutcome(
   page: Page,
   timeoutMs: number,
@@ -436,6 +536,19 @@ export async function waitForSearchPoolPostClickOutcome(
   const ignore = new Set(opts?.ignoreKeys ?? []);
   const redactions = opts?.redactions;
   const deadline = Date.now() + timeoutMs;
+  const seenToasts = new Set<string>();
+  const toasts: string[] = [];
+  const collectToasts = async () => {
+    if (toasts.length >= 5) return;
+    const rawToasts = await readVisibleSearchPoolToasts(page);
+    for (const raw of rawToasts) {
+      const cleaned = capText(sanitizeDiagnosticText(raw, redactions), 80);
+      if (!cleaned || seenToasts.has(cleaned)) continue;
+      seenToasts.add(cleaned);
+      toasts.push(cleaned);
+      if (toasts.length >= 5) break;
+    }
+  };
 
   let lastDialog = await readGreetCardDialog(page);
   for (;;) {
@@ -449,6 +562,7 @@ export async function waitForSearchPoolPostClickOutcome(
         return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
       }
     }
+    await collectToasts();
     if (Date.now() >= deadline) {
       break;
     }
@@ -459,6 +573,7 @@ export async function waitForSearchPoolPostClickOutcome(
   if (lastDialog.present) {
     return { kind: 'dialog', dialog: lastDialog };
   }
+  await collectToasts();
   const overlays = await readVisibleSearchPoolOverlays(page);
   const promo = overlays.find((o) => o.isPromo);
   if (promo) {
@@ -468,7 +583,15 @@ export async function waitForSearchPoolPostClickOutcome(
   if (unknown) {
     return { kind: 'unknown_overlay', overlay: sanitizeOverlayDiagnostic(unknown.raw, redactions) };
   }
-  return { kind: 'none' };
+  return {
+    kind: 'none',
+    diagnostic: {
+      preOverlayCount: ignore.size,
+      postOverlayCount: overlays.length,
+      ignoredOverlayCount: overlays.filter((o) => !o.isPromo && ignore.has(o.key)).length,
+      toasts,
+    },
+  };
 }
 
 function buildClosePromoOverlayScript(targetClasses: string): string {

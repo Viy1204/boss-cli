@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
-import { SEARCH_CANDIDATE_READER_SCRIPT, VALIDATE_SEARCH_SNAPSHOT_SCRIPT, cancelGreetCardDialog, closeSearchPoolOverlay, confirmGreetCardDialog, formatOverlayDiagnostic, readGreetCardDialog, renderGreetCardDialog, sanitizeDiagnosticText, selectGreetCardDialogJob, snapshotVisibleSearchPoolOverlays, validatedSearchSelectionScript, waitForSearchPoolPostClickOutcome, } from '../common/boss_greet_card_dialog.js';
+import { SEARCH_CANDIDATE_READER_SCRIPT, VALIDATE_SEARCH_SNAPSHOT_SCRIPT, cancelGreetCardDialog, closeSearchPoolOverlay, confirmGreetCardDialog, formatNoneDiagnostic, formatOverlayDiagnostic, readGreetCardDialog, renderGreetCardDialog, sanitizeDiagnosticText, selectGreetCardDialogJob, snapshotVisibleSearchPoolOverlays, validatedSearchSelectionScript, waitForSearchPoolPostClickOutcome, } from '../common/boss_greet_card_dialog.js';
 /** 点「畅聊卡」后等确认弹层出现**并渲染完**（职位列表是异步拉的）的最长时间 */
 const GREET_CARD_DIALOG_WAIT_MS = 12_000;
 const SEARCH_FRAME_READY_TIMEOUT_MS = 18_000;
@@ -1657,6 +1657,239 @@ function formatGreetDialogFailureDetail(state, redactions) {
     const excerpt = sanitized.length <= 160 ? sanitized : `${sanitized.slice(0, 159)}…`;
     return `disabled=${state.confirmDisabled}${excerpt ? `；摘要=${excerpt}` : ''}`;
 }
+export function detectDryRunDirectSendRisk(ctx) {
+    if (/^(继续沟通|助手沟通中|联系中)/.test(ctx.buttonText)) {
+        return `卡片按钮为「${ctx.buttonText}」（已在沟通或助手沟通中），点击可能直接跳转或触达，跳过点击。`;
+    }
+    if (ctx.onlineJobCount === 1) {
+        return '当前仅 1 个在线职位（onlineJobList$.length=1），平台可能跳过确认弹层直接发出沟通。';
+    }
+    if (ctx.hasDefaultJob === true) {
+        return '平台已记忆默认开聊职位（searchChatCardJobDefaultInfo），点击后可能跳过确认弹层直接发出沟通。';
+    }
+    return null;
+}
+async function readSearchPoolPreClickContext(frame, selection) {
+    return (await frame.evaluate(`(() => {
+    ${validatedSearchSelectionScript(selection)}
+    const contactByText = new RegExp(${JSON.stringify(SEARCH_POOL_CONTACT_LABEL_PATTERN)});
+    const extraByText = /^(?:继续沟通|助手沟通中|联系中)/;
+    const btn = Array.from(picked.querySelectorAll("button, .btn-getcontact"))
+      .find(el => contactByText.test(norm(el.textContent)) || extraByText.test(norm(el.textContent)));
+    const buttonText = btn ? norm(btn.textContent) : "";
+    const vue = picked.__vue__;
+    const onlineJobCount = Array.isArray(vue?.onlineJobList$) ? vue.onlineJobList$.length : undefined;
+    const rawMode = vue?.currChatMode;
+    const chatMode = rawMode !== undefined && rawMode !== null && String(rawMode).trim()
+      ? String(rawMode).trim()
+      : undefined;
+    const hasRoot = Boolean(topWindow.iBossRoot);
+    let hasDefaultJob = undefined;
+    let hasPropCardChat = undefined;
+    if (hasRoot) {
+      hasDefaultJob = Boolean(topWindow.iBossRoot?.bossStore?.state?.searchChatCardJobDefaultInfo);
+      hasPropCardChat = Boolean(topWindow.PropCardChat && typeof topWindow.PropCardChat.combine === "function");
+    }
+    return { buttonText, onlineJobCount, chatMode, hasDefaultJob, hasPropCardChat };
+  })()`));
+}
+async function readSearchPoolCardButtonAfterClick(frame, selection, redactions) {
+    try {
+        const raw = (await frame.evaluate(`(() => {
+      const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
+      const snapshot = window.__bossCliSearchSnapshot;
+      if (!snapshot || !Array.isArray(snapshot.cards)) return "未知";
+      const picked = snapshot.cards[${selection.index - 1}];
+      if (!picked) return "卡片已移除";
+      const currentCards = Array.from(document.querySelectorAll(".geek-info-card"));
+      if (!currentCards.includes(picked)) return "卡片已移除";
+      const contactByText = new RegExp(${JSON.stringify(SEARCH_POOL_CONTACT_LABEL_PATTERN)});
+      const extraByText = /^(?:继续沟通|助手沟通中|联系中)/;
+      const btn = Array.from(picked.querySelectorAll("button, .btn-getcontact"))
+        .find((el) => contactByText.test(norm(el.textContent)) || extraByText.test(norm(el.textContent)));
+      if (!btn) return "按钮已消失";
+      const label = norm(btn.textContent);
+      if (!label) return "未知";
+      const disabled = Boolean(
+        btn.disabled ||
+        btn.getAttribute?.("disabled") !== null ||
+        /disabled|forbid|ban/i.test(btn.className || ""),
+      );
+      return disabled ? label + "(disabled)" : label;
+    })()`));
+        return sanitizeDiagnosticText(raw, redactions) || raw || '未知';
+    }
+    catch {
+        return '未知';
+    }
+}
+const WATCHED_CONTACT_API_PATHS = new Set([
+    '/wapi/zpitem/web/userItem/isShowAndItemCount.json',
+    '/wapi/zpitem/web/userItem/jobList.json',
+    '/wapi/zpitem/web/boss/defaultJob4Select',
+    '/wapi/zpitem/web/searchChatCard/useCard',
+    '/wapi/zpitem/web/searchEasyChatCard/useCard',
+    '/wapi/zpitem/web/searchChatCard/preUse',
+    '/wapi/zpjob/chat/start',
+]);
+function createSearchPoolContactApiObserver(page, redactions) {
+    const entries = [];
+    const pending = [];
+    const canListen = typeof page.on === 'function' && typeof page.off === 'function';
+    const onResponse = (response) => {
+        if (entries.length >= 8)
+            return;
+        let url;
+        try {
+            url = new URL(response.url());
+        }
+        catch {
+            return;
+        }
+        if (url.origin !== 'https://www.zhipin.com')
+            return;
+        const path = url.pathname.replace(/\/+$/, '') || '/';
+        if (!WATCHED_CONTACT_API_PATHS.has(path))
+            return;
+        const status = typeof response.status === 'function' ? response.status() : 0;
+        const entry = {
+            trace: { path, status },
+        };
+        entries.push(entry);
+        if (typeof response.json === 'function') {
+            const task = (async () => {
+                try {
+                    const body = (await response.json());
+                    if (body && typeof body === 'object') {
+                        if (typeof body.code === 'number' || typeof body.code === 'string') {
+                            entry.trace.code = body.code;
+                        }
+                        const rawMsg = typeof body.message === 'string'
+                            ? body.message
+                            : typeof body.msg === 'string'
+                                ? body.msg
+                                : '';
+                        if (rawMsg)
+                            entry.rawMessage = rawMsg;
+                    }
+                }
+                catch { }
+            })();
+            pending.push(task);
+        }
+    };
+    if (canListen) {
+        page.on('response', onResponse);
+    }
+    return {
+        async collect() {
+            if (pending.length > 0) {
+                await Promise.race([
+                    Promise.allSettled(pending),
+                    new Promise((resolve) => setTimeout(resolve, 300)),
+                ]);
+            }
+            return entries.map(({ trace, rawMessage }) => {
+                if (!rawMessage)
+                    return trace;
+                const sanitized = sanitizeDiagnosticText(rawMessage, redactions);
+                if (!sanitized)
+                    return trace;
+                return {
+                    ...trace,
+                    message: sanitized.length <= 60 ? sanitized : `${sanitized.slice(0, 59)}…`,
+                };
+            });
+        },
+        detach() {
+            if (canListen) {
+                page.off('response', onResponse);
+            }
+        },
+    };
+}
+function readPagePath(page) {
+    try {
+        const raw = typeof page.url === 'function' ? page.url() : '';
+        return new URL(raw).pathname || raw || '未知';
+    }
+    catch {
+        return typeof page.url === 'function' ? page.url() || '未知' : '未知';
+    }
+}
+function buildNoneDiagnostic(base, ctx) {
+    return {
+        ...base,
+        buttonBefore: sanitizeDiagnosticText(ctx.buttonBefore, ctx.redactions) || ctx.buttonBefore,
+        buttonAfter: sanitizeDiagnosticText(ctx.buttonAfter, ctx.redactions) || ctx.buttonAfter,
+        pagePath: ctx.pagePath,
+        chatMode: ctx.preCtx.chatMode
+            ? sanitizeDiagnosticText(ctx.preCtx.chatMode, ctx.redactions) || ctx.preCtx.chatMode
+            : undefined,
+        onlineJobCount: ctx.preCtx.onlineJobCount,
+        hasDefaultJob: ctx.preCtx.hasDefaultJob,
+        hasPropCardChat: ctx.preCtx.hasPropCardChat,
+        apis: ctx.apis,
+    };
+}
+async function runObservedSearchPoolClick(page, frame, selection, preCtx, opts = {}) {
+    const preClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
+    const redactions = [selection.name];
+    const apiObserver = createSearchPoolContactApiObserver(page, redactions);
+    let clicked;
+    let outcome;
+    try {
+        clicked = await clickSearchPoolContactButton(frame, selection);
+        if (opts.retry) {
+            if (clicked.kind !== 'clicked' || clicked.name !== selection.name) {
+                throw new Error('切卡后候选人定位失败；未确认、未继续重试。');
+            }
+        }
+        else {
+            switch (clicked.kind) {
+                case 'no_btn':
+                    throw new Error(`候选人 ${clicked.name} 卡片上没有「畅聊」按钮。\n卡片内按钮：${(clicked.hint ?? []).join(' | ')}`);
+                case 'disabled':
+                    throw new Error(`候选人 ${clicked.name} 的按钮不可点（${clicked.text}）。`);
+                default:
+                    break;
+            }
+        }
+        if (clicked.summary)
+            redactions.push(clicked.summary);
+        outcome = await waitForSearchPoolPostClickOutcome(page, GREET_CARD_DIALOG_WAIT_MS, {
+            ignoreKeys: preClickOverlays,
+            redactions,
+        });
+    }
+    finally {
+        apiObserver.detach();
+    }
+    if (outcome.kind === 'none' || (outcome.kind === 'dialog' && !outcome.dialog.present)) {
+        const apis = await apiObserver.collect();
+        const buttonAfter = await readSearchPoolCardButtonAfterClick(frame, selection, redactions);
+        const baseDiag = outcome.kind === 'none'
+            ? outcome.diagnostic
+            : {
+                preOverlayCount: preClickOverlays.length,
+                postOverlayCount: 0,
+                ignoredOverlayCount: 0,
+                toasts: [],
+            };
+        outcome = {
+            kind: 'none',
+            diagnostic: buildNoneDiagnostic(baseDiag, {
+                buttonBefore: clicked.text || preCtx.buttonText,
+                buttonAfter,
+                pagePath: readPagePath(page),
+                preCtx,
+                apis,
+                redactions,
+            }),
+        };
+    }
+    return { clicked, outcome };
+}
 async function handleNonDialogPostClickOutcome(page, outcome, opts) {
     if (outcome.kind === 'promo') {
         const closed = await closeSearchPoolOverlay(page, outcome.overlay);
@@ -1686,13 +1919,15 @@ async function handleNonDialogPostClickOutcome(page, outcome, opts) {
         }
         throw new Error(`点击后出现未识别弹层，未点击其中任何按钮（${diag}）；未确认、未切卡、未重试。`);
     }
+    const diag = formatNoneDiagnostic(outcome.diagnostic);
     if (opts.retry) {
-        throw new Error('切卡后未出现畅聊卡确认弹层；未确认、未继续重试。');
+        throw new Error(`切卡后未出现畅聊卡确认弹层；未确认、未继续重试。脱敏诊断：${diag}`);
     }
     return [
         opts.head,
         '⚠️ 点击后未出现确认弹层。可能是平台改版、风控拦截，或该卡片无需确认。',
-        '未做进一步操作。请人工在浏览器确认当前状态。',
+        `脱敏诊断：${diag}`,
+        '未做进一步操作，未切换会话列表核对（保留当前搜索页）。请人工在浏览器或用 boss list --all 核对是否新增会话。',
     ].join('\n');
 }
 export async function greetSearchPoolOnPage(page, options) {
@@ -1715,29 +1950,24 @@ export async function greetSearchPoolOnPage(page, options) {
                 await openSearchPoolCardDetail(frame, selection);
                 await ensureSearchPoolChatMode(page, 'account');
             }
-            const preClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
-            const clicked = await clickSearchPoolContactButton(frame, selection);
-            switch (clicked.kind) {
-                case 'no_btn':
-                    throw new Error(`候选人 ${clicked.name} 卡片上没有「畅聊」按钮。\n卡片内按钮：${(clicked.hint ?? []).join(' | ')}`);
-                case 'disabled':
-                    throw new Error(`候选人 ${clicked.name} 的按钮不可点（${clicked.text}）。`);
-                default:
-                    break;
+            const preCtx = await readSearchPoolPreClickContext(frame, selection);
+            if (dryRun) {
+                const risk = detectDryRunDirectSendRisk(preCtx);
+                if (risk) {
+                    return [
+                        `目标：#${selection.index} ${selection.name}｜按钮：${preCtx.buttonText || '未知'}`,
+                        `⚠️ dry-run 前置直发保护：${risk}`,
+                        'dry-run：未点击联系入口，零触达、零消耗。',
+                    ].join('\n');
+                }
             }
+            const { clicked, outcome } = await runObservedSearchPoolClick(page, frame, selection, preCtx);
             const head = `目标：#${clicked.index} ${clicked.name}｜按钮：${clicked.text}`;
-            const redactions = [clicked.name, clicked.summary];
-            const outcome = await waitForSearchPoolPostClickOutcome(page, GREET_CARD_DIALOG_WAIT_MS, {
-                ignoreKeys: preClickOverlays,
-                redactions,
-            });
+            const redactions = [clicked.name, clicked.summary].filter(Boolean);
             if (outcome.kind !== 'dialog') {
                 return handleNonDialogPostClickOutcome(page, outcome, { head, dryRun });
             }
             const dialog = outcome.dialog;
-            if (!dialog.present) {
-                return handleNonDialogPostClickOutcome(page, { kind: 'none' }, { head, dryRun });
-            }
             let switched = '';
             if ((jobKeyword ?? '').trim()) {
                 switched = await selectGreetCardDialogJob(page, jobKeyword.trim());
@@ -1759,14 +1989,8 @@ export async function greetSearchPoolOnPage(page, options) {
                 if (!(await cancelGreetCardDialog(page)) || (await readGreetCardDialog(page)).present)
                     throw new Error('权益不足但无法关闭弹层；未切卡、未重试。');
                 await ensureSearchPoolChatMode(page, 'card');
-                const retryPreClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
-                const retried = await clickSearchPoolContactButton(frame, selection);
-                if (retried.kind !== 'clicked' || retried.name !== selection.name)
-                    throw new Error('切卡后候选人定位失败；未确认、未继续重试。');
-                const retryOutcome = await waitForSearchPoolPostClickOutcome(page, GREET_CARD_DIALOG_WAIT_MS, {
-                    ignoreKeys: retryPreClickOverlays,
-                    redactions: [retried.name, retried.summary],
-                });
+                const retryPreCtx = await readSearchPoolPreClickContext(frame, selection);
+                const { outcome: retryOutcome } = await runObservedSearchPoolClick(page, frame, selection, retryPreCtx, { retry: true });
                 if (retryOutcome.kind !== 'dialog') {
                     return handleNonDialogPostClickOutcome(page, retryOutcome, { head, dryRun: false, retry: true });
                 }
