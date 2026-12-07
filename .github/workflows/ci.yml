@@ -54,7 +54,10 @@ jobs:
               ditto "$bundle" "$destination"
               CHROME_PATH="$destination/Contents/MacOS/${CHROME_PATH##*/}"
               ;;
-            Windows) ;;
+            Windows)
+              chrome_dir="$(cygpath -w "$(dirname "$CHROME_PATH")")"
+              MSYS_NO_PATHCONV=1 icacls "$chrome_dir" /grant "*S-1-15-2-1:(OI)(CI)RX" /grant "*S-1-15-2-2:(OI)(CI)RX" /grant "*S-1-5-32-545:(OI)(CI)RX" /T /Q
+              ;;
             *) exit 1 ;;
           esac
           printf 'CHROME_PATH=%s\n' "$CHROME_PATH" >> "$GITHUB_ENV"
