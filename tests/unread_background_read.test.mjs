@@ -52,7 +52,10 @@ async function readFixture(windowState = 'normal') {
   const items = [
     { '.geek-name': '虚构候选甲', '.source-job': '虚构岗位', '.badge-count': '2' },
     { '.geek-name': '虚构候选乙', '.source-job': '虚构岗位', '.badge-count': '' },
-  ].map(fields => ({ querySelector: selector => ({ textContent: fields[selector] || '' }) }));
+  ].map(fields => ({
+    getAttribute: () => null,
+    querySelector: selector => ({ textContent: fields[selector] || '' }),
+  }));
   const document = {
     readyState: 'complete',
     querySelector(selector) {
@@ -99,8 +102,10 @@ async function readFixture(windowState = 'normal') {
   const list = await loadSource('../src/toolset/list.ts', {
     '../browser/index.js': {
       LIST_FILTER_GAP_MS: { min: 0, max: 0 },
+      LIST_LAZY_LOAD_WAIT_MS: { min: 0, max: 0 },
       LIST_MIN_BEFORE_READY_MS: 0,
       LIST_POLL_MS: { min: 0, max: 0 },
+      OPEN_CHAT_SCROLL_GAP_MS: { min: 0, max: 0 },
       sleepRandom: noDelay,
     },
     '../common/auth.js': auth,

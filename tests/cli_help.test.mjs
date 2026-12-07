@@ -78,6 +78,11 @@ test('help、--help 和 -h 离线输出一致，并说明当前能力与限制',
   assert.match(help.stderr, /OCR 失败仍报错.*绝对路径/);
   assert.match(help.stderr, /当前不提供附件下载命令/);
   assert.match(help.stderr, /不代表送达/);
+  assert.match(
+    help.stderr,
+    /boss list \[--unread\] \[--all \| --limit <数量>\] \[--tab <全部\|新招呼\|沟通中\|已约面>\]/,
+  );
+  assert.match(help.stderr, /--all[\s\S]*--limit[\s\S]*--tab/);
 });
 
 test('生产入口无参数时离线报错，不进入交互模式', t => {

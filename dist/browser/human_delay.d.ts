@@ -21,6 +21,10 @@ export declare const OPEN_CHAT_SCROLL_GAP_MS: {
     readonly min: 240;
     readonly max: 760;
 };
+export declare const LIST_LAZY_LOAD_WAIT_MS: {
+    readonly min: 700;
+    readonly max: 1100;
+};
 /** 点击会话行后，等待右侧面板出现的短停顿 */
 export declare const OPEN_CHAT_AFTER_ROW_CLICK_MS: {
     readonly min: 420;

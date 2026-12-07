@@ -1,6 +1,6 @@
 /** 业务实现聚合出口：impl* 供 CLI 与其它模块调用 */
 import { runLogin } from './login.js';
-import { runGetCandidateList } from './list.js';
+import { CHAT_LIST_TABS, parseChatListTab, runGetCandidateList, } from './list.js';
 import { runListOpenPositions } from './jd.js';
 import { runOpenCandidateChat, runOpenCandidateChatByIndex } from './chat.js';
 import { runChatActionOnCurrentConversation, } from './action.js';
@@ -14,14 +14,15 @@ export { runFavorite } from './favorite.js';
 import { runRecommend } from './recommend.js';
 import { runPreview } from './preview.js';
 import { runRecommendGreet } from './greet.js';
+export { CHAT_LIST_TABS, parseChatListTab, };
 export async function implLogin() {
     return runLogin();
 }
-export async function implListCandidates() {
-    return runGetCandidateList();
+export async function implListCandidates(opts = {}) {
+    return runGetCandidateList(opts);
 }
-export async function implListUnreadCandidates() {
-    return runGetCandidateList({ unreadOnly: true });
+export async function implListUnreadCandidates(opts = {}) {
+    return runGetCandidateList({ ...opts, unreadOnly: true });
 }
 export async function implOpenChat(candidateName, exact) {
     return withBossSessionPage(async (page) => runOpenCandidateChat(page, candidateName, exact));
