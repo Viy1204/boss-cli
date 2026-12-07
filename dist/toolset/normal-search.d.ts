@@ -242,6 +242,14 @@ export type SearchPoolGreetOptions = {
     /** true = 点击沟通入口，确认弹层出现后取消，不点击确认。 */
     dryRun: boolean;
 };
+export type SearchPoolPreClickContext = {
+    buttonText: string;
+    onlineJobCount?: number;
+    chatMode?: string;
+    hasDefaultJob?: boolean;
+    hasPropCardChat?: boolean;
+};
+export declare function detectDryRunDirectSendRisk(ctx: SearchPoolPreClickContext): string | null;
 export declare function greetSearchPoolOnPage(page: Page, options: SearchPoolGreetOptions): Promise<string>;
 export declare function runSearchPoolGreet(options: SearchPoolGreetOptions): Promise<string>;
 export type NormalSearchOptions = {

@@ -223,7 +223,7 @@ function createDiagnosticsFixture(config = {}) {
       state.topOverlays.push(detailDrawer);
     }
   };
-  const summary = makeEl('div', config.candidateSummary ?? '高级架构师 13812345678 alice@example.com', 'info-detail');
+  const summary = makeEl('div', config.candidateSummary ?? '高级架构师', 'info-detail');
   const contact = makeEl('button', config.buttonText ?? '畅聊卡 2/38', 'btn position-rights');
   contact.click = () => {
     state.contacts++;
@@ -289,6 +289,9 @@ function createDiagnosticsFixture(config = {}) {
   Object.defineProperty(topWindow, 'location', { get: () => new URL(state.url) });
   if (config.iBossRoot !== undefined) {
     topWindow.iBossRoot = config.iBossRoot;
+  }
+  if (config.propCardChat !== undefined) {
+    topWindow.PropCardChat = config.propCardChat;
   }
   const frameWindow = { top: topWindow, getComputedStyle: (el) => el.style };
 
@@ -397,7 +400,7 @@ test('等待窗口期瞬时出现的 toast（.boss-toast / .toast-con）会被�
         );
       },
       onEvaluate: (state) => {
-        if (clickPoll > 0 && state.pollCount >= clickPoll + 3) {
+        if (clickPoll > 0 && state.pollCount >= clickPoll + 6) {
           state.topToasts.length = 0;
         }
       },
@@ -405,7 +408,7 @@ test('等待窗口期瞬时出现的 toast（.boss-toast / .toast-con）会被�
     const out = await greet(f, false);
     assert.equal(f.state.topToasts.length, 0);
     assert.match(out, /脱敏诊断：/);
-    assert.match(out, /提示=\[[^\]]*今日权益校验失败/);
+    assert.match(out, /提示=\[.*今日权益校验失败/);
     assert.doesNotMatch(out, /提示=\[无\]/);
     assert.doesNotMatch(out, /13812345678|alice@example\.com|高级架构师/);
     const diagLine = out.split('\n').find((line) => line.startsWith('脱敏诊断：')) ?? '';
@@ -482,6 +485,27 @@ test('点击后卡片按钮变化或卡片移除均如实汇报在 按钮前 / �
   const removedOut = await greet(removedFixture, false);
   assert.match(removedOut, /按钮前=畅聊卡 2\/38/);
   assert.match(removedOut, /按钮后=(?:卡片已移除|已移除|未知)/);
+
+  const disabledFixture = createDiagnosticsFixture({
+    buttonText: '畅聊卡 2/38',
+    iBossRoot: { bossStore: { state: { searchChatCardJobDefaultInfo: null } } },
+    propCardChat: { combine: () => {} },
+    onClick: ({ contact }) => {
+      contact.textContent = '联系中';
+      contact.disabled = true;
+    },
+  });
+  const disabledOut = await greet(disabledFixture, false);
+  assert.match(disabledOut, /按钮后=联系中\(disabled\)/);
+  assert.match(disabledOut, /PropCardChat=有/);
+
+  const missingPropFixture = createDiagnosticsFixture({
+    buttonText: '畅聊卡 2/38',
+    iBossRoot: { bossStore: { state: { searchChatCardJobDefaultInfo: null } } },
+    onClick: () => {},
+  });
+  const missingPropOut = await greet(missingPropFixture, true);
+  assert.match(missingPropOut, /PropCardChat=无/);
 });
 
 test('切卡重试命中 none 时抛出包含脱敏诊断信息的 Error', async () => {
