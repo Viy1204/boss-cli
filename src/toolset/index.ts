@@ -17,8 +17,15 @@ import {
 import { runSendChatMessage } from './send.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { runBossSearch, runBossSearchSet } from './deep-search.js';
-import { runNormalSearch, type NormalSearchOptions } from './normal-search.js';
+import {
+  runNormalSearch,
+  SEARCH_EXCLUSION_FILTERS,
+  type NormalSearchOptions,
+  type SearchExclusionFilterKey,
+  type SearchExclusionFilterSpec,
+} from './normal-search.js';
 export {
+  SEARCH_EXCLUSION_FILTERS,
   parseFilterLabels,
   normalizeFilterLabel,
   parseRangeArg,
@@ -29,7 +36,7 @@ export {
   ageTokenToLabel,
   defaultSearchCityFromEnv,
 } from './normal-search.js';
-export type { NormalSearchOptions };
+export type { NormalSearchOptions, SearchExclusionFilterKey, SearchExclusionFilterSpec };
 export { runReload } from './reload.js';
 export { runFavorite, type FavoriteCommand } from './favorite.js';
 import { runRecommend } from './recommend.js';
@@ -141,6 +148,7 @@ export async function implRecommend(jobKeyword?: string): Promise<string> {
 }
 
 export async function implPreview(opts: {
+  snapshotRef?: string;
   candidateTarget: string;
   candidateIndex?: number;
 }): Promise<string> {
@@ -148,6 +156,7 @@ export async function implPreview(opts: {
 }
 
 export async function implRecommendGreet(opts: {
+  snapshotRef?: string;
   candidateTarget: string;
   jobKeyword?: string;
   index?: number;

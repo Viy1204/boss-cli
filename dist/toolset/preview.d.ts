@@ -1,4 +1,5 @@
 export type PreviewOptions = {
+    snapshotRef?: string;
     candidateTarget: string;
     candidateIndex?: number;
 };

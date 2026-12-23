@@ -48,6 +48,7 @@ export declare function expTokenToIndex(token: string): number;
 /** 把 `--age-range` 的一段转成年龄下拉里的文案。收 `16`~`46` 与 `46+`。 */
 export declare function ageTokenToLabel(token: string): string;
 type NormalSearchCandidate = {
+    snapshotRef: string;
     candidateId: string;
     name: string;
     active: string;
@@ -63,10 +64,21 @@ type NormalSearchCandidate = {
 };
 export declare function isBossChatSearchUrl(url: string): boolean;
 export declare function ensureInNormalSearchPage(page: Page): Promise<Frame>;
+export type SearchExclusionFilterKey = 'excludeViewed' | 'excludeColleagueExchange';
+export type SearchExclusionFilterSpec = {
+    readonly key: SearchExclusionFilterKey;
+    readonly flag: string;
+    readonly ka: string;
+    readonly label: string;
+    readonly queryParam: string;
+};
+export declare const SEARCH_EXCLUSION_FILTERS: readonly SearchExclusionFilterSpec[];
 export type ExpectedSearchState = {
     job?: string;
     keyword?: string;
     city?: string;
+    excludeViewed?: boolean;
+    excludeColleagueExchange?: boolean;
 };
 export declare function settleNormalSearchFrame(page: Page, expected?: ExpectedSearchState, phase?: 'form' | 'results'): Promise<Frame>;
 export declare function assertNormalSearchPageReadyForPreview(page: Page): Promise<Frame>;
@@ -151,6 +163,8 @@ export declare function selectNormalSearchSchools(frame: Frame, labels: string[]
  *
  * 已经全是默认态就跳过——少一次无谓点击就少一分自动化特征。
  */
+export declare function readSelectedExclusions(frame: Frame): Promise<string[]>;
+export declare function selectNormalSearchExclusions(frame: Frame, keys: SearchExclusionFilterKey[]): Promise<string[]>;
 export declare function assertNormalSearchFiltersClear(frame: Frame): Promise<void>;
 export declare function resetNormalSearchFilters(frame: Frame, page?: Page): Promise<boolean>;
 /**
@@ -181,11 +195,11 @@ export declare function selectNormalSearchJobHop(frame: Frame, label: string): P
  * 且已选的专业还在。所以多个专业只能一个一个来，这是平台行为不是效率取舍。
  */
 export declare function selectNormalSearchMajors(frame: Frame, labels: string[]): Promise<string[]>;
-export declare function openNormalSearchResumePreview(frame: Frame, target: string, index?: number): Promise<{
+export declare function openNormalSearchResumePreview(frame: Frame, target: string, index?: number, snapshotRef?: string): Promise<{
     name: string;
     index: number;
 }>;
-export declare function openNormalSearchResumeDetail(frame: Frame, target: string, index?: number): Promise<SearchPoolSelection>;
+export declare function openNormalSearchResumeDetail(frame: Frame, target: string, index?: number, snapshotRef?: string): Promise<SearchPoolSelection>;
 /**
  * 搜索池卡片上「开聊」按钮的文案白名单（前缀匹配）。
  *
@@ -223,6 +237,7 @@ export declare function readSearchPoolChatMode(page: Page): Promise<SearchPoolCh
 export declare function ensureSearchPoolChatMode(page: Page, mode: 'account' | 'card'): Promise<SearchPoolChatModeState>;
 /** 既有入口；调用方必须先确认账号权益明确不足。 */
 export declare function ensureSearchPoolChatCardMode(page: Page): Promise<SearchPoolChatModeState>;
+export declare function closeSearchPoolDetailPanel(page: Page, timeoutMs?: number): Promise<boolean>;
 /**
  * 账号权益弹层「使用VVIP账号沟通权益联系牛人」的确认按钮是「立即沟通」，
  * 与畅聊卡弹层的「搜索畅聊卡(N/M)」区分开——只有后者才真的走畅聊卡。
@@ -233,6 +248,7 @@ export declare function isChatCardDialog(label: string): boolean;
 export declare function searchPoolDialogFunding(state: GreetCardDialogState): 'account' | 'exhausted' | 'card' | 'unknown';
 export declare function captureSearchPoolSnapshot(frame: Frame, expectedCandidateIds?: string[], expectedState?: ExpectedSearchState): Promise<NormalSearchCandidate[]>;
 export type SearchPoolGreetOptions = {
+    snapshotRef?: string;
     /** 1-based 序号，绑定最近一次 search 的页面快照，15 分钟有效。 */
     index?: number;
     /** 打码姓名或摘要关键词 */
@@ -275,6 +291,10 @@ export type NormalSearchOptions = {
     jobHop?: string;
     /** 专业，可多选，最多 10 个 */
     majors?: string[];
+    /** 过滤近14天查看（viewResume=1） */
+    excludeViewed?: boolean;
+    /** 近30天未和同事交换简历（exchangeResume=1） */
+    excludeColleagueExchange?: boolean;
 };
 export declare function runNormalSearch(opts?: NormalSearchOptions, withSessionPage?: typeof withBossSessionPage): Promise<string>;
 export {};

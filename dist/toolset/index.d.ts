@@ -1,8 +1,8 @@
 import { CHAT_LIST_TABS, parseChatListTab, type ChatListTab, type ListCandidatesOptions, type ListFetchMode } from './list.js';
 import { type ChatPageAction } from './action.js';
-import { type NormalSearchOptions } from './normal-search.js';
-export { parseFilterLabels, normalizeFilterLabel, parseRangeArg, expTokenToIndex, degreeTokenToIndex, degreeSliderLabel, expSliderLabel, ageTokenToLabel, defaultSearchCityFromEnv, } from './normal-search.js';
-export type { NormalSearchOptions };
+import { type NormalSearchOptions, type SearchExclusionFilterKey, type SearchExclusionFilterSpec } from './normal-search.js';
+export { SEARCH_EXCLUSION_FILTERS, parseFilterLabels, normalizeFilterLabel, parseRangeArg, expTokenToIndex, degreeTokenToIndex, degreeSliderLabel, expSliderLabel, ageTokenToLabel, defaultSearchCityFromEnv, } from './normal-search.js';
+export type { NormalSearchOptions, SearchExclusionFilterKey, SearchExclusionFilterSpec };
 export { runReload } from './reload.js';
 export { runFavorite, type FavoriteCommand } from './favorite.js';
 export type { ChatPageAction };
@@ -45,10 +45,12 @@ export declare function implBossSearchSet(opts: {
 }): Promise<string>;
 export declare function implRecommend(jobKeyword?: string): Promise<string>;
 export declare function implPreview(opts: {
+    snapshotRef?: string;
     candidateTarget: string;
     candidateIndex?: number;
 }): Promise<string>;
 export declare function implRecommendGreet(opts: {
+    snapshotRef?: string;
     candidateTarget: string;
     jobKeyword?: string;
     index?: number;

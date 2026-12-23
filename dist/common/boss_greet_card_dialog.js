@@ -19,6 +19,34 @@ const DIALOG_ROOT_SELECTOR = '.common-job-list-dialog, .job-list-dialog-main-ui'
 export const TOAST_ROOT_SELECTOR = '.boss-toast, .toast-con, .bzl-toast, .el-message, .ui-toast, [role="alert"]';
 const DIALOG_WAIT_POLL_MS = { min: 220, max: 420 };
 const SEARCH_POOL_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
+export const FLUSH_STALLED_VUE_LEAVE_HELPER = `
+  const flushStalledVueLeave = (el, forceAfterMs = false) => {
+    if (!el || !(el instanceof HTMLElement)) return false;
+    const classes = (typeof el.className === "string" ? el.className : "").split(/\\s+/);
+    if (!classes.includes("v-leave-active")) return false;
+    const cb = el._leaveCb;
+    if (typeof cb !== "function" || cb.cancelled) return false;
+    const cs = window.getComputedStyle(el);
+    const zeroTime = (v) => !v || String(v).split(",").every((p) => parseFloat(p) === 0);
+    if (document.hidden || (forceAfterMs && zeroTime(cs.transitionDuration) && zeroTime(cs.animationDuration))) {
+      cb();
+      return true;
+    }
+    return false;
+  };
+`;
+const FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT = `(() => {
+  ${FLUSH_STALLED_VUE_LEAVE_HELPER}
+  if (!document.hidden || typeof document.querySelectorAll !== "function") return false;
+  let flushed = false;
+  for (const el of document.querySelectorAll(".common-job-list-dialog, .dialog-lib-resume")) {
+    if (flushStalledVueLeave(el, false)) flushed = true;
+  }
+  return flushed;
+})()`;
+export async function flushStalledSearchPoolTransitions(page) {
+    return Boolean(await page.evaluate(FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT));
+}
 export const SEARCH_CANDIDATE_READER_SCRIPT = `
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
   const unique = (items) => Array.from(new Set(items.map(norm).filter(Boolean)));
@@ -45,21 +73,89 @@ export const SEARCH_CANDIDATE_READER_SCRIPT = `
     education: Array.from(card.querySelectorAll(".edu-exp-box li")).map(readExperience).filter(Boolean).join("；"),
     reason: norm(card.querySelector(".recommend-reason")?.textContent),
   });
+  const stableFingerprint = ({ active, ...stable }) => JSON.stringify(stable);
+  const rowReference = (id, index) => id + "." + index;
 `;
-export const VALIDATE_SEARCH_SNAPSHOT_SCRIPT = `
-  ${SEARCH_CANDIDATE_READER_SCRIPT}
-  const snapshot = searchWindow.__bossCliSearchSnapshot;
-  if (!snapshot) throw new Error("缺少搜索快照；请先重新执行 boss search。未点击沟通按钮。");
-  if (Date.now() - snapshot.createdAt > ${SEARCH_POOL_SNAPSHOT_MAX_AGE_MS}) {
-    throw new Error("搜索快照已超过 15 分钟；请重新执行 boss search。");
-  }
-  const cards = Array.from(searchDocument.querySelectorAll(".geek-info-card"));
-  if (cards.length !== snapshot.cards.length || cards.some((card, i) =>
-      card !== snapshot.cards[i] || JSON.stringify(readCandidate(card)) !== snapshot.fingerprints[i])) {
-    throw new Error("搜索快照与当前列表身份或顺序不一致；请重新执行 boss search。未继续沟通或确认。");
-  }
-`;
-export function validatedSearchSelectionScript(selection) {
+export function validateSearchSnapshotScript(stage, targetIndexExpr) {
+    const targetCheck = targetIndexExpr !== undefined
+        ? `
+    const targetIndex = Number(${targetIndexExpr});
+    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= snapshot.cards.length) {
+      failSnapshot("目标序号越界");
+    }
+    const targetCard = snapshot.cards[targetIndex];
+    if (!domIndexMap.has(targetCard)) failSnapshot("目标卡片已移出");
+    let current;
+    try {
+      current = readCandidate(targetCard);
+    } catch {
+      failSnapshot("身份或资料无法读取");
+    }
+    if (stableFingerprint(current) !== snapshot.fingerprints[targetIndex]) {
+      failSnapshot(current.candidateId !== JSON.parse(snapshot.fingerprints[targetIndex]).candidateId ? "身份变化" : "资料变化");
+    }
+  `
+        : `
+    for (let i = 0; i < snapshot.cards.length; i++) {
+      const card = snapshot.cards[i];
+      if (!domIndexMap.has(card)) continue;
+      let current;
+      try {
+        current = readCandidate(card);
+      } catch {
+        failSnapshot("身份或资料无法读取");
+      }
+      if (stableFingerprint(current) !== snapshot.fingerprints[i]) {
+        failSnapshot(current.candidateId !== JSON.parse(snapshot.fingerprints[i]).candidateId ? "身份变化" : "资料变化");
+      }
+    }
+  `;
+    return `
+    ${SEARCH_CANDIDATE_READER_SCRIPT}
+    const snapshot = searchWindow.__bossCliSearchSnapshot;
+    const failSnapshot = category => {
+      throw new Error("搜索快照与当前列表不一致 [" + ${JSON.stringify(stage)} + " · " + category + "]；停止操作，请核对触达状态，勿自动重试。");
+    };
+    if (!snapshot) failSnapshot("缺少搜索快照");
+    if (!snapshot.id || !Number.isFinite(snapshot.createdAt) || !Array.isArray(snapshot.cards) ||
+        !Array.isArray(snapshot.fingerprints) || snapshot.cards.length !== snapshot.fingerprints.length) {
+      failSnapshot("快照结构异常");
+    }
+    if (Date.now() - snapshot.createdAt > ${SEARCH_POOL_SNAPSHOT_MAX_AGE_MS}) failSnapshot("超过 15 分钟");
+    const cards = Array.from(searchDocument.querySelectorAll(".geek-info-card"));
+    const domIndexMap = new Map();
+    for (let i = 0; i < cards.length; i++) {
+      if (!domIndexMap.has(cards[i])) domIndexMap.set(cards[i], i);
+    }
+    let lastDomIdx = -1;
+    let survivingCount = 0;
+    for (let i = 0; i < snapshot.cards.length; i++) {
+      const pos = domIndexMap.get(snapshot.cards[i]);
+      if (pos === undefined) continue;
+      if (pos <= lastDomIdx) failSnapshot("顺序变化");
+      lastDomIdx = pos;
+      survivingCount++;
+    }
+    if (snapshot.cards.length > 0 && survivingCount === 0) failSnapshot("DOM 重建");
+    const snapshotCardSet = new Set(snapshot.cards);
+    for (let i = 0; i <= lastDomIdx; i++) {
+      if (!snapshotCardSet.has(cards[i])) failSnapshot("列表插入未知卡片");
+    }
+    const seenIds = new Set();
+    for (const card of cards) {
+      let id;
+      try {
+        id = candidateId(card);
+      } catch {
+        failSnapshot("身份或资料无法读取");
+      }
+      if (seenIds.has(id)) failSnapshot("身份重复");
+      seenIds.add(id);
+    }
+    ${targetCheck}
+  `;
+}
+export function validatedSearchSelectionScript(selection, stage = '详情校验') {
     return `
     const topWindow = window.top;
     if (topWindow.location.origin !== "https://www.zhipin.com" || topWindow.location.pathname.replace(/\\/+$/, "") !== "/web/chat/search") {
@@ -81,53 +177,118 @@ export function validatedSearchSelectionScript(selection) {
         (window !== topWindow && searchDocument !== document)) {
       throw new Error("当前搜索 frame 与原目标失去绑定；未继续沟通或确认。");
     }
-    ${VALIDATE_SEARCH_SNAPSHOT_SCRIPT}
-    if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) throw new Error("搜索快照已更换；未继续沟通或确认。");
+    ${validateSearchSnapshotScript(stage)}
+    if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) failSnapshot("快照已更换");
     const pickedIndex = ${selection.index} - 1;
+    if (!Number.isInteger(pickedIndex) || pickedIndex < 0 || pickedIndex >= snapshot.cards.length) failSnapshot("目标序号越界");
     const picked = snapshot.cards[pickedIndex];
+    if (!domIndexMap.has(picked)) failSnapshot("目标卡片已移出");
     if (!picked || readCandidate(picked).name !== ${JSON.stringify(selection.name)}) throw new Error("候选人身份已变化；未继续沟通或确认。");
   `;
 }
-const READ_DIALOG_SCRIPT = `(() => {
-  const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-  const isVisible = (el) => {
-    if (!(el instanceof HTMLElement)) return false;
-    for (let cur = el; cur; cur = cur.parentElement) {
-      if (!(cur instanceof HTMLElement)) continue;
-      const st = typeof window.getComputedStyle === "function" ? window.getComputedStyle(cur) : null;
-      if (
-        st &&
-        (st.display === "none" ||
-          st.visibility === "hidden" ||
-          (st.opacity !== "" && st.opacity !== undefined && Number(st.opacity) < 0.05))
-      ) {
+export const ACCOUNT_DIALOG_TITLE_PATTERN = /^使用(?:V?VIP)?账号沟通权益联系牛人$/;
+export const CARD_DIALOG_CONFIRM_PATTERN = /^搜索畅聊卡(?:[（(]\d+\/\d+[）)]| \d+\/\d+)$/;
+export function isKnownGreetCardDialog(state) {
+    if (!state.present)
         return false;
-      }
+    return ((ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) && state.confirmLabel === '立即沟通') ||
+        (state.title === '选择该牛人开聊职位' && CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel)));
+}
+const GREET_DIALOG_DOM = `
+  const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
+  const hasClass = (el, cls) => (el.className || "").split(/\\s+/).includes(cls);
+  const visible = el => {
+    if (!(el instanceof HTMLElement)) return false;
+    for (let node = el; node; node = node.parentElement) {
+      const style = window.getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
+          Number(style.opacity) === 0 || style.contentVisibility === "hidden") return false;
     }
-    const r = el.getBoundingClientRect();
-    return r.width > 40 && r.height > 40;
+    const box = el.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
   };
-  const dlg = Array.from(document.querySelectorAll(${JSON.stringify(DIALOG_ROOT_SELECTOR)})).find(isVisible);
-  if (!dlg) return { present: false, title: "", jobs: [], activeJob: "", confirmLabel: "", cancelLabel: "", text: "", confirmDisabled: true };
+  const within = (el, outer) => {
+    for (let node = el; node; node = node.parentElement) if (node === outer) return true;
+    return false;
+  };
+  const dialogRoot = () => {
+    const roots = Array.from(document.querySelectorAll(${JSON.stringify(DIALOG_ROOT_SELECTOR)})).filter(visible);
+    if (roots.length <= 1) return roots[0];
+    if (roots.length === 2 && hasClass(roots[0], "common-job-list-dialog") &&
+        hasClass(roots[1], "job-list-dialog-main-ui") && !hasClass(roots[1], "common-job-list-dialog") &&
+        within(roots[1], roots[0])) return roots[0];
+    throw new Error("存在多个可见打招呼弹层；无法唯一识别，停止操作。");
+  };
+  const detailSelectors = ".resume-right-side, .resume-simple-box, .resume-item-detail";
+  const isDetailPanel = root => root.matches(detailSelectors) || Array.from(root.querySelectorAll(detailSelectors)).some(visible);
+  const assertNoOtherOverlay = (dlg, closing = []) => {
+    const mainUi = dlg ? dlg.querySelector(".job-list-dialog-main-ui") : null;
+    for (const root of document.querySelectorAll(${JSON.stringify(OVERLAY_ROOT_SELECTOR)})) {
+      if (!visible(root) || closing.includes(root)) continue;
+      if (dlg && (within(dlg, root) || root === mainUi || (mainUi && within(mainUi, root) && within(root, dlg)))) continue;
+      if (isDetailPanel(root)) continue;
+      throw new Error("存在其他可见弹层；无法判断当前状态，停止操作。");
+    }
+  };
+  const buttonsOf = dlg => Array.from(dlg.querySelectorAll("button")).filter(visible);
+  const titleOf = dlg => {
+    const jobs = Array.from(dlg.querySelectorAll(".select-list li"));
+    const titles = Array.from(dlg.querySelectorAll("h3")).filter(el => visible(el) && !jobs.some(job => within(el, job)));
+    return titles.length === 1 ? norm(titles[0].textContent) : "";
+  };
+  const primaryOf = buttons => {
+    const primary = buttons.filter(b => hasClass(b, "boss-btn-primary"));
+    return primary.length === 1 ? primary[0] : null;
+  };
+  const enabled = el => {
+    for (let node = el; node; node = node.parentElement) {
+      if (node.inert || node.getAttribute("aria-hidden") === "true" || node.getAttribute("aria-disabled") === "true") return false;
+    }
+    return !el.disabled && !el.matches(":disabled") && !/disabled|forbid|ban/i.test(el.className) &&
+      window.getComputedStyle(el).pointerEvents !== "none";
+  };
+  const accountTitleRe = new RegExp(${JSON.stringify(ACCOUNT_DIALOG_TITLE_PATTERN.source)});
+  const cardConfirmRe = new RegExp(${JSON.stringify(CARD_DIALOG_CONFIRM_PATTERN.source)});
+  const assertKnownDialog = (dlg, primary) => {
+    const title = titleOf(dlg);
+    const label = norm(primary?.textContent);
+    if ((accountTitleRe.test(title) && label === "立即沟通") ||
+        (title === "选择该牛人开聊职位" && cardConfirmRe.test(label))) return;
+    throw new Error("未唯一识别打招呼确认层的标题和确认按钮；停止操作。");
+  };
+  const cancelOf = buttons => {
+    const cancels = buttons.filter(b => norm(b.textContent) === "取消");
+    if (cancels.length !== 1 || !hasClass(cancels[0], "boss-btn-outline") ||
+        hasClass(cancels[0], "boss-btn-primary") || !enabled(cancels[0])) {
+      throw new Error("未找到唯一可见可用的取消按钮；停止操作。");
+    }
+    return cancels[0];
+  };
+`;
+const READ_DIALOG_SCRIPT = `(() => {
+  ${GREET_DIALOG_DOM}
+  const dlg = dialogRoot();
+  if (!dlg) return { present: false, title: "", jobs: [], activeJob: "", confirmLabel: "", cancelLabel: "", text: "", confirmDisabled: true, jobDefaultChecked: false };
   const jobs = Array.from(dlg.querySelectorAll(".select-list li")).map((li, i) => ({
     index: i + 1,
     name: norm(li.querySelector("h3")?.textContent),
     detail: norm(li.querySelector("h3 + div")?.textContent),
     active: (li.className || "").split(/\\s+/).indexOf("active") !== -1,
   }));
-  const buttons = Array.from(dlg.querySelectorAll("button"));
-  const confirm = buttons.find((b) => (b.className || "").includes("boss-btn-primary"));
-  const cancel = buttons.find((b) => (b.className || "").includes("boss-btn-outline"))
-    || buttons.find((b) => norm(b.textContent) === "取消");
+  const buttons = buttonsOf(dlg);
+  const confirm = primaryOf(buttons);
+  const cancel = buttons.find(b => norm(b.textContent) === "取消");
+  const defaultRadios = Array.from(dlg.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
   return {
     present: true,
-    title: norm(dlg.querySelector("h3")?.textContent),
+    title: titleOf(dlg),
     jobs,
     activeJob: (jobs.find((j) => j.active) || {}).name || "",
     confirmLabel: norm(confirm?.textContent),
     cancelLabel: norm(cancel?.textContent),
     text: (dlg.innerText ?? "").trim(),
-    confirmDisabled: !confirm || confirm.disabled || confirm.getAttribute("aria-disabled") === "true" || /disabled|forbid|ban/i.test(confirm.className || ""),
+    confirmDisabled: !confirm || !enabled(confirm),
+    jobDefaultChecked: defaultRadios.some(el => hasClass(el, "selected")),
   };
 })()`;
 export async function readGreetCardDialog(page) {
@@ -374,17 +535,11 @@ function getChildFrames(page) {
     });
 }
 async function readVisibleSearchPoolOverlays(page) {
-    const topList = (await page.evaluate(buildInspectVisibleOverlaysScript('top')));
-    const results = Array.isArray(topList) ? [...topList] : [];
+    const results = (await page.evaluate(buildInspectVisibleOverlaysScript('top')));
     const frameScript = buildInspectVisibleOverlaysScript('frame');
     for (const frame of getChildFrames(page)) {
-        try {
-            const frameList = (await frame.evaluate(frameScript));
-            if (Array.isArray(frameList)) {
-                results.push(...frameList);
-            }
-        }
-        catch { }
+        const frameList = (await frame.evaluate(frameScript));
+        results.push(...frameList);
     }
     return results;
 }
@@ -453,12 +608,16 @@ export async function waitForSearchPoolPostClickOutcome(page, timeoutMs, opts) {
     let lastDialog = await readGreetCardDialog(page);
     for (;;) {
         if (isDialogReady(lastDialog)) {
+            if ((await readVisibleSearchPoolOverlays(page)).length)
+                throw new Error('确认层与其他可见弹层并存；停止操作。');
             return { kind: 'dialog', dialog: lastDialog };
         }
         if (!lastDialog.present) {
             const overlays = await readVisibleSearchPoolOverlays(page);
             const promo = overlays.find((o) => o.isPromo);
             if (promo) {
+                if (overlays.length !== 1)
+                    throw new Error('推广层与其他可见弹层并存；停止操作。');
                 return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
             }
         }
@@ -476,6 +635,8 @@ export async function waitForSearchPoolPostClickOutcome(page, timeoutMs, opts) {
     const overlays = await readVisibleSearchPoolOverlays(page);
     const promo = overlays.find((o) => o.isPromo);
     if (promo) {
+        if (overlays.length !== 1)
+            throw new Error('推广层与其他可见弹层并存；停止操作。');
         return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
     }
     const unknown = overlays.find((o) => !o.isPromo && !ignore.has(o.key));
@@ -567,7 +728,7 @@ export async function closeSearchPoolOverlay(page, overlay) {
     }
     return closed;
 }
-/** 在弹层内按关键字模糊选职位；不传或没匹配上时保持平台预选项不动。 */
+/** 仅在关键字唯一匹配时选择职位。 */
 export async function selectGreetCardDialogJob(page, keyword) {
     const kw = keyword.trim();
     if (!kw) {
@@ -578,94 +739,162 @@ export async function selectGreetCardDialogJob(page, keyword) {
     const kwLiteral = JSON.stringify(kw);
     const picked = (await page.evaluate(`(() => {
     const kw = ${kwLiteral};
-    const norm = (v) => (v ?? "").replace(/\\s+/g, "").trim().toLowerCase();
-    const dlg = Array.from(document.querySelectorAll(${JSON.stringify(DIALOG_ROOT_SELECTOR)})).find(el => {
-      if (!(el instanceof HTMLElement)) return false;
-      const st = window.getComputedStyle(el);
-      const r = el.getBoundingClientRect();
-      return st.display !== "none" && st.visibility !== "hidden" && Number(st.opacity) >= 0.05 && r.width > 40 && r.height > 40;
-    });
+    ${GREET_DIALOG_DOM}
+    const dlg = dialogRoot();
+    assertNoOtherOverlay(dlg);
     if (!dlg) return null;
-    const li = Array.from(dlg.querySelectorAll(".select-list li"))
-      .find((el) => norm(el.querySelector("h3")?.textContent).includes(norm(kw)));
+    const buttons = buttonsOf(dlg);
+    assertKnownDialog(dlg, primaryOf(buttons));
+    cancelOf(buttons);
+    const jobKey = value => norm(value).replace(/\\s+/g, "").toLowerCase();
+    const matches = Array.from(dlg.querySelectorAll(".select-list li"))
+      .filter((el) => jobKey(el.querySelector("h3")?.textContent).includes(jobKey(kw)));
+    if (matches.length !== 1) return null;
+    const [li] = matches;
     if (!(li instanceof HTMLElement)) return null;
     li.scrollIntoView({ block: "center", inline: "nearest" });
     li.click();
     return (li.querySelector("h3")?.textContent ?? "").replace(/\\s+/g, " ").trim();
   })()`));
     if (picked === null) {
-        throw new Error(`打招呼弹层内未找到匹配职位“${kw}”。`);
+        await cancelGreetCardDialog(page);
+        throw new Error('打招呼弹层职位未唯一匹配；未确认。');
     }
     await sleepRandom(260, 520);
     return picked;
 }
-/**
- * 点「取消」关闭弹层，不消耗畅聊卡。返回是否点到了取消按钮。
- * 按钮可能还没渲染出来，轮询重试到 timeoutMs 为止。
- */
-export async function cancelGreetCardDialog(page, timeoutMs = 5_000) {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-        const clicked = (await page.evaluate(`(() => {
-      const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-      const dlg = Array.from(document.querySelectorAll(${JSON.stringify(DIALOG_ROOT_SELECTOR)})).find(el => {
-      if (!(el instanceof HTMLElement)) return false;
-      const st = window.getComputedStyle(el);
-      const r = el.getBoundingClientRect();
-      return st.display !== "none" && st.visibility !== "hidden" && Number(st.opacity) >= 0.05 && r.width > 40 && r.height > 40;
-    });
-      if (!dlg) return "gone";
-      const btn = Array.from(dlg.querySelectorAll("button"))
-        .find((b) => (b.className || "").includes("boss-btn-outline") || norm(b.textContent) === "取消");
-      if (!(btn instanceof HTMLElement)) return "no_btn";
-      btn.click();
-      return "clicked";
-    })()`));
-        if (clicked === 'clicked') {
-            await sleepRandom(500, 900);
-            return true;
-        }
-        // 弹层本来就不在，视为已关闭
-        if (clicked === 'gone') {
-            return true;
-        }
-        if (Date.now() >= deadline) {
-            return false;
-        }
-        await sleepRandom(DIALOG_WAIT_POLL_MS.min, DIALOG_WAIT_POLL_MS.max);
+export async function cancelGreetCardDialog(page, timeoutMs = 5_000, expected) {
+    await page.evaluate(`(async () => {
+    ${GREET_DIALOG_DOM}
+    ${FLUSH_STALLED_VUE_LEAVE_HELPER}
+    const original = dialogRoot();
+    assertNoOtherOverlay(original);
+    if (!original) throw new Error("取消前打招呼确认层已消失；无法核实取消，停止操作。");
+    const buttons = buttonsOf(original);
+    assertKnownDialog(original, primaryOf(buttons));
+    const cancel = cancelOf(buttons);
+    const observed = ${JSON.stringify(expected ?? null)};
+    if (observed && (!observed.present || observed.title !== titleOf(original) ||
+        observed.confirmLabel !== norm(primaryOf(buttons).textContent) || norm(observed.text) !== norm(original.innerText))) {
+      throw new Error("取消前确认层状态已变化；停止操作。");
     }
+    cancel.scrollIntoView({ block: "center", inline: "nearest" });
+    const rect = cancel.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    if (!within(hit, cancel)) throw new Error("取消按钮被遮挡或不在可视区域；停止操作。");
+    const shells = Array.from(document.querySelectorAll(${JSON.stringify(OVERLAY_ROOT_SELECTOR)}))
+      .filter(el => within(original, el) && visible(el) && !isDetailPanel(el));
+    const url = window.location.href;
+    const deadline = Date.now() + ${JSON.stringify(timeoutMs)};
+    let clear = false;
+    const clickedAt = Date.now();
+    cancel.click();
+    for (;;) {
+      const current = dialogRoot();
+      if (window.location.href !== url) throw new Error("取消后页面已变化；无法验证关闭结果。");
+      assertNoOtherOverlay(current, shells);
+      if (current && current !== original) throw new Error("取消后可见确认层已更换；停止操作，未重复点击。");
+      const elapsed = Date.now() - clickedAt;
+      if (document.hidden || elapsed >= 200) {
+        const forceAfterMs = elapsed >= 350;
+        if (current) flushStalledVueLeave(current, forceAfterMs);
+        for (const shell of shells) {
+          if (shell.isConnected) flushStalledVueLeave(shell, forceAfterMs);
+        }
+      }
+      const afterFlush = dialogRoot();
+      if (afterFlush && afterFlush !== original) throw new Error("取消后可见确认层已更换；停止操作，未重复点击。");
+      const shellVisible = shells.some(el => el.isConnected && el.matches(${JSON.stringify(OVERLAY_ROOT_SELECTOR)}) && visible(el));
+      const gone = !afterFlush && !shellVisible;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("已点击一次取消，等待确认层消失超时；停止操作，未重复点击。");
+      if (gone && clear) return;
+      clear = gone;
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+    }
+  })()`);
+    if ((await snapshotVisibleSearchPoolOverlays(page)).length) {
+        throw new Error('取消后仍有其他可见弹层；无法验证关闭结果。');
+    }
+    return true;
 }
 /**
  * 点确认按钮（`button.boss-btn-primary`，文案「搜索畅聊卡(N/M)」）真正发出招呼。
  * ⚠️ 不可逆：会消耗一张搜索畅聊卡。仅在调用方已明确要发起沟通时调用。
  */
 export async function confirmGreetCardDialog(page, expected, searchSelection) {
-    const clicked = (await page.evaluate(`(() => {
-    ${searchSelection ? validatedSearchSelectionScript(searchSelection) : ''}
-    const dlg = Array.from(document.querySelectorAll(${JSON.stringify(DIALOG_ROOT_SELECTOR)})).find(el => {
-      if (!(el instanceof HTMLElement)) return false;
-      const st = window.getComputedStyle(el);
-      const r = el.getBoundingClientRect();
-      return st.display !== "none" && st.visibility !== "hidden" && Number(st.opacity) >= 0.05 && r.width > 40 && r.height > 40;
-    });
-    if (!dlg) return false;
-    const btn = Array.from(dlg.querySelectorAll("button"))
-      .find((b) => (b.className || "").includes("boss-btn-primary"));
-    if (!(btn instanceof HTMLElement) || btn.disabled || btn.getAttribute("aria-disabled") === "true"
-      || /disabled|forbid|ban/i.test(btn.className || "")) return false;
+    const clicked = (await page.evaluate(`(async () => {
+    const validateSelection = () => { ${searchSelection ? validatedSearchSelectionScript(searchSelection, '最终确认') : ''} };
+    validateSelection();
+    ${GREET_DIALOG_DOM}
     const expected = ${JSON.stringify(expected ?? null)};
-    if (expected) {
-      const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-      if (norm(btn.textContent) !== expected.confirmLabel
-        || norm(dlg.querySelector("h3")?.textContent) !== expected.title
-        || norm(dlg.querySelector(".select-list li.active h3")?.textContent) !== expected.activeJob
-        || norm(dlg.innerText) !== norm(expected.text)) return false;
+    const validateDialog = () => {
+      const currentDlg = dialogRoot();
+      assertNoOtherOverlay(currentDlg);
+      if (!currentDlg) return null;
+      const buttons = buttonsOf(currentDlg);
+      const btn = primaryOf(buttons);
+      assertKnownDialog(currentDlg, btn);
+      cancelOf(buttons);
+      if (!enabled(btn)) return null;
+      if (expected) {
+        const activeJobs = Array.from(currentDlg.querySelectorAll(".select-list li"))
+          .filter(el => (el.className || "").split(/\\s+/).includes("active"));
+        if (activeJobs.length !== 1 || norm(btn.textContent) !== expected.confirmLabel
+          || titleOf(currentDlg) !== expected.title
+          || norm(currentDlg.querySelector(".select-list li.active h3")?.textContent) !== expected.activeJob
+          || norm(currentDlg.innerText) !== norm(expected.text)) return null;
+      }
+      return { dlg: currentDlg, btn };
+    };
+    const initial = validateDialog();
+    if (!initial) return false;
+    const defaultRadiosOf = d => Array.from(d.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
+    const defaultRadios = defaultRadiosOf(initial.dlg);
+    if (defaultRadios.length > 1) throw new Error("确认层默认职位勾选控件重复；停止操作。");
+    if (expected?.jobDefaultChecked && defaultRadios.length === 0) {
+      throw new Error("默认开聊职位勾选控件消失或不可见；停止操作，未确认。");
     }
-    btn.click();
+    let targetBtn = initial.btn;
+    let targetDlg = initial.dlg;
+    if (defaultRadios.length === 1 && hasClass(defaultRadios[0], "selected")) {
+      const radio = defaultRadios[0];
+      radio.scrollIntoView({ block: "center", inline: "nearest" });
+      radio.click();
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const uncheckDeadline = Date.now() + 800;
+      for (;;) {
+        const current = dialogRoot();
+        if (!current || current !== initial.dlg) return false;
+        const curRadios = defaultRadiosOf(current);
+        if (curRadios.length !== 1) throw new Error("默认开聊职位勾选控件在取消期间消失或重复；停止操作，未确认。");
+        if (!hasClass(curRadios[0], "selected")) break;
+        const remaining = uncheckDeadline - Date.now();
+        if (remaining <= 0) throw new Error("无法取消勾选默认开聊职位；停止操作，未确认。");
+        await new Promise(resolve => setTimeout(resolve, Math.min(40, remaining)));
+      }
+      validateSelection();
+      const rechecked = validateDialog();
+      if (!rechecked || rechecked.dlg !== initial.dlg) return false;
+      const finalRadios = defaultRadiosOf(rechecked.dlg);
+      if (finalRadios.length !== 1 || hasClass(finalRadios[0], "selected")) {
+        throw new Error("默认开聊职位勾选状态未确认取消；停止操作，未确认。");
+      }
+      targetBtn = rechecked.btn;
+      targetDlg = rechecked.dlg;
+    } else if (defaultRadiosOf(targetDlg).some(r => hasClass(r, "selected"))) {
+      throw new Error("默认开聊职位仍处于勾选状态；停止操作，未确认。");
+    }
+    targetBtn.scrollIntoView({ block: "center", inline: "nearest" });
+    const btnRect = targetBtn.getBoundingClientRect();
+    const btnHit = document.elementFromPoint(btnRect.left + btnRect.width / 2, btnRect.top + btnRect.height / 2);
+    if (!within(btnHit, targetBtn)) throw new Error("确认按钮被遮挡或不在可视区域；停止操作。");
+    targetBtn.click();
     return true;
   })()`));
     if (clicked) {
         await sleepRandom(900, 1500);
+        await flushStalledSearchPoolTransitions(page);
     }
     return clicked;
 }

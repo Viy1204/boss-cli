@@ -72,6 +72,27 @@ export function safeResumeScreenshotFileBase(name: string): string {
   return t.length > 0 ? t : 'candidate';
 }
 
+const FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT = `(() => {
+  function hasCResumeIframe(root) {
+    return Array.from(root.querySelectorAll('iframe')).some((iframe) => {
+      const src = iframe.getAttribute('src') || '';
+      return src.includes('c-resume') || src.includes('frame/c-resume');
+    });
+  }
+  if (!document.hidden) return false;
+  let flushed = false;
+  for (const el of document.querySelectorAll('.dialog-lib-resume, .boss-popup__wrapper')) {
+    if (!(el instanceof HTMLElement) || !hasCResumeIframe(el)) continue;
+    const classes = (typeof el.className === 'string' ? el.className : '').split(/\\s+/);
+    if (!classes.includes('v-leave-active')) continue;
+    const cb = el._leaveCb;
+    if (typeof cb !== 'function' || cb.cancelled) continue;
+    cb();
+    flushed = true;
+  }
+  return flushed;
+})()`;
+
 /**
  * 关闭含 `c-resume` iframe 的弹层（聊天「在线简历」与推荐「预览」共用）。含 `.boss-popup__close`、`.btn-quxiao`（取消）等。会在主文档与各子 frame 中尝试。
  *
@@ -93,9 +114,29 @@ export async function closeCResumePanel(page: Page): Promise<boolean> {
       }
     }
     if (!clickedAny) {
-      break;
+      let flushedAny = false;
+      for (const frame of page.frames()) {
+        try {
+          const flushed = (await frame.evaluate(FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT)) as boolean;
+          flushedAny = flushedAny || flushed;
+        } catch {
+          /* detached / 无权限 */
+        }
+      }
+      if (!flushedAny) {
+        break;
+      }
+      await sleepRandom(150, 300);
+      continue;
     }
     await sleepRandom(400, 800);
+    for (const frame of page.frames()) {
+      try {
+        await frame.evaluate(FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT);
+      } catch {
+        /* detached / 无权限 */
+      }
+    }
   }
   return (await countVisibleCResumeIframes(page)) === 0;
 }
@@ -257,6 +298,7 @@ export type CResumeCaptureOutcome = {
   detail?: string;
   /** 疑似空壳：PNG 已落盘供排查，但正文没渲染出来 */
   blankShell?: boolean;
+  panelClosed?: boolean;
   /** 截图前可见的 c-resume iframe 数；>1 表示上一次弹层没关净 */
   visibleIframes?: number;
 };
@@ -329,12 +371,13 @@ export async function captureCResumeIframeToFile(
       ]
         .filter(Boolean)
         .join('\n');
-      return { ok: false, blankShell: true, detail, visibleIframes };
+      return { ok: false, blankShell: true, detail, visibleIframes, panelClosed: closed };
     }
 
     if (verdict === 'borderline') {
       return {
         ok: true,
+        panelClosed: closed,
         visibleIframes,
         detail: [`截图接近空壳阈值，请确认正文完整：${measured}。`, staleNote]
           .filter(Boolean)
@@ -346,11 +389,12 @@ export async function captureCResumeIframeToFile(
       // 截图本身有效，但下一次 preview 会截到这个残留面板，必须让调用方看到。
       return {
         ok: true,
+        panelClosed: closed,
         visibleIframes,
         detail: '截图已保存，但在线简历弹层未确认关净；建议下次预览前重启浏览器（boss shutdown）。',
       };
     }
-    return { ok: true, visibleIframes };
+    return { ok: true, visibleIframes, panelClosed: closed };
   } finally {
     await resumeHeight(page, preOpenViewport);
   }

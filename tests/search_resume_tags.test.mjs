@@ -3,7 +3,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import {
   SEARCH_CANDIDATE_READER_SCRIPT,
-  VALIDATE_SEARCH_SNAPSHOT_SCRIPT,
+  validateSearchSnapshotScript,
 } from '../dist/common/boss_greet_card_dialog.js';
 
 function fixture() {
@@ -27,10 +27,10 @@ function fixture() {
   const read = () => vm.runInNewContext(`(() => { ${SEARCH_CANDIDATE_READER_SCRIPT} return readCandidate(card); })()`, context);
   const capture = () => {
     searchWindow.__bossCliSearchSnapshot = {
-      createdAt: Date.now(), cards: [card], fingerprints: [JSON.stringify(read())],
+      id: 'fixture', createdAt: Date.now(), cards: [card], fingerprints: [vm.runInNewContext(`(() => { ${SEARCH_CANDIDATE_READER_SCRIPT} return stableFingerprint(readCandidate(card)); })()`, context)],
     };
   };
-  const validate = () => vm.runInNewContext(`(() => { ${VALIDATE_SEARCH_SNAPSHOT_SCRIPT} })()`, context);
+  const validate = () => vm.runInNewContext(`(() => { ${validateSearchSnapshotScript('测试')} })()`, context);
   return { state, read, capture, validate };
 }
 

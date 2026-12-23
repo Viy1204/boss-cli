@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { TimeoutError } from 'puppeteer-core';
-import { VALIDATE_SEARCH_SNAPSHOT_SCRIPT } from '../dist/common/boss_greet_card_dialog.js';
+import { validateSearchSnapshotScript } from '../dist/common/boss_greet_card_dialog.js';
 import { ensureMenuListMountedAfterLoad } from '../dist/common/boss_session_page.js';
 import { captureSearchPoolSnapshot, ensureInNormalSearchPage, selectNormalSearchAnyJob, selectNormalSearchJob, settleNormalSearchFrame, runKeywordSearch, assertNormalSearchFiltersClear, prepareNormalSearchJob, runNormalSearch } from '../dist/toolset/normal-search.js';
 
@@ -304,7 +304,7 @@ test('业务空结果不能把尚未查询的使用说明form当作结果已应�
 test('新搜索初始化失败后旧快照不能再通过沟通校验', async () => {
   const f = pageFixture({ keyword: '已有关键词' });
   await captureSearchPoolSnapshot(f.frame);
-  const validate = () => f.frame.evaluate('(() => { const searchWindow = window; const searchDocument = document;' + VALIDATE_SEARCH_SNAPSHOT_SCRIPT + '})()');
+  const validate = () => f.frame.evaluate('(() => { const searchWindow = window; const searchDocument = document;' + validateSearchSnapshotScript('测试') + '})()');
   await assert.doesNotReject(validate);
   f.page.waitForNetworkIdle = async () => { throw new TimeoutError('fixture network idle timeout'); };
   await assert.rejects(runNormalSearch({ keyword: '新的关键词', city: '' }, async callback => callback(f.page)), /search 初始化超时/);
@@ -363,5 +363,362 @@ for (const change of ['navigation', 'hidden', 'replaced', 'keyword', 'job', 'cit
 test('快照采集必须在实际读取资料时核对本次响应的有序ID', async () => {
   const f = pageFixture();
   await assert.rejects(captureSearchPoolSnapshot(f.frame, ['different-response-candidate']), /候选人ID|响应/);
+  assert.equal(f.window.__bossCliSearchSnapshot, undefined);
+});
+
+test('搜索结果每行带本轮引用，不含平台 ID，重搜后引用变化', async () => {
+  const f = pageFixture();
+  f.state.onEnter = () => emitResult(f);
+  const run = () => runNormalSearch({ keyword: '动捕精修', city: '' }, async callback => callback(f.page));
+  const first = await run();
+  const ref = first.match(/｜快照引用：([^\s]+)/)?.[1];
+  assert.ok(ref && ref !== 'undefined');
+  assert.doesNotMatch(first, /candidate-1/);
+  const next = await run();
+  assert.match(next, /｜快照引用：/);
+  assert.equal(next.includes(ref), false);
+});
+
+test('validateSearchSnapshotScript 允许追加新卡和删掉其他卡，但拒绝目标移出、全量重建、换序与重复ID', () => {
+  const makeCard = (id, name, summary) => ({
+    __vue__: { $props: { geek: { geekCard: { encryptGeekId: id } } } },
+    querySelector: sel => sel === '.name-label' ? { textContent: name } : sel === '.info-detail' ? { textContent: summary } : null,
+    querySelectorAll: () => [],
+  });
+  const card1 = makeCard('c-1', '张**', '前端');
+  const card2 = makeCard('c-2', '李**', '后端');
+  const card3 = makeCard('c-3', '王**', '测试');
+  const dupCard = makeCard('c-1', '赵**', '运维');
+  const cards = [card1, card2];
+  const searchDocument = { querySelectorAll: () => cards };
+  const searchWindow = {};
+  const ctx = { searchDocument, searchWindow, card1, card2 };
+  const captureLocal = () => {
+    const fps = vm.runInNewContext(
+      `(() => { ${validateSearchSnapshotScript('采集').split('const snapshot =')[0]} return [card1, card2].map(c => stableFingerprint(readCandidate(c))); })()`,
+      ctx,
+    );
+    searchWindow.__bossCliSearchSnapshot = { id: 'snap-1', createdAt: Date.now(), cards: [card1, card2], fingerprints: fps };
+  };
+  const check = targetExpr => vm.runInNewContext(`(() => { ${validateSearchSnapshotScript('测试', targetExpr)} })()`, ctx);
+
+  captureLocal();
+  cards.push(card3);
+  assert.doesNotThrow(() => check());
+  assert.doesNotThrow(() => check('0'));
+  assert.doesNotThrow(() => check('1'));
+  cards.shift();
+  assert.doesNotThrow(() => check());
+  assert.doesNotThrow(() => check('1'));
+  assert.throws(() => check('0'), /目标卡片已移出/);
+  cards.length = 0;
+  cards.push(makeCard('c-2', '李**', '后端'));
+  assert.throws(() => check('1'), /DOM 重建/);
+  cards.length = 0;
+  cards.push(card2, card1);
+  assert.throws(() => check('0'), /顺序变化/);
+  cards.length = 0;
+  cards.push(card1, card2, dupCard);
+  assert.throws(() => check('0'), /身份重复/);
+});
+
+test('assertNormalSearchFiltersClear 与 resetNormalSearchFilters 覆盖两个排除筛选复选框', async () => {
+  const { resetNormalSearchFilters } = await import('../dist/toolset/normal-search.js');
+  const makeCheckboxFixture = ({ viewChecked = false, exchangeChecked = false } = {}) => {
+    let resetClicks = 0;
+    const viewInput = { checked: viewChecked };
+    const exchangeInput = { checked: exchangeChecked };
+    const resetBtn = {
+      scrollIntoView() {},
+      click() {
+        resetClicks++;
+        viewInput.checked = false;
+        exchangeInput.checked = false;
+      },
+    };
+    const makeLabel = (ka, input) => ({
+      getAttribute: name => name === 'ka' ? ka : null,
+      querySelector: sel => sel === 'input.checkbox-input' ? input : null,
+    });
+    const labels = new Map([
+      ['search_change_view_resume', makeLabel('search_change_view_resume', viewInput)],
+      ['search_change_exchange_resume', makeLabel('search_change_exchange_resume', exchangeInput)],
+    ]);
+    const document = {
+      querySelector: sel => {
+        if (sel === '.reset-btn') return resetBtn;
+        const m = sel.match(/^label\[ka="([^"]+)"\]$/);
+        if (m) return labels.get(m[1]) ?? null;
+        return null;
+      },
+      querySelectorAll: () => [],
+    };
+    const evaluate = async script => vm.runInNewContext(script, { document, getComputedStyle: () => ({ display: 'block' }) });
+    const waitForFunction = async script => {
+      if (!vm.runInNewContext(script, { document, getComputedStyle: () => ({ display: 'block' }) })) {
+        throw new Error('reset wait failed');
+      }
+    };
+    return { frame: { evaluate, waitForFunction }, getResetClicks: () => resetClicks, viewInput, exchangeInput };
+  };
+
+  for (const state of [{ viewChecked: true }, { exchangeChecked: true }]) {
+    const f = makeCheckboxFixture(state);
+    await assert.rejects(assertNormalSearchFiltersClear(f.frame), /清空筛选未生效/);
+    assert.equal(await resetNormalSearchFilters(f.frame), true);
+    assert.equal(f.getResetClicks(), 1);
+    assert.doesNotReject(() => assertNormalSearchFiltersClear(f.frame));
+  }
+});
+
+test('selectNormalSearchExclusions 勾选并等待生效；缺失或未生效时报错', async () => {
+  const { selectNormalSearchExclusions } = await import('../dist/toolset/normal-search.js');
+  class El {
+    constructor(input, clicksApply) {
+      this.input = input;
+      this.clicksApply = clicksApply;
+      this.className = '';
+      this.style = { display: 'block', visibility: 'visible', opacity: '1' };
+      this.clicks = 0;
+    }
+    getBoundingClientRect() { return { width: 120, height: 24 }; }
+    scrollIntoView() {}
+    querySelector(sel) { return sel === 'input.checkbox-input' ? this.input : null; }
+    click() {
+      this.clicks++;
+      if (this.clicksApply) this.input.checked = true;
+    }
+  }
+  const makeFrame = ({ present = true, clicksApply = true } = {}) => {
+    const viewInput = { checked: false, disabled: false, getAttribute: () => null };
+    const exchangeInput = { checked: false, disabled: false, getAttribute: () => null };
+    const viewLabel = new El(viewInput, clicksApply);
+    const exchangeLabel = new El(exchangeInput, clicksApply);
+    const document = {
+      querySelector: sel => {
+        if (!present) return null;
+        if (sel === 'label[ka="search_change_view_resume"]') return viewLabel;
+        if (sel === 'label[ka="search_change_exchange_resume"]') return exchangeLabel;
+        return null;
+      },
+      querySelectorAll: () => [],
+    };
+    const globals = { document, window: { getComputedStyle: el => el.style }, getComputedStyle: el => el.style, HTMLElement: El };
+    return {
+      frame: {
+        evaluate: async script => vm.runInNewContext(script, globals),
+        waitForFunction: async script => {
+          if (!vm.runInNewContext(script, globals)) throw new Error('wait timeout');
+        },
+      },
+      viewInput,
+      exchangeInput,
+      viewLabel,
+      exchangeLabel,
+    };
+  };
+
+  const ok = makeFrame({ present: true, clicksApply: true });
+  const selected = await selectNormalSearchExclusions(ok.frame, ['excludeViewed', 'excludeColleagueExchange']);
+  assert.deepEqual(selected, ['过滤近14天查看', '近30天未和同事交换简历']);
+  assert.equal(ok.viewInput.checked, true);
+  assert.equal(ok.exchangeInput.checked, true);
+  assert.equal(ok.viewLabel.clicks, 1);
+  assert.equal(ok.exchangeLabel.clicks, 1);
+
+  const missing = makeFrame({ present: false });
+  await assert.rejects(selectNormalSearchExclusions(missing.frame, ['excludeViewed']), /未找到「过滤近14天查看」/);
+
+  const stuck = makeFrame({ present: true, clicksApply: false });
+  await assert.rejects(selectNormalSearchExclusions(stuck.frame, ['excludeViewed']), /勾选未生效/);
+});
+
+test('runKeywordSearch 校验 viewResume=1 与 exchangeResume=1，runNormalSearch 回显排除筛选', async () => {
+  const f = pageFixture();
+  const makeExclusionLabel = input => ({
+    style: { display: 'block', visibility: 'visible', opacity: '1' },
+    className: '',
+    getBoundingClientRect: () => ({ width: 120, height: 24 }),
+    scrollIntoView: () => {},
+    querySelector: sel => sel === 'input.checkbox-input' ? input : null,
+    click: () => { input.checked = true; },
+  });
+  const viewInput = { checked: false, disabled: false, getAttribute: () => null };
+  const exchangeInput = { checked: false, disabled: false, getAttribute: () => null };
+  const viewLabel = makeExclusionLabel(viewInput);
+  const exchangeLabel = makeExclusionLabel(exchangeInput);
+  const origQuery = f.doc.querySelector;
+  f.doc.querySelector = sel => {
+    if (sel === 'label[ka="search_change_view_resume"]') return viewLabel;
+    if (sel === 'label[ka="search_change_exchange_resume"]') return exchangeLabel;
+    return origQuery(sel);
+  };
+  const emitWithParams = (extraQuery = '') => {
+    const request = {
+      frame: () => f.frame,
+      url: () => 'https://www.zhipin.com/wapi/zpitem/web/boss/search/geeks.json?page=1&keywords=' + encodeURIComponent('动捕精修') + '&jobId=' + extraQuery,
+    };
+    f.handlers.get('request')(request);
+    f.state.signature = '关键词结果动画师';
+    f.handlers.get('response')({
+      request: () => request,
+      status: () => 200,
+      json: async () => ({ code: 0, zpData: { page: 1, geeks: [{ geekCard: { encryptGeekId: 'candidate-1' } }] } }),
+    });
+  };
+
+  // 缺参数时拒绝
+  f.state.onEnter = () => emitWithParams('');
+  await assert.rejects(
+    runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: true }),
+    /响应|绑定|参数/,
+  );
+  f.state.onEnter = () => emitWithParams('&viewResume=1');
+  await assert.rejects(
+    runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeColleagueExchange: true }),
+    /响应|绑定|参数/,
+  );
+  // 齐全时通过并回显
+  f.state.onEnter = () => emitWithParams('&viewResume=1&exchangeResume=1');
+  // Note: selectNormalSearchExclusions uses HTMLElement instanceof check, so use El-compatible instances in vm
+  f.doc.querySelector = sel => {
+    if (sel === 'label[ka="search_change_view_resume"]') return viewLabel;
+    if (sel === 'label[ka="search_change_exchange_resume"]') return exchangeLabel;
+    return origQuery(sel);
+  };
+  assert.equal(
+    (await runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: true, excludeColleagueExchange: true })).frame,
+    f.frame,
+  );
+  viewInput.checked = true;
+  exchangeInput.checked = true;
+  const origResetQuery = f.doc.querySelector;
+  const origWaitForFn = f.frame.waitForFunction;
+  f.frame.evaluate = async script => {
+    const ElCtor = Object.getPrototypeOf(f.iframe).constructor;
+    if (!(viewLabel instanceof ElCtor)) {
+      Object.setPrototypeOf(viewLabel, ElCtor.prototype);
+      Object.setPrototypeOf(exchangeLabel, ElCtor.prototype);
+    }
+    const globals = {
+      document: f.doc, window: f.window, location: { pathname: f.state.pagePath },
+      getComputedStyle: el => el.style, HTMLElement: ElCtor, HTMLInputElement: ElCtor,
+      Event: class { constructor(type) { this.type = type; } },
+      KeyboardEvent: class { constructor(type) { this.type = type; } },
+    };
+    return vm.runInNewContext(script, globals);
+  };
+  f.frame.waitForFunction = async script => {
+    const ElCtor = Object.getPrototypeOf(f.iframe).constructor;
+    const globals = { document: f.doc, window: f.window, getComputedStyle: el => el.style, HTMLElement: ElCtor };
+    if (!vm.runInNewContext(script, globals)) throw new Error('wait failed');
+  };
+  const resetBtn = { scrollIntoView() {}, click() { viewInput.checked = false; exchangeInput.checked = false; } };
+  f.doc.querySelector = sel => sel === '.reset-btn' ? resetBtn : origResetQuery(sel);
+  const out = await runNormalSearch(
+    { keyword: '动捕精修', city: '', excludeViewed: true, excludeColleagueExchange: true },
+    async cb => cb(f.page),
+  );
+  f.frame.waitForFunction = origWaitForFn;
+  assert.match(out, /过滤近14天查看/);
+  assert.match(out, /近30天未和同事交换简历/);
+});
+
+test('runKeywordSearch 未要求排除时拒绝 viewResume=1；runNormalSearch 采集前排除条件变化时拒绝快照', async () => {
+  const f = pageFixture();
+  const makeExclusionLabel = input => ({
+    style: { display: 'block', visibility: 'visible', opacity: '1' },
+    className: '',
+    getBoundingClientRect: () => ({ width: 120, height: 24 }),
+    scrollIntoView: () => {},
+    querySelector: sel => sel === 'input.checkbox-input' ? input : null,
+    click: () => { input.checked = true; },
+  });
+  const viewInput = { checked: false, disabled: false, getAttribute: () => null };
+  const exchangeInput = { checked: false, disabled: false, getAttribute: () => null };
+  const viewLabel = makeExclusionLabel(viewInput);
+  const exchangeLabel = makeExclusionLabel(exchangeInput);
+  const ElCtor = Object.getPrototypeOf(f.iframe).constructor;
+  Object.setPrototypeOf(viewLabel, ElCtor.prototype);
+  Object.setPrototypeOf(exchangeLabel, ElCtor.prototype);
+  const origQuery = f.doc.querySelector;
+  const resetBtn = { scrollIntoView() {}, click() { viewInput.checked = false; exchangeInput.checked = false; } };
+  f.doc.querySelector = sel => {
+    if (sel === '.reset-btn') return resetBtn;
+    if (sel === 'label[ka="search_change_view_resume"]') return viewLabel;
+    if (sel === 'label[ka="search_change_exchange_resume"]') return exchangeLabel;
+    return origQuery(sel);
+  };
+  const emitWithParams = (extraQuery = '') => {
+    const request = {
+      frame: () => f.frame,
+      url: () => 'https://www.zhipin.com/wapi/zpitem/web/boss/search/geeks.json?page=1&keywords=' + encodeURIComponent('动捕精修') + '&jobId=' + extraQuery,
+    };
+    f.handlers.get('request')(request);
+    f.state.signature = '关键词结果动画师';
+    f.handlers.get('response')({
+      request: () => request,
+      status: () => 200,
+      json: async () => ({ code: 0, zpData: { page: 1, geeks: [{ geekCard: { encryptGeekId: 'candidate-1' } }] } }),
+    });
+  };
+
+  // 未要求排除时，拒绝 viewResume=1 / exchangeResume=1
+  f.state.onEnter = () => emitWithParams('&viewResume=1');
+  await assert.rejects(
+    runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: false }),
+    /响应|绑定/,
+  );
+  f.state.onEnter = () => emitWithParams('&exchangeResume=1');
+  await assert.rejects(
+    runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeColleagueExchange: false }),
+    /响应|绑定/,
+  );
+  // 显式为 0 或省略时允许
+  f.state.onEnter = () => emitWithParams('&viewResume=0&exchangeResume=0');
+  assert.equal(
+    (await runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: false, excludeColleagueExchange: false })).frame,
+    f.frame,
+  );
+
+  // runNormalSearch 采集快照前若要求的复选框取消勾选，必须拒绝创建快照
+  f.state.onEnter = () => emitWithParams('&viewResume=1');
+  const origEval = f.frame.evaluate;
+  f.frame.evaluate = async script => {
+    if (script.includes('window.__bossCliSearchSnapshot =')) {
+      viewInput.checked = false;
+    }
+    const globals = {
+      document: f.doc, window: f.window, location: { pathname: f.state.pagePath },
+      getComputedStyle: el => el.style, HTMLElement: ElCtor, HTMLInputElement: ElCtor,
+      Event: class { constructor(type) { this.type = type; } },
+      KeyboardEvent: class { constructor(type) { this.type = type; } },
+    };
+    return vm.runInNewContext(script, globals);
+  };
+  f.frame.waitForFunction = async script => {
+    const globals = { document: f.doc, window: f.window, getComputedStyle: el => el.style, HTMLElement: ElCtor };
+    if (!vm.runInNewContext(script, globals)) throw new Error('wait failed');
+  };
+  await assert.rejects(
+    runNormalSearch({ keyword: '动捕精修', city: '', excludeViewed: true }, async cb => cb(f.page)),
+    /搜索条件已变化/,
+  );
+  assert.equal(f.window.__bossCliSearchSnapshot, undefined);
+
+  // runNormalSearch 未要求的复选框被意外勾选，也必须拒绝创建快照
+  viewInput.checked = false;
+  exchangeInput.checked = false;
+  f.state.onEnter = () => emitWithParams('');
+  f.frame.evaluate = async script => {
+    if (script.includes('window.__bossCliSearchSnapshot =')) {
+      exchangeInput.checked = true;
+    }
+    return origEval(script);
+  };
+  await assert.rejects(
+    runNormalSearch({ keyword: '动捕精修', city: '' }, async cb => cb(f.page)),
+    /搜索条件已变化/,
+  );
   assert.equal(f.window.__bossCliSearchSnapshot, undefined);
 });

@@ -33,7 +33,7 @@ function cliFixture(t) {
   return args => {
     const result = spawnSync(process.execPath, ['--import', offlineGuard, cliPath, ...args], {
       cwd: dir,
-      env: { ...process.env, BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath, npm_lifecycle_event: '' },
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath, npm_lifecycle_event: '' },
       encoding: 'utf8',
       timeout: 10_000,
     });
@@ -69,6 +69,8 @@ test('help、--help 和 -h 离线输出一致，并说明当前能力与限制',
   assert.match(help.stderr, /默认保存 PNG 并输出路径/);
   assert.match(help.stderr, /preview \[姓名\] --index <序号>/);
   assert.match(help.stderr, /同名须用序号/);
+  assert.match(help.stderr, /boss preview .*--index <序号> --snapshot-ref <引用>/);
+  assert.match(help.stderr, /boss greet .*--index <序号> --snapshot-ref <引用>/);
   assert.doesNotMatch(help.stderr, /不支持 --index/);
   assert.match(help.stderr, /无须先打招呼或索要附件/);
   assert.match(help.stderr, /boss favorite --list/);
@@ -83,6 +85,49 @@ test('help、--help 和 -h 离线输出一致，并说明当前能力与限制',
     /boss list \[--unread\] \[--all \| --limit <数量>\] \[--tab <全部\|新招呼\|沟通中\|已约面>\]/,
   );
   assert.match(help.stderr, /--all[\s\S]*--limit[\s\S]*--tab/);
+  assert.match(help.stderr, /--exclude-viewed/);
+  assert.match(help.stderr, /--exclude-colleague-exchange/);
+});
+
+test('search 接受排除开关 flag 并拒绝未知 flag 和带值的 --exclude-viewed=1', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'boss-cli-search-flags-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const statePath = join(dir, 'version-check.json');
+  writeFileSync(statePath, JSON.stringify({
+    checkedAt: new Date().toISOString(),
+    packageName: name,
+    currentVersion: version,
+    latestVersion: version,
+  }));
+  const runRaw = args => spawnSync(process.execPath, ['--import', offlineGuard, cliPath, ...args], {
+    cwd: dir,
+    env: { ...process.env, HOME: dir, USERPROFILE: dir, BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath, npm_lifecycle_event: '' },
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  for (const args of [
+    ['search', '前端', '--exclude-viewed'],
+    ['search', '前端', '--exclude-colleague-exchange'],
+    ['search', '前端', '--exclude-viewed', '--exclude-colleague-exchange'],
+    ['search', '--exclude-viewed', '前端'],
+    ['search', '--exclude-colleague-exchange', '--exclude-viewed', '前端'],
+  ]) {
+    const res = runRaw(args);
+    assert.ifError(res.error);
+    assert.equal(res.status, 1, args.join(' '));
+    assert.doesNotMatch(res.stderr, /用法: search/);
+    assert.match(res.stderr, /离线帮助测试禁止|CDP|浏览器|fetch/);
+  }
+  const run = cliFixture(t);
+  for (const args of [
+    ['search', '前端', '--unknown-flag'],
+    ['search', '前端', '--exclude-viewed=1'],
+    ['search', '前端', '--exclude-colleague-exchange=1'],
+  ]) {
+    const res = run(args);
+    assert.equal(res.status, 1, args.join(' '));
+    assert.match(res.stderr, /用法: search/);
+  }
 });
 
 test('生产入口无参数时离线报错，不进入交互模式', t => {

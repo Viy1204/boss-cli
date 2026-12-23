@@ -160,12 +160,14 @@ function createDiagnosticsFixture(config = {}) {
       card ? '搜索畅聊卡(3/13)' : '立即沟通',
       'boss-btn-primary',
     );
+    btn._rect = { left: 120, top: 0, width: 100, height: 40 };
     btn.disabled = Boolean(exhausted);
     btn.click = () => {
       state.confirms++;
       state.dialog = null;
     };
     const cancel = makeEl('button', '取消', 'boss-btn-outline');
+    cancel._rect = { left: 0, top: 0, width: 100, height: 40 };
     cancel.click = () => {
       state.cancels++;
       state.dialog = null;
@@ -252,6 +254,11 @@ function createDiagnosticsFixture(config = {}) {
 
   let searchIframe;
   const pageDoc = {
+    elementFromPoint: (x) => {
+      if (!state.dialog) return null;
+      const buttons = state.dialog.querySelectorAll("button");
+      return x >= 120 ? buttons.find(b => b.textContent !== "取消") : buttons.find(b => b.textContent === "取消");
+    },
     querySelector: (sel) => pageDoc.querySelectorAll(sel)[0] ?? null,
     querySelectorAll: (sel) => {
       const results = [];
@@ -298,6 +305,7 @@ function createDiagnosticsFixture(config = {}) {
   const evaluate = (script, document) => {
     assert.equal(typeof script, 'string');
     return vm.runInNewContext(script, {
+      setTimeout,
       document,
       HTMLElement: El,
       MouseEvent: class {
@@ -359,8 +367,8 @@ function createDiagnosticsFixture(config = {}) {
 }
 
 const greet = async (f, dryRun = false) => {
-  await searchPool.captureSearchPoolSnapshot(f.frame);
-  return greetSearchPoolOnPage(f.page, { index: 1, dryRun });
+  const [row] = await searchPool.captureSearchPoolSnapshot(f.frame);
+  return greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: row.snapshotRef, dryRun });
 };
 
 test('none 分支输出脱敏诊断并提示使用 boss list --all 核对（dry-run 与正式执行）', async () => {
@@ -369,7 +377,12 @@ test('none 分支输出脱敏诊断并提示使用 boss list --all 核对（dry-
       buttonText: '畅聊卡 2/38',
       onClick: () => {},
     });
-    const out = await greet(f, dryRun);
+    let out;
+    if (dryRun) {
+      await assert.rejects(greet(f, true), err => { out = err.message; return true; });
+    } else {
+      out = await greet(f, false);
+    }
     assert.match(out, /未出现确认弹层/);
     assert.doesNotMatch(out, /未识别弹层/);
     assert.match(out, /脱敏诊断：/);
@@ -453,16 +466,15 @@ test('被动采集相关联系接口响应（忽略无关接口），脱敏汇�
   assert.equal(f.state.listeners.response.size, 0);
 });
 
-test('点击前已存在的非推广弹层在等待期被忽略时，诊断报告 沿用点击前=1', async () => {
+test('入口已有非推广弹层时停止，零联系点击', async () => {
   const f = createDiagnosticsFixture({
     preExistingOverlay: true,
     buttonText: '畅聊卡 2/38',
     onClick: () => {},
   });
-  const out = await greet(f, false);
-  assert.match(out, /点击前可见弹层=1/);
-  assert.match(out, /点击后可见弹层=1/);
-  assert.match(out, /沿用点击前=1/);
+  await assert.rejects(greet(f, false), /可见弹层/);
+  assert.equal(f.state.contacts, 0);
+  assert.equal(f.state.confirms, 0);
 });
 
 test('点击后卡片按钮变化或卡片移除均如实汇报在 按钮前 / 按钮后', async () => {
@@ -504,8 +516,7 @@ test('点击后卡片按钮变化或卡片移除均如实汇报在 按钮前 / �
     iBossRoot: { bossStore: { state: { searchChatCardJobDefaultInfo: null } } },
     onClick: () => {},
   });
-  const missingPropOut = await greet(missingPropFixture, true);
-  assert.match(missingPropOut, /PropCardChat=无/);
+  await assert.rejects(greet(missingPropFixture, true), /PropCardChat=无/);
 });
 
 test('切卡重试命中 none 时抛出包含脱敏诊断信息的 Error', async () => {
@@ -544,7 +555,8 @@ test('--dry-run 前置直发保护：单在线职位、默认职位记忆或已�
     onlineJobs: [{ jobId: 'job-1' }],
     buttonText: '畅聊卡 2/38',
   });
-  const singleOut = await greet(singleJob, true);
+  let singleOut;
+  await assert.rejects(greet(singleJob, true), err => { singleOut = err.message; return true; });
   assert.equal(singleJob.state.contacts, 0);
   assert.match(singleOut, /在线职位|跳过确认弹层/);
   assert.match(singleOut, /未点击联系入口/);
@@ -556,7 +568,8 @@ test('--dry-run 前置直发保护：单在线职位、默认职位记忆或已�
     },
     buttonText: '畅聊卡 2/38',
   });
-  const defaultOut = await greet(defaultJob, true);
+  let defaultOut;
+  await assert.rejects(greet(defaultJob, true), err => { defaultOut = err.message; return true; });
   assert.equal(defaultJob.state.contacts, 0);
   assert.match(defaultOut, /默认.*职位|记忆/);
   assert.match(defaultOut, /跳过确认弹层/);
@@ -567,7 +580,8 @@ test('--dry-run 前置直发保护：单在线职位、默认职位记忆或已�
       onlineJobs: [{ jobId: 'j1' }, { jobId: 'j2' }],
       buttonText: label,
     });
-    const out = await greet(existing, true);
+    let out;
+    await assert.rejects(greet(existing, true), err => { out = err.message; return true; });
     assert.equal(existing.state.contacts, 0, `${label} 不应点击联系按钮`);
     assert.match(out, /未点击联系入口/);
   }
