@@ -4,12 +4,6 @@ export declare const C_RESUME_IFRAME_SELECTOR: "iframe[src*=\"c-resume\"], ifram
 export declare function frameHasVisibleCResumeIframe(frame: Frame): Promise<boolean>;
 /** 截图文件名安全段（在线简历 / 推荐预览共用） */
 export declare function safeResumeScreenshotFileBase(name: string): string;
-/**
- * 关闭含 `c-resume` iframe 的弹层（聊天「在线简历」与推荐「预览」共用）。含 `.boss-popup__close`、`.btn-quxiao`（取消）等。会在主文档与各子 frame 中尝试。
- *
- * 返回是否确认关净。**点到关闭按钮不等于关掉了**——关不净时旧面板会留在 DOM 里，
- * 后续截图会命中残留的旧 iframe（只有水印、没有正文），所以这里必须回报真实结果。
- */
 export declare function closeCResumePanel(page: Page): Promise<boolean>;
 /** 当前可见的 c-resume iframe 数量；>1 说明上一次弹层没关净。 */
 export declare function countVisibleCResumeIframes(page: Page): Promise<number>;

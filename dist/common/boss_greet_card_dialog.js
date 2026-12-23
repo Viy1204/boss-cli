@@ -19,6 +19,39 @@ const DIALOG_ROOT_SELECTOR = '.common-job-list-dialog, .job-list-dialog-main-ui'
 export const TOAST_ROOT_SELECTOR = '.boss-toast, .toast-con, .bzl-toast, .el-message, .ui-toast, [role="alert"]';
 const DIALOG_WAIT_POLL_MS = { min: 220, max: 420 };
 const SEARCH_POOL_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
+export const FLUSH_STALLED_VUE_LEAVE_HELPER = `
+  const flushStalledVueLeave = (root, forceAfterMs = false) => {
+    if (!root || !(root instanceof HTMLElement)) return false;
+    const candidates = [root, ...(typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll(".v-leave-active")) : [])];
+    let flushed = false;
+    for (const el of candidates) {
+      if (!(el instanceof HTMLElement)) continue;
+      const classes = (typeof el.className === "string" ? el.className : "").split(/\\s+/);
+      if (!classes.includes("v-leave-active")) continue;
+      const cb = el._leaveCb;
+      if (typeof cb !== "function" || cb.cancelled) continue;
+      const cs = window.getComputedStyle(el);
+      const zeroTime = (v) => !v || String(v).split(",").every((p) => parseFloat(p) === 0);
+      if (document.hidden || (forceAfterMs && zeroTime(cs.transitionDuration) && zeroTime(cs.animationDuration))) {
+        cb();
+        flushed = true;
+      }
+    }
+    return flushed;
+  };
+`;
+const FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT = `(() => {
+  ${FLUSH_STALLED_VUE_LEAVE_HELPER}
+  if (typeof document.querySelectorAll !== "function") return false;
+  let flushed = false;
+  for (const el of document.querySelectorAll(".common-job-list-dialog, .dialog-lib-resume, .dialog-wrap.active")) {
+    if (flushStalledVueLeave(el, true)) flushed = true;
+  }
+  return flushed;
+})()`;
+export async function flushStalledSearchPoolTransitions(page) {
+    return Boolean(await page.evaluate(FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT));
+}
 export const SEARCH_CANDIDATE_READER_SCRIPT = `
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
   const unique = (items) => Array.from(new Set(items.map(norm).filter(Boolean)));
@@ -732,6 +765,7 @@ export async function selectGreetCardDialogJob(page, keyword) {
 export async function cancelGreetCardDialog(page, timeoutMs = 5_000, expected) {
     await page.evaluate(`(async () => {
     ${GREET_DIALOG_DOM}
+    ${FLUSH_STALLED_VUE_LEAVE_HELPER}
     const original = dialogRoot();
     assertNoOtherOverlay(original);
     if (!original) throw new Error("取消前打招呼确认层已消失；无法核实取消，停止操作。");
@@ -752,14 +786,25 @@ export async function cancelGreetCardDialog(page, timeoutMs = 5_000, expected) {
     const url = window.location.href;
     const deadline = Date.now() + ${JSON.stringify(timeoutMs)};
     let clear = false;
+    const clickedAt = Date.now();
     cancel.click();
     for (;;) {
       const current = dialogRoot();
       if (window.location.href !== url) throw new Error("取消后页面已变化；无法验证关闭结果。");
       assertNoOtherOverlay(current, shells);
-      const shellVisible = shells.some(el => el.isConnected && el.matches(${JSON.stringify(OVERLAY_ROOT_SELECTOR)}) && visible(el));
-      const gone = !current && !shellVisible;
       if (current && current !== original) throw new Error("取消后可见确认层已更换；停止操作，未重复点击。");
+      const elapsed = Date.now() - clickedAt;
+      if (document.hidden || elapsed >= 200) {
+        const forceAfterMs = elapsed >= 350;
+        if (current) flushStalledVueLeave(current, forceAfterMs);
+        for (const shell of shells) {
+          if (shell.isConnected) flushStalledVueLeave(shell, forceAfterMs);
+        }
+      }
+      const afterFlush = dialogRoot();
+      if (afterFlush && afterFlush !== original) throw new Error("取消后可见确认层已更换；停止操作，未重复点击。");
+      const shellVisible = shells.some(el => el.isConnected && el.matches(${JSON.stringify(OVERLAY_ROOT_SELECTOR)}) && visible(el));
+      const gone = !afterFlush && !shellVisible;
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error("已点击一次取消，等待确认层消失超时；停止操作，未重复点击。");
       if (gone && clear) return;
@@ -826,6 +871,7 @@ export async function confirmGreetCardDialog(page, expected, searchSelection) {
   })()`));
     if (clicked) {
         await sleepRandom(900, 1500);
+        await flushStalledSearchPoolTransitions(page);
     }
     return clicked;
 }

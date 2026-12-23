@@ -70,6 +70,32 @@ export function safeResumeScreenshotFileBase(name) {
  * 返回是否确认关净。**点到关闭按钮不等于关掉了**——关不净时旧面板会留在 DOM 里，
  * 后续截图会命中残留的旧 iframe（只有水印、没有正文），所以这里必须回报真实结果。
  */
+const FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT = `(() => {
+  const flushStalledVueLeave = (root) => {
+    if (!root || !(root instanceof HTMLElement)) return false;
+    const candidates = [root, ...(typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll(".v-leave-active")) : [])];
+    let flushed = false;
+    for (const el of candidates) {
+      if (!(el instanceof HTMLElement)) continue;
+      const classes = (typeof el.className === "string" ? el.className : "").split(/\\s+/);
+      if (!classes.includes("v-leave-active")) continue;
+      const cb = el._leaveCb;
+      if (typeof cb !== "function" || cb.cancelled) continue;
+      const cs = window.getComputedStyle(el);
+      const zeroTime = (v) => !v || String(v).split(",").every((p) => parseFloat(p) === 0);
+      if (document.hidden || (zeroTime(cs.transitionDuration) && zeroTime(cs.animationDuration))) {
+        cb();
+        flushed = true;
+      }
+    }
+    return flushed;
+  };
+  let flushed = false;
+  for (const el of document.querySelectorAll('.dialog-lib-resume, .boss-popup__wrapper')) {
+    if (flushStalledVueLeave(el)) flushed = true;
+  }
+  return flushed;
+})()`;
 export async function closeCResumePanel(page) {
     for (let round = 0; round < 5; round++) {
         if ((await countVisibleCResumeIframes(page)) === 0) {
@@ -86,9 +112,31 @@ export async function closeCResumePanel(page) {
             }
         }
         if (!clickedAny) {
-            break;
+            let flushedAny = false;
+            for (const frame of page.frames()) {
+                try {
+                    const flushed = (await frame.evaluate(FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT));
+                    flushedAny = flushedAny || flushed;
+                }
+                catch {
+                    /* detached / 无权限 */
+                }
+            }
+            if (!flushedAny) {
+                break;
+            }
+            await sleepRandom(150, 300);
+            continue;
         }
         await sleepRandom(400, 800);
+        for (const frame of page.frames()) {
+            try {
+                await frame.evaluate(FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT);
+            }
+            catch {
+                /* detached / 无权限 */
+            }
+        }
     }
     return (await countVisibleCResumeIframes(page)) === 0;
 }

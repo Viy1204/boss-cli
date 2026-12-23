@@ -12,10 +12,12 @@ import {
   type SearchPoolPostClickOutcome,
   type SearchPoolSelection,
   SEARCH_CANDIDATE_READER_SCRIPT,
+  FLUSH_STALLED_VUE_LEAVE_HELPER,
   validateSearchSnapshotScript,
   cancelGreetCardDialog,
   closeSearchPoolOverlay,
   confirmGreetCardDialog,
+  flushStalledSearchPoolTransitions,
   formatNoneDiagnostic,
   formatOverlayDiagnostic,
   isKnownGreetCardDialog,
@@ -1950,6 +1952,7 @@ export async function ensureSearchPoolChatCardMode(page: Page): Promise<SearchPo
 
 export async function closeSearchPoolDetailPanel(page: Page, timeoutMs = 3_000): Promise<boolean> {
   return Boolean(await page.evaluate(`(async () => {
+    ${FLUSH_STALLED_VUE_LEAVE_HELPER}
     const visible = el => {
       if (!(el instanceof HTMLElement)) return false;
       for (let node = el; node; node = node.parentElement) {
@@ -1963,6 +1966,7 @@ export async function closeSearchPoolDetailPanel(page: Page, timeoutMs = 3_000):
     const panels = () => Array.from(document.querySelectorAll(".dialog-lib-resume")).filter(visible);
     if (panels().length === 0) return true;
     const closeSel = ".boss-popup__close, .boss-dialog__close, .close-btn, .icon-close, .drawer-close";
+    const clickedAt = Date.now();
     for (const panel of panels()) {
       const btn = Array.from(panel.querySelectorAll(closeSel)).find(visible);
       if (btn instanceof HTMLElement) {
@@ -1972,7 +1976,16 @@ export async function closeSearchPoolDetailPanel(page: Page, timeoutMs = 3_000):
     }
     const deadline = Date.now() + ${JSON.stringify(timeoutMs)};
     for (;;) {
-      if (panels().length === 0) return true;
+      const currentPanels = panels();
+      if (currentPanels.length === 0) return true;
+      const elapsed = Date.now() - clickedAt;
+      if (document.hidden || elapsed >= 200) {
+        const forceAfterMs = elapsed >= 350;
+        for (const panel of currentPanels) {
+          flushStalledVueLeave(panel, forceAfterMs);
+        }
+        if (panels().length === 0) return true;
+      }
       const remaining = deadline - Date.now();
       if (remaining <= 0) return false;
       await new Promise(resolve => setTimeout(resolve, Math.min(50, remaining)));
@@ -2461,6 +2474,7 @@ export async function greetSearchPoolOnPage(
   {
     {
       const frame = await assertNormalSearchPageReadyForPreview(page);
+      await flushStalledSearchPoolTransitions(page);
       if ((await snapshotVisibleSearchPoolOverlays(page)).length) {
         throw new Error('搜索页存在其他可见弹层；未点击候选人。');
       }

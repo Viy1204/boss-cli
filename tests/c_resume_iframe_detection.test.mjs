@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer-core';
 import { waitForCResumeIframeOrPaywall } from '../dist/common/boss_paywall_popup.js';
 import { cancelGreetCardDialog, confirmGreetCardDialog, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
 import { countVisibleCResumeIframes } from '../dist/common/c_resume_capture.js';
+import { closeSearchPoolDetailPanel } from '../dist/toolset/normal-search.js';
 
 const executablePath = [
   process.env.CHROME_PATH,
@@ -162,6 +163,87 @@ test('隔离浏览器中的搜索详情、确认层和遮挡', { skip: !executab
       assert.equal(before.jobDefaultChecked, true);
       assert.equal(await confirmGreetCardDialog(page, before), true);
       assert.deepEqual(await page.evaluate('window.events'), ['radio', 'confirm-unchecked']);
+    });
+
+    await t.test('取消后进入 v-leave-active 且 rAF 停转时自动 flush _leaveCb 完成关闭', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      await page.setContent(dialog);
+      await page.evaluate(`(() => {
+        window.hits = 0;
+        window.flushed = 0;
+        const btn = document.querySelector(".boss-btn-outline");
+        const dlg = document.querySelector(".common-job-list-dialog");
+        btn.onclick = () => {
+          window.hits++;
+          dlg.style.transitionDuration = "0s";
+          dlg.style.animationDuration = "0s";
+          dlg.classList.add("v-leave", "v-leave-active");
+          dlg._leaveCb = () => {
+            window.flushed++;
+            dlg.closest(".dialog-wrap").remove();
+          };
+        };
+      })()`);
+      assert.equal(await cancelGreetCardDialog(page, 1500), true);
+      assert.equal(await page.evaluate('window.hits'), 1);
+      assert.equal(await page.evaluate('window.flushed'), 1);
+      assert.equal(await page.evaluate('document.querySelectorAll(".dialog-wrap").length'), 0);
+    });
+
+    await t.test('取消未进入 v-leave-active 或 _leaveCb 已取消时仍超时失败', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      await page.setContent(dialog);
+      await page.evaluate(`(() => {
+        window.hits = 0;
+        const btn = document.querySelector(".boss-btn-outline");
+        btn.onclick = () => { window.hits++; };
+      })()`);
+      await assert.rejects(cancelGreetCardDialog(page, 600), /已点击一次取消，等待确认层消失超时/);
+      assert.equal(await page.evaluate('window.hits'), 1);
+
+      await page.setContent(dialog);
+      await page.evaluate(`(() => {
+        window.hits = 0;
+        window.flushed = 0;
+        const btn = document.querySelector(".boss-btn-outline");
+        const dlg = document.querySelector(".common-job-list-dialog");
+        btn.onclick = () => {
+          window.hits++;
+          dlg.style.transitionDuration = "0s";
+          dlg.style.animationDuration = "0s";
+          dlg.classList.add("v-leave", "v-leave-active");
+          const cb = () => {
+            window.flushed++;
+            dlg.closest(".dialog-wrap").remove();
+          };
+          cb.cancelled = true;
+          dlg._leaveCb = cb;
+        };
+      })()`);
+      await assert.rejects(cancelGreetCardDialog(page, 600), /已点击一次取消，等待确认层消失超时/);
+      assert.equal(await page.evaluate('window.hits'), 1);
+      assert.equal(await page.evaluate('window.flushed'), 0);
+    });
+
+    await t.test('closeSearchPoolDetailPanel 自动 flush 卡在 v-leave-active 的 .dialog-lib-resume', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      await page.setContent('<div class="dialog-lib-resume" style="width:400px;height:400px"><button class="boss-popup__close">×</button></div>');
+      await page.evaluate(`(() => {
+        window.flushed = 0;
+        const panel = document.querySelector(".dialog-lib-resume");
+        panel.querySelector(".boss-popup__close").onclick = () => {
+          panel.style.transitionDuration = "0s";
+          panel.style.animationDuration = "0s";
+          panel.classList.add("v-leave", "v-leave-active");
+          panel._leaveCb = () => {
+            window.flushed++;
+            panel.remove();
+          };
+        };
+      })()`);
+      assert.equal(await closeSearchPoolDetailPanel(page, 1500), true);
+      assert.equal(await page.evaluate('window.flushed'), 1);
+      assert.equal(await page.evaluate('document.querySelectorAll(".dialog-lib-resume").length'), 0);
     });
   } finally {
     await browser.close();
