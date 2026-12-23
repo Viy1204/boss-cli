@@ -20,32 +20,27 @@ export const TOAST_ROOT_SELECTOR = '.boss-toast, .toast-con, .bzl-toast, .el-mes
 const DIALOG_WAIT_POLL_MS = { min: 220, max: 420 };
 const SEARCH_POOL_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
 export const FLUSH_STALLED_VUE_LEAVE_HELPER = `
-  const flushStalledVueLeave = (root, forceAfterMs = false) => {
-    if (!root || !(root instanceof HTMLElement)) return false;
-    const candidates = [root, ...(typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll(".v-leave-active")) : [])];
-    let flushed = false;
-    for (const el of candidates) {
-      if (!(el instanceof HTMLElement)) continue;
-      const classes = (typeof el.className === "string" ? el.className : "").split(/\\s+/);
-      if (!classes.includes("v-leave-active")) continue;
-      const cb = el._leaveCb;
-      if (typeof cb !== "function" || cb.cancelled) continue;
-      const cs = window.getComputedStyle(el);
-      const zeroTime = (v) => !v || String(v).split(",").every((p) => parseFloat(p) === 0);
-      if (document.hidden || (forceAfterMs && zeroTime(cs.transitionDuration) && zeroTime(cs.animationDuration))) {
-        cb();
-        flushed = true;
-      }
+  const flushStalledVueLeave = (el, forceAfterMs = false) => {
+    if (!el || !(el instanceof HTMLElement)) return false;
+    const classes = (typeof el.className === "string" ? el.className : "").split(/\\s+/);
+    if (!classes.includes("v-leave-active")) return false;
+    const cb = el._leaveCb;
+    if (typeof cb !== "function" || cb.cancelled) return false;
+    const cs = window.getComputedStyle(el);
+    const zeroTime = (v) => !v || String(v).split(",").every((p) => parseFloat(p) === 0);
+    if (document.hidden || (forceAfterMs && zeroTime(cs.transitionDuration) && zeroTime(cs.animationDuration))) {
+      cb();
+      return true;
     }
-    return flushed;
+    return false;
   };
 `;
 const FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT = `(() => {
   ${FLUSH_STALLED_VUE_LEAVE_HELPER}
-  if (typeof document.querySelectorAll !== "function") return false;
+  if (!document.hidden || typeof document.querySelectorAll !== "function") return false;
   let flushed = false;
-  for (const el of document.querySelectorAll(".common-job-list-dialog, .dialog-lib-resume, .dialog-wrap.active")) {
-    if (flushStalledVueLeave(el, true)) flushed = true;
+  for (const el of document.querySelectorAll(".common-job-list-dialog, .dialog-lib-resume")) {
+    if (flushStalledVueLeave(el, false)) flushed = true;
   }
   return flushed;
 })()`;
@@ -857,12 +852,16 @@ export async function confirmGreetCardDialog(page, expected, searchSelection) {
     const defaultRadiosOf = d => Array.from(d.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
     const defaultRadios = defaultRadiosOf(initial.dlg);
     if (defaultRadios.length > 1) throw new Error("确认层默认职位勾选控件重复；停止操作。");
+    if (expected?.jobDefaultChecked && defaultRadios.length === 0) {
+      throw new Error("默认开聊职位勾选控件消失或不可见；停止操作，未确认。");
+    }
     let targetBtn = initial.btn;
     let targetDlg = initial.dlg;
     if (defaultRadios.length === 1 && hasClass(defaultRadios[0], "selected")) {
       const radio = defaultRadios[0];
       radio.scrollIntoView({ block: "center", inline: "nearest" });
       radio.click();
+      await new Promise(resolve => setTimeout(resolve, 40));
       const uncheckDeadline = Date.now() + 800;
       for (;;) {
         const current = dialogRoot();

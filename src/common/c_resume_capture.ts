@@ -72,39 +72,33 @@ export function safeResumeScreenshotFileBase(name: string): string {
   return t.length > 0 ? t : 'candidate';
 }
 
+const FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT = `(() => {
+  function hasCResumeIframe(root) {
+    return Array.from(root.querySelectorAll('iframe')).some((iframe) => {
+      const src = iframe.getAttribute('src') || '';
+      return src.includes('c-resume') || src.includes('frame/c-resume');
+    });
+  }
+  if (!document.hidden) return false;
+  let flushed = false;
+  for (const el of document.querySelectorAll('.dialog-lib-resume, .boss-popup__wrapper')) {
+    if (!(el instanceof HTMLElement) || !hasCResumeIframe(el)) continue;
+    const classes = (typeof el.className === 'string' ? el.className : '').split(/\\s+/);
+    if (!classes.includes('v-leave-active')) continue;
+    const cb = el._leaveCb;
+    if (typeof cb !== 'function' || cb.cancelled) continue;
+    cb();
+    flushed = true;
+  }
+  return flushed;
+})()`;
+
 /**
  * 关闭含 `c-resume` iframe 的弹层（聊天「在线简历」与推荐「预览」共用）。含 `.boss-popup__close`、`.btn-quxiao`（取消）等。会在主文档与各子 frame 中尝试。
  *
  * 返回是否确认关净。**点到关闭按钮不等于关掉了**——关不净时旧面板会留在 DOM 里，
  * 后续截图会命中残留的旧 iframe（只有水印、没有正文），所以这里必须回报真实结果。
  */
-const FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT = `(() => {
-  const flushStalledVueLeave = (root) => {
-    if (!root || !(root instanceof HTMLElement)) return false;
-    const candidates = [root, ...(typeof root.querySelectorAll === "function" ? Array.from(root.querySelectorAll(".v-leave-active")) : [])];
-    let flushed = false;
-    for (const el of candidates) {
-      if (!(el instanceof HTMLElement)) continue;
-      const classes = (typeof el.className === "string" ? el.className : "").split(/\\s+/);
-      if (!classes.includes("v-leave-active")) continue;
-      const cb = el._leaveCb;
-      if (typeof cb !== "function" || cb.cancelled) continue;
-      const cs = window.getComputedStyle(el);
-      const zeroTime = (v) => !v || String(v).split(",").every((p) => parseFloat(p) === 0);
-      if (document.hidden || (zeroTime(cs.transitionDuration) && zeroTime(cs.animationDuration))) {
-        cb();
-        flushed = true;
-      }
-    }
-    return flushed;
-  };
-  let flushed = false;
-  for (const el of document.querySelectorAll('.dialog-lib-resume, .boss-popup__wrapper')) {
-    if (flushStalledVueLeave(el)) flushed = true;
-  }
-  return flushed;
-})()`;
-
 export async function closeCResumePanel(page: Page): Promise<boolean> {
   for (let round = 0; round < 5; round++) {
     if ((await countVisibleCResumeIframes(page)) === 0) {

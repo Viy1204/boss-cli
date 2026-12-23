@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForCResumeIframeOrPaywall } from '../dist/common/boss_paywall_popup.js';
-import { cancelGreetCardDialog, confirmGreetCardDialog, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
+import { cancelGreetCardDialog, confirmGreetCardDialog, flushStalledSearchPoolTransitions, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
 import { countVisibleCResumeIframes } from '../dist/common/c_resume_capture.js';
 import { closeSearchPoolDetailPanel } from '../dist/toolset/normal-search.js';
 
@@ -300,6 +300,58 @@ test('隔离浏览器中的搜索详情、确认层和遮挡', { skip: !executab
       const before = await readGreetCardDialog(page);
       await assert.rejects(confirmGreetCardDialog(page, before), /确认按钮被遮挡或不在可视区域/);
       assert.equal(await page.evaluate('window.confirms'), 0);
+    });
+
+    await t.test('原已勾选单选框变透明消失或微任务重绘出新勾选控件时拒绝且零确认', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      const radioDialog = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
+        <div class="job-list-dialog-main-ui"><h3>使用VIP账号沟通权益联系牛人</h3>
+        <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>
+        <div class="job-default-checked-wrap"><span class="cur-radio selected" style="display:inline-block;width:16px;height:16px"></span><span>本次搜索下，再次沟通时将默认以该职位开聊</span></div>
+        <button class="boss-btn-outline"><span>取消</span></button><button class="boss-btn-primary">立即沟通</button></div>
+        </div></div>`;
+      await page.setContent(radioDialog);
+      const beforeHidden = await readGreetCardDialog(page);
+      assert.equal(beforeHidden.jobDefaultChecked, true);
+      await page.evaluate(`(() => {
+        window.confirms = 0;
+        document.querySelector(".cur-radio").style.opacity = "0";
+        document.querySelector(".boss-btn-primary").onclick = () => { window.confirms++; };
+      })()`);
+      await assert.rejects(confirmGreetCardDialog(page, beforeHidden), /勾选控件消失或不可见/);
+      assert.equal(await page.evaluate('window.confirms'), 0);
+
+      await page.setContent(radioDialog);
+      const beforeMicrotask = await readGreetCardDialog(page);
+      await page.evaluate(`(() => {
+        window.confirms = 0;
+        const oldRadio = document.querySelector(".cur-radio");
+        oldRadio.onclick = () => {
+          oldRadio.classList.remove("selected");
+          queueMicrotask(() => {
+            const fresh = oldRadio.cloneNode(true);
+            fresh.classList.add("selected");
+            oldRadio.replaceWith(fresh);
+          });
+        };
+        document.querySelector(".boss-btn-primary").onclick = () => { window.confirms++; };
+      })()`);
+      await assert.rejects(confirmGreetCardDialog(page, beforeMicrotask), /无法取消勾选默认开聊职位/);
+      assert.equal(await page.evaluate('window.confirms'), 0);
+    });
+
+    await t.test('前台可见页面不提前 flush 退场回调，也不触发弹层内部无关子元素的 _leaveCb', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      await page.setContent(`<div class="dialog-wrap active"><div class="common-job-list-dialog v-leave-active" style="transition-duration:0s;animation-duration:0s"><span class="child v-leave-active"></span></div></div>`);
+      await page.evaluate(`(() => {
+        window.parentFlushed = 0;
+        window.childFlushed = 0;
+        document.querySelector(".common-job-list-dialog")._leaveCb = () => { window.parentFlushed++; };
+        document.querySelector(".child")._leaveCb = () => { window.childFlushed++; };
+      })()`);
+      assert.equal(await flushStalledSearchPoolTransitions(page), false);
+      assert.equal(await page.evaluate('window.parentFlushed'), 0);
+      assert.equal(await page.evaluate('window.childFlushed'), 0);
     });
   } finally {
     await browser.close();
