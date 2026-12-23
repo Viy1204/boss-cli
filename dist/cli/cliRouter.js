@@ -180,11 +180,12 @@ function printHelp() {
       生效的筛选条件会回显在结果标题里，读的是页面实时状态而不是你传的参数
       最终验证当前可见搜索iframe及预期条件；geeks响应须匹配关键词/岗位、HTTP2xx且code0，候选人ID顺序与DOM一致后才创建快照
       隐藏/最小化时非动画DOM条件用100ms轮询；不改变用户窗口状态
-  boss preview <姓名> 或 boss preview [姓名] --index <序号>
+  boss preview <姓名> 或 boss preview [姓名] --index <序号>（推荐页）
+  boss preview [姓名] --index <序号> --snapshot-ref <引用>（搜索池）
       直接预览在线简历，无须先打招呼或索要附件；须先运行 recommend 或带关键词的 search 加载当前列表
       须当前已在「推荐」(/web/chat/recommend) 或「常规搜索」(/web/chat/search)；不自动切换列表页
       --index 使用最近一次列表输出的 1-based 序号；同名须用序号，同时提供姓名时校验同一目标
-      列表快照有效期15分钟；缺失、刷新、换序或资料变化会拒绝，请重新运行对应列表命令
+      搜索结果每行附快照引用，预览、试跑和正式沟通须沿用相同序号和引用；15分钟有效
       默认保存 PNG 并输出路径；OCR 默认关闭，不支持 --job；旧深搜页分支暂不可用
       OCR 失败仍报错，并保留已保存 PNG 的绝对路径及失败原因
   boss favorite <姓名> 或 boss favorite [姓名] --index <序号> [--remove]
@@ -201,12 +202,12 @@ function printHelp() {
       对当前列表中的候选人点击“打招呼”
       可选 --job 先在岗位下拉中模糊匹配并切换（与 recommend 共用同一套选择逻辑）
       会消耗打招呼次数且单次成本较高，请谨慎使用
-  boss greet [关键词] --index <序号> [--job <岗位关键字>] [--dry-run]
+  boss greet [关键词] --index <序号> --snapshot-ref <引用> [--job <岗位关键字>] [--dry-run]
       当前在「常规搜索/搜索池」(/web/chat/search) 时生效；须先跑 boss search 加载列表
-      --index 绑定最近一次 boss search 的页面快照，15 分钟有效；也可用唯一匹配的打码姓名/摘要关键词
-      同时传关键词和 --index 时必须匹配同一张卡；列表自然刷新、沟通后卡片变化、换序、资料变化、DOM 重建或快照缺失/过期会停止，请重新 search
-      详情打开后校验平台encryptGeekId、原卡片对象和完整资料，不按打码姓名重新定位；ID缺失或变化立即停止
-      --job 可在确认弹层内改选职位
+      复制同一行的原序号与快照引用，15 分钟有效；关键词仅用于额外核对
+      同时传关键词和 --index 时必须匹配同一张卡；换序、资料变化（活跃状态除外）、DOM 重建或引用失效时停止，先核对触达，勿自动补发
+      详情打开后校验平台encryptGeekId、原卡片对象和除活跃文案外的资料，不按打码姓名重新定位；ID缺失或变化立即停止
+      --job 须在确认弹层唯一匹配，选中岗位不符即停止
       --dry-run 仅支持搜索池：点击前检查单在线职位、默认职位记忆或已在沟通按钮等直发风险并阻断；无风险时点击沟通入口后读取弹层并取消，不点确认、不修改持久开聊模式；推荐/深搜页明确拒绝
       正式执行先用账号权益；只有弹层明确权益不足且确认不可用时，才验证切卡模式后重试并确认
       入口点击后未出现弹层时输出脱敏诊断（弹层数/按钮变化/提示/相关接口）并保持当前搜索页，须人工核对或用 boss list --all 确认；dry-run 也不能保证平台未直接发送
@@ -662,12 +663,24 @@ export async function executeCommand(argv) {
         }
         return runFavorite({ kind: 'set', candidateTarget, candidateIndex, desired: remove ? 'unsaved' : 'saved' });
     }
+    if (cmd === 'preview' || cmd === 'greet') {
+        const indexes = tail.filter(a => /^--(?:index|i)(?:=|$)/.test(a));
+        const refs = tail.filter(a => /^--snapshot-ref(?:=|$)/.test(a));
+        if (indexes.length > 1 || refs.length > 1)
+            die(cmd + ' 不允许重复定位参数。');
+        if (refs.length || (cmd === 'greet' && indexes.length)) {
+            const { opts } = parseOpts(tail);
+            if (!opts['snapshot-ref']?.trim() || !/^[1-9][0-9]*$/.test(opts.index ?? opts.i ?? '')) {
+                die(cmd + ' 搜索池需要原 --index 和 --snapshot-ref。');
+            }
+        }
+    }
     if (cmd === 'preview') {
         const { rest, opts, flags } = parseOpts(tail);
         if (flags.size > 0) {
             die('❌ preview 不支持该 flag');
         }
-        const unsupportedOpts = Object.keys(opts).filter((key) => key !== 'index');
+        const unsupportedOpts = Object.keys(opts).filter((key) => key !== 'index' && key !== 'snapshot-ref');
         if (unsupportedOpts.length > 0) {
             die(`❌ preview 不支持: --${unsupportedOpts[0]}`);
         }
@@ -680,7 +693,7 @@ export async function executeCommand(argv) {
         if (!candidateTarget && candidateIndex === undefined) {
             die('❌ 用法: preview <姓名> 或 preview [姓名] --index <序号>');
         }
-        return implPreview({ candidateTarget, candidateIndex });
+        return implPreview({ candidateTarget, candidateIndex, snapshotRef: opts['snapshot-ref'] });
     }
     if (cmd === 'recommend') {
         const { rest, opts, flags } = parseOpts(tail);
@@ -695,14 +708,14 @@ export async function executeCommand(argv) {
     }
     if (cmd === 'greet') {
         const { rest, opts, flags } = parseOpts(tail);
-        const usage = '❌ 用法: greet <姓名> [--job <岗位关键字>]；搜索池: greet [关键词] --index <序号> [--dry-run]';
+        const usage = '❌ 用法: greet <姓名> [--job <岗位关键字>]；搜索池: greet [关键词] --index <序号> --snapshot-ref <引用> [--dry-run]';
         const allowedFlags = new Set(['dry-run', 'dryrun']);
         const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
         if (badFlags.length > 0) {
             die(usage);
         }
         const jobKeyword = opts.job?.trim();
-        const extraOpts = Object.keys(opts).filter((k) => k !== 'job' && k !== 'index' && k !== 'i');
+        const extraOpts = Object.keys(opts).filter((k) => k !== 'job' && k !== 'index' && k !== 'i' && k !== 'snapshot-ref');
         if (extraOpts.length > 0) {
             die(usage);
         }
@@ -721,6 +734,7 @@ export async function executeCommand(argv) {
         }
         return implRecommendGreet({
             candidateTarget: target,
+            snapshotRef: opts['snapshot-ref'],
             jobKeyword: jobKeyword || undefined,
             index,
             dryRun: flags.has('dry-run') || flags.has('dryrun'),

@@ -16,6 +16,7 @@ function fixture() {
     'node:process': {},
     '../browser/index.js': { resolveHeadlessFromEnv: () => false },
     '../toolset/index.js': {
+      implRecommendGreet: async options => { calls.push(JSON.parse(JSON.stringify(options))); },
       implPreview: async options => {
         calls.push(JSON.parse(JSON.stringify(options)));
         return '预览完成';
@@ -64,5 +65,26 @@ test('preview 无效定位参数在访问浏览器前拒绝', async () => {
     const f = fixture();
     await assert.rejects(f.execute(['preview', ...args]), /preview/);
     assert.deepEqual(f.calls, [], args.join(' '));
+  }
+});
+
+test('搜索池预览、试跑、正式沟通透传同一行引用，缺参或重复参数拒绝', async () => {
+  for (const cmd of ['preview', 'greet']) {
+    const f = fixture();
+    for (const args of [['--snapshot-ref', 'x'], ['--index', '2', '--snapshot-ref='],
+      ['--index=2', '--index=1', '--snapshot-ref=x'], ['--snapshot-ref=x', '--index=1', '--snapshot-ref=y']]) {
+      await assert.rejects(f.execute([cmd, ...args]), /preview|greet/);
+    }
+    assert.deepEqual(f.calls, []);
+    await f.execute([cmd, '--index', '2', '--snapshot-ref', 'row.2']);
+    if (cmd === 'greet') {
+      await assert.rejects(f.execute([cmd, '--index', '2']), /snapshot-ref/);
+      await f.execute([cmd, '--index=2', '--snapshot-ref=row.2', '--dry-run']);
+      assert.deepEqual(f.calls.map(c => c.dryRun), [false, true]);
+    }
+    for (const call of f.calls) {
+      assert.equal(call.snapshotRef, 'row.2');
+      assert.equal(call.candidateIndex ?? call.index, 2);
+    }
   }
 });

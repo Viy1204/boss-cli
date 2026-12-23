@@ -359,8 +359,8 @@ function createDiagnosticsFixture(config = {}) {
 }
 
 const greet = async (f, dryRun = false) => {
-  await searchPool.captureSearchPoolSnapshot(f.frame);
-  return greetSearchPoolOnPage(f.page, { index: 1, dryRun });
+  const [row] = await searchPool.captureSearchPoolSnapshot(f.frame);
+  return greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: row.snapshotRef, dryRun });
 };
 
 test('none 分支输出脱敏诊断并提示使用 boss list --all 核对（dry-run 与正式执行）', async () => {

@@ -353,8 +353,8 @@ function createOverlayFixture(config = {}) {
 }
 
 const greet = async (f, dryRun = false) => {
-  await searchPool.captureSearchPoolSnapshot(f.frame);
-  return greetSearchPoolOnPage(f.page, { index: 1, dryRun });
+  const [row] = await searchPool.captureSearchPoolSnapshot(f.frame);
+  return greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: row.snapshotRef, dryRun });
 };
 
 test('dry-run 点击联系Ta出现 VIP 推广层时报告推广层文案而非无弹层，并安全关闭', async () => {

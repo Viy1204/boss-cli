@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { TimeoutError } from 'puppeteer-core';
-import { VALIDATE_SEARCH_SNAPSHOT_SCRIPT } from '../dist/common/boss_greet_card_dialog.js';
+import { validateSearchSnapshotScript } from '../dist/common/boss_greet_card_dialog.js';
 import { ensureMenuListMountedAfterLoad } from '../dist/common/boss_session_page.js';
 import { captureSearchPoolSnapshot, ensureInNormalSearchPage, selectNormalSearchAnyJob, selectNormalSearchJob, settleNormalSearchFrame, runKeywordSearch, assertNormalSearchFiltersClear, prepareNormalSearchJob, runNormalSearch } from '../dist/toolset/normal-search.js';
 
@@ -304,7 +304,7 @@ test('业务空结果不能把尚未查询的使用说明form当作结果已应�
 test('新搜索初始化失败后旧快照不能再通过沟通校验', async () => {
   const f = pageFixture({ keyword: '已有关键词' });
   await captureSearchPoolSnapshot(f.frame);
-  const validate = () => f.frame.evaluate('(() => { const searchWindow = window; const searchDocument = document;' + VALIDATE_SEARCH_SNAPSHOT_SCRIPT + '})()');
+  const validate = () => f.frame.evaluate('(() => { const searchWindow = window; const searchDocument = document;' + validateSearchSnapshotScript('测试') + '})()');
   await assert.doesNotReject(validate);
   f.page.waitForNetworkIdle = async () => { throw new TimeoutError('fixture network idle timeout'); };
   await assert.rejects(runNormalSearch({ keyword: '新的关键词', city: '' }, async callback => callback(f.page)), /search 初始化超时/);
@@ -364,4 +364,17 @@ test('快照采集必须在实际读取资料时核对本次响应的有序ID', 
   const f = pageFixture();
   await assert.rejects(captureSearchPoolSnapshot(f.frame, ['different-response-candidate']), /候选人ID|响应/);
   assert.equal(f.window.__bossCliSearchSnapshot, undefined);
+});
+
+test('搜索结果每行带本轮引用，不含平台 ID，重搜后引用变化', async () => {
+  const f = pageFixture();
+  f.state.onEnter = () => emitResult(f);
+  const run = () => runNormalSearch({ keyword: '动捕精修', city: '' }, async callback => callback(f.page));
+  const first = await run();
+  const ref = first.match(/｜快照引用：([^\s]+)/)?.[1];
+  assert.ok(ref && ref !== 'undefined');
+  assert.doesNotMatch(first, /candidate-1/);
+  const next = await run();
+  assert.match(next, /｜快照引用：/);
+  assert.equal(next.includes(ref), false);
 });

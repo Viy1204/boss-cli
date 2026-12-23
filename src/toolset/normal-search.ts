@@ -10,7 +10,7 @@ import {
   type SearchPoolPostClickOutcome,
   type SearchPoolSelection,
   SEARCH_CANDIDATE_READER_SCRIPT,
-  VALIDATE_SEARCH_SNAPSHOT_SCRIPT,
+  validateSearchSnapshotScript,
   cancelGreetCardDialog,
   closeSearchPoolOverlay,
   confirmGreetCardDialog,
@@ -184,6 +184,7 @@ export function ageTokenToLabel(token: string): string {
 }
 
 type NormalSearchCandidate = {
+  snapshotRef: string;
   candidateId: string;
   name: string;
   active: string;
@@ -1598,12 +1599,20 @@ async function closeMajorDialog(frame: Frame, confirm: boolean): Promise<void> {
   }
 }
 
+function requireSearchReference(index?: number, snapshotRef?: string): void {
+  if (index === undefined || !Number.isSafeInteger(index) || index < 1 || !snapshotRef) {
+    throw new Error('搜索池须同时提供原 --index 序号和该行快照引用 --snapshot-ref；禁止按姓名补发。');
+  }
+}
+
 export async function openNormalSearchResumePreview(
   frame: Frame,
   target: string,
   index?: number,
+  snapshotRef?: string,
 ): Promise<{ name: string; index: number }> {
-  const selection = await openNormalSearchResumeDetail(frame, target, index);
+  requireSearchReference(index, snapshotRef);
+  const selection = await openNormalSearchResumeDetail(frame, target, index, snapshotRef);
   return { name: selection.name, index: selection.index };
 }
 
@@ -1611,14 +1620,15 @@ export async function openNormalSearchResumeDetail(
   frame: Frame,
   target: string,
   index?: number,
+  snapshotRef?: string,
 ): Promise<SearchPoolSelection> {
-  const selection = await selectSearchPoolCandidate(frame, { target, index, match: 'name' });
+  const selection = await selectSearchPoolCandidate(frame, { target, index, snapshotRef, match: 'name' });
   await frame.evaluate(`(() => {
-    ${validatedSearchSelectionScript(selection)}
+    ${validatedSearchSelectionScript(selection, '简历点击前')}
     const nameLabel = picked.querySelector(".name-label");
     if (!(nameLabel instanceof HTMLElement)) throw new Error("候选人简历入口 .name-label 不存在；未点击。");
     nameLabel.scrollIntoView({ block: "center", inline: "nearest" });
-    (() => { ${validatedSearchSelectionScript(selection)} })();
+    (() => { ${validatedSearchSelectionScript(selection, '简历滚动后')} })();
     if (picked.querySelector(".name-label") !== nameLabel) throw new Error("候选人简历入口已变化；未点击。");
     nameLabel.click();
   })()`);
@@ -1642,15 +1652,17 @@ export const SEARCH_POOL_CONTACT_LABEL_PATTERN = '^(立即沟通|继续沟通|�
 
 async function selectSearchPoolCandidate(
   frame: Frame,
-  locator: { index?: number; target?: string; match?: 'name' | 'name-and-summary' },
+  locator: { index?: number; snapshotRef?: string; target?: string; match?: 'name' | 'name-and-summary' },
 ): Promise<SearchPoolSelection> {
   return (await frame.evaluate(`(() => {
     const frameBinding = window.__bossCliSearchFrameBinding;
     if (!frameBinding) throw new Error("缺少当前搜索 frame 绑定；请重新执行 boss search。");
     const searchWindow = window;
     const searchDocument = document;
-    ${VALIDATE_SEARCH_SNAPSHOT_SCRIPT}
+    ${validateSearchSnapshotScript(locator.match === 'name' ? '简历定位' : '沟通定位')}
     const wantIndex = ${JSON.stringify(locator.index ?? null)};
+    const requestedRef = ${JSON.stringify(locator.snapshotRef ?? null)};
+    if (requestedRef !== null && requestedRef !== rowReference(snapshot.id, wantIndex)) failSnapshot("快照引用与序号不匹配");
     const raw = ${JSON.stringify((locator.target ?? '').trim())};
     const loose = (v) => norm(v).replace(/[*＊\\s]/g, "").toLowerCase();
     const key = loose(raw);
@@ -1672,8 +1684,8 @@ async function selectSearchPoolCandidate(
   })()`)) as SearchPoolSelection;
 }
 
-async function validateSearchPoolSelection(frame: Frame, selection: SearchPoolSelection): Promise<void> {
-  await frame.evaluate(`(() => { ${validatedSearchSelectionScript(selection)} })()`);
+async function validateSearchPoolSelection(frame: Frame, selection: SearchPoolSelection, stage: string): Promise<void> {
+  await frame.evaluate(`(() => { ${validatedSearchSelectionScript(selection, stage)} })()`);
 }
 
 async function clickSearchPoolContactButton(frame: Frame, selection: SearchPoolSelection): Promise<
@@ -1682,7 +1694,7 @@ async function clickSearchPoolContactButton(frame: Frame, selection: SearchPoolS
   | { kind: 'clicked'; index: number; name: string; text: string; summary: string }
 > {
   return (await frame.evaluate(`(() => {
-    ${validatedSearchSelectionScript(selection)}
+    ${validatedSearchSelectionScript(selection, '联系前')}
     const { name, summary } = readCandidate(picked);
     const contactByText = new RegExp(${JSON.stringify(SEARCH_POOL_CONTACT_LABEL_PATTERN)});
     const btn = Array.from(picked.querySelectorAll("button, .btn-getcontact"))
@@ -1691,7 +1703,7 @@ async function clickSearchPoolContactButton(frame: Frame, selection: SearchPoolS
     const text = norm(btn.textContent);
     if (/disabled|forbid|ban/i.test(btn.className || "") || btn.getAttribute("disabled") !== null) return { kind: "disabled", name, text };
     btn.scrollIntoView({ block: "center", inline: "nearest" });
-    (() => { ${validatedSearchSelectionScript(selection)} })();
+    (() => { ${validatedSearchSelectionScript(selection, '联系滚动后')} })();
     if (!Array.from(picked.querySelectorAll("button, .btn-getcontact")).includes(btn) || norm(btn.textContent) !== text ||
         /disabled|forbid|ban/i.test(btn.className || "") || btn.getAttribute("disabled") !== null) {
       throw new Error("沟通按钮已变化；未点击。");
@@ -1727,7 +1739,9 @@ const READ_CHAT_MODE_SCRIPT = `(() => {
   const wrap = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)});
   if (!wrap) return { present: false, current: "", options: [] };
   const modes = Array.from(wrap.querySelectorAll(".chat-mode"));
-  const checked = modes.find((m) => (m.className || "").split(/\\s+/).indexOf("checked") !== -1);
+  const selected = modes.filter((m) => (m.className || "").split(/\\s+/).indexOf("checked") !== -1);
+  if (selected.length > 1) throw new Error("详情面板开聊模式冲突；停止操作。");
+  const [checked] = selected;
   return {
     present: true,
     current: norm(checked === undefined || checked === null ? "" : checked.textContent),
@@ -1774,8 +1788,9 @@ function pickChatModeScript(mode: 'account' | 'card'): string {
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
   const wrap = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)});
   if (!wrap) return "no-wrap";
-  const target = Array.from(wrap.querySelectorAll(".chat-mode")).find((m) => new RegExp(${JSON.stringify(pattern)}).test(norm(m.textContent)));
-  if (!target) return "no-option";
+  const targets = Array.from(wrap.querySelectorAll(".chat-mode")).filter((m) => new RegExp(${JSON.stringify(pattern)}).test(norm(m.textContent)));
+  if (targets.length !== 1) return "ambiguous-or-missing";
+  const [target] = targets;
   ["mousedown", "mouseup", "click"].forEach((ev) => target.dispatchEvent(new MouseEvent(ev, { bubbles: true })));
   return "picked";
 })()`;
@@ -1789,16 +1804,13 @@ export async function ensureSearchPoolChatMode(page: Page, mode: 'account' | 'ca
   const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:VVIP)?账号权益进行沟通$';
   const matches = (text: string) => new RegExp(pattern).test(text);
   let before = await readSearchPoolChatMode(page);
-  if (!before.present) {
-    // 新版详情面板比详情点击晚渲染：短等「立即沟通(N/M)」按钮出现。
-    // 用固定次数而不是 wall-clock，测试里 setTimeout 被压缩时也不会空转。
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      await sleepRandom(150, 250);
-      before = await readSearchPoolChatMode(page);
-      if (before.present) break;
-    }
+  for (let attempt = 0; attempt < 12 && (!before.present || !before.current); attempt += 1) {
+    await sleepRandom(150, 250);
+    before = await readSearchPoolChatMode(page);
   }
-  if (!before.present || !before.current) throw new Error('无法识别详情面板当前开聊模式；停止操作。');
+  if (!before.present || !/^使用(?:(?:VVIP)?账号权益|畅聊卡)进行沟通$/.test(before.current)) {
+    throw new Error('无法识别详情面板当前开聊模式；停止操作。');
+  }
   if (matches(before.current)) return before;
   await page.evaluate(REVEAL_CHAT_MODE_POPOVER_SCRIPT);
   await sleepRandom(240, 460);
@@ -1820,17 +1832,17 @@ export async function ensureSearchPoolChatCardMode(page: Page): Promise<SearchPo
 
 async function openSearchPoolCardDetail(frame: Frame, selection: SearchPoolSelection): Promise<void> {
   await frame.evaluate(`(() => {
-    ${validatedSearchSelectionScript(selection)}
+    ${validatedSearchSelectionScript(selection, '详情入口')}
     const nameLabel = picked.querySelector(".name-label");
     if (!(nameLabel instanceof HTMLElement)) throw new Error("候选人详情入口不存在；未点击沟通按钮。");
     ["mousedown", "mouseup", "click"].forEach(ev => {
-      (() => { ${validatedSearchSelectionScript(selection)} })();
+      (() => { ${validatedSearchSelectionScript(selection, '详情点击前')} })();
       if (picked.querySelector(".name-label") !== nameLabel) throw new Error("候选人详情入口已变化；未继续点击。");
       nameLabel.dispatchEvent(new MouseEvent(ev, { bubbles: true }));
     });
   })()`);
   await sleepRandom(1200, 1800);
-  await validateSearchPoolSelection(frame, selection);
+  await validateSearchPoolSelection(frame, selection, '详情后');
 }
 
 /**
@@ -1889,9 +1901,10 @@ export async function captureSearchPoolSnapshot(frame: Frame, expectedCandidateI
     }
     window.__bossCliSearchSnapshot = {
       id: ${JSON.stringify(randomUUID())}, createdAt: Date.now(), cards,
-      fingerprints: candidates.map(candidate => JSON.stringify(candidate)),
+      fingerprints: candidates.map(stableFingerprint),
     };
     return candidates.map((candidate, i) => ({ ...candidate,
+      snapshotRef: rowReference(window.__bossCliSearchSnapshot.id, i + 1),
       contactText: norm(cards[i].querySelector(".btn-getcontact")?.textContent),
     }));
   })()`)) as NormalSearchCandidate[];
@@ -1934,7 +1947,7 @@ function renderNormalSearchCandidates(
   candidates.forEach((item, idx) => {
     const labelText = item.labels.length > 0 ? `｜标签:${item.labels.join('/')}` : '';
     const activeText = item.active ? `｜${item.active}` : '';
-    lines.push(`${idx + 1}. ${item.name}${activeText}${item.basicInfo ? `｜${item.basicInfo}` : ''}${labelText}`);
+    lines.push(`${idx + 1}. ${item.name}${activeText}${item.basicInfo ? `｜${item.basicInfo}` : ''}${labelText}｜快照引用：${item.snapshotRef}`);
     if (item.summary) {
       lines.push(`   摘要: ${item.summary}`);
     }
@@ -1958,6 +1971,7 @@ function renderNormalSearchCandidates(
 }
 
 export type SearchPoolGreetOptions = {
+  snapshotRef?: string;
   /** 1-based 序号，绑定最近一次 search 的页面快照，15 分钟有效。 */
   index?: number;
   /** 打码姓名或摘要关键词 */
@@ -2000,7 +2014,7 @@ async function readSearchPoolPreClickContext(
   selection: SearchPoolSelection,
 ): Promise<SearchPoolPreClickContext> {
   return (await frame.evaluate(`(() => {
-    ${validatedSearchSelectionScript(selection)}
+    ${validatedSearchSelectionScript(selection, '联系预检')}
     const contactByText = new RegExp(${JSON.stringify(SEARCH_POOL_CONTACT_LABEL_PATTERN)});
     const extraByText = /^(?:继续沟通|助手沟通中|联系中)/;
     const btn = Array.from(picked.querySelectorAll("button, .btn-getcontact"))
@@ -2303,10 +2317,8 @@ export async function greetSearchPoolOnPage(
   page: Page,
   options: SearchPoolGreetOptions,
 ): Promise<string> {
-  const { index, target, jobKeyword, dryRun } = options;
-  if (index === undefined && !(target ?? '').trim()) {
-    throw new Error('请提供 --index <序号> 或候选人姓名/摘要关键词。');
-  }
+  const { index, target, jobKeyword, dryRun, snapshotRef } = options;
+  requireSearchReference(index, snapshotRef);
   {
     {
       const frame = await assertNormalSearchPageReadyForPreview(page);
@@ -2317,7 +2329,7 @@ export async function greetSearchPoolOnPage(
         }
       }
       // dry-run 只预览当前模式，不能修改全局持久选择。
-      const selection = await selectSearchPoolCandidate(frame, { index, target });
+      const selection = await selectSearchPoolCandidate(frame, { index, target, snapshotRef });
       if (!dryRun) {
         await openSearchPoolCardDetail(frame, selection);
         await ensureSearchPoolChatMode(page, 'account');
@@ -2340,16 +2352,20 @@ export async function greetSearchPoolOnPage(
       if (outcome.kind !== 'dialog') {
         return handleNonDialogPostClickOutcome(page, outcome, { head, dryRun });
       }
-      const dialog = outcome.dialog;
-
-      let switched = '';
-      if ((jobKeyword ?? '').trim()) {
-        switched = await selectGreetCardDialogJob(page, jobKeyword!.trim());
-      }
-      const state = await readGreetCardDialog(page);
+      const chooseJob = async () => {
+        const requested = jobKeyword?.trim();
+        const picked = requested ? await selectGreetCardDialogJob(page, requested) : '';
+        const dialog = await readGreetCardDialog(page);
+        if (requested && (!picked || dialog.activeJob !== picked || dialog.jobs.filter(job => job.active).length !== 1)) {
+          await cancelGreetCardDialog(page);
+          throw new Error('弹层选中职位与目标不一致；未确认。');
+        }
+        return dialog;
+      };
+      const state = await chooseJob();
       const lines = [head, '', renderGreetCardDialog(state)];
-      if (switched) {
-        lines.push(`（已在弹层内切换职位为：${switched}）`);
+      if (jobKeyword?.trim()) {
+        lines.push(`（已在弹层内切换职位为：${state.activeJob}）`);
       }
 
       if (dryRun) {
@@ -2378,8 +2394,7 @@ export async function greetSearchPoolOnPage(
         if (retryOutcome.kind !== 'dialog') {
           return handleNonDialogPostClickOutcome(page, retryOutcome, { head, dryRun: false, retry: true });
         }
-        if ((jobKeyword ?? '').trim()) await selectGreetCardDialogJob(page, jobKeyword!.trim());
-        Object.assign(state, await readGreetCardDialog(page));
+        Object.assign(state, await chooseJob());
         funding = searchPoolDialogFunding(state);
         if (funding !== 'card') {
           await cancelGreetCardDialog(page);
@@ -2394,12 +2409,12 @@ export async function greetSearchPoolOnPage(
           `无法可靠确认账号权益状态（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未切卡、未重试。`,
         );
       }
-      if (!state.activeJob || !state.jobs.some(j => j.active && j.name === state.activeJob)) {
+      if (!state.activeJob || state.jobs.filter(j => j.active).length !== 1) {
         await cancelGreetCardDialog(page);
         throw new Error('没有可验证的已选职位；未确认。');
       }
       try {
-        await validateSearchPoolSelection(frame, selection);
+        await validateSearchPoolSelection(frame, selection, '确认前');
       } catch (error) {
         await cancelGreetCardDialog(page);
         throw error;

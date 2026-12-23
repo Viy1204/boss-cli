@@ -23,6 +23,9 @@ export async function runPreview(options) {
     try {
         return await withBossSessionPage((page) => withWindowVisible(page, async () => {
             const url = page.url();
+            if (options.snapshotRef !== undefined && !isBossChatSearchUrl(url)) {
+                throw new Error('搜索快照引用不能用于其他页面；未点击候选人。');
+            }
             let jobLine;
             let savedOriginal;
             let selected;
@@ -50,7 +53,7 @@ export async function runPreview(options) {
                 const label = await readNormalSearchSelectedJobLabel(frame);
                 jobLine = `当前岗位：${label}`;
                 savedOriginal = await snapshotBossPageViewport(page);
-                selected = await openNormalSearchResumePreview(frame, target, index);
+                selected = await openNormalSearchResumePreview(frame, target, index, options.snapshotRef);
             }
             else {
                 throw new Error('当前不在推荐列表页、深度搜索页或常规搜索页，无法预览候选人。');

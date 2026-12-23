@@ -43,10 +43,14 @@ export async function greetOnPage(page, options) {
     if (options.dryRun && !isBossChatSearchUrl(url)) {
         throw new Error(`--dry-run 仅支持搜索池 /web/chat/search；当前 URL：${url}。未点击任何按钮。`);
     }
+    if ((options.snapshotRef !== undefined || options.index !== undefined) && !isBossChatSearchUrl(url)) {
+        throw new Error('搜索池定位参数不能用于其他页面；未点击任何按钮。');
+    }
     await closeBossModalIfPresent(page);
     if (isBossChatSearchUrl(url)) {
         return greetSearchPoolOnPage(page, {
             index: options.index,
+            snapshotRef: options.snapshotRef,
             target: t || undefined,
             jobKeyword: kw || undefined,
             dryRun: options.dryRun === true,

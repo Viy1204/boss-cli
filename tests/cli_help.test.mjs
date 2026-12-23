@@ -33,7 +33,7 @@ function cliFixture(t) {
   return args => {
     const result = spawnSync(process.execPath, ['--import', offlineGuard, cliPath, ...args], {
       cwd: dir,
-      env: { ...process.env, BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath, npm_lifecycle_event: '' },
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath, npm_lifecycle_event: '' },
       encoding: 'utf8',
       timeout: 10_000,
     });
@@ -69,6 +69,8 @@ test('help、--help 和 -h 离线输出一致，并说明当前能力与限制',
   assert.match(help.stderr, /默认保存 PNG 并输出路径/);
   assert.match(help.stderr, /preview \[姓名\] --index <序号>/);
   assert.match(help.stderr, /同名须用序号/);
+  assert.match(help.stderr, /boss preview .*--index <序号> --snapshot-ref <引用>/);
+  assert.match(help.stderr, /boss greet .*--index <序号> --snapshot-ref <引用>/);
   assert.doesNotMatch(help.stderr, /不支持 --index/);
   assert.match(help.stderr, /无须先打招呼或索要附件/);
   assert.match(help.stderr, /boss favorite --list/);

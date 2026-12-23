@@ -48,6 +48,7 @@ export declare function expTokenToIndex(token: string): number;
 /** 把 `--age-range` 的一段转成年龄下拉里的文案。收 `16`~`46` 与 `46+`。 */
 export declare function ageTokenToLabel(token: string): string;
 type NormalSearchCandidate = {
+    snapshotRef: string;
     candidateId: string;
     name: string;
     active: string;
@@ -181,11 +182,11 @@ export declare function selectNormalSearchJobHop(frame: Frame, label: string): P
  * 且已选的专业还在。所以多个专业只能一个一个来，这是平台行为不是效率取舍。
  */
 export declare function selectNormalSearchMajors(frame: Frame, labels: string[]): Promise<string[]>;
-export declare function openNormalSearchResumePreview(frame: Frame, target: string, index?: number): Promise<{
+export declare function openNormalSearchResumePreview(frame: Frame, target: string, index?: number, snapshotRef?: string): Promise<{
     name: string;
     index: number;
 }>;
-export declare function openNormalSearchResumeDetail(frame: Frame, target: string, index?: number): Promise<SearchPoolSelection>;
+export declare function openNormalSearchResumeDetail(frame: Frame, target: string, index?: number, snapshotRef?: string): Promise<SearchPoolSelection>;
 /**
  * 搜索池卡片上「开聊」按钮的文案白名单（前缀匹配）。
  *
@@ -233,6 +234,7 @@ export declare function isChatCardDialog(label: string): boolean;
 export declare function searchPoolDialogFunding(state: GreetCardDialogState): 'account' | 'exhausted' | 'card' | 'unknown';
 export declare function captureSearchPoolSnapshot(frame: Frame, expectedCandidateIds?: string[], expectedState?: ExpectedSearchState): Promise<NormalSearchCandidate[]>;
 export type SearchPoolGreetOptions = {
+    snapshotRef?: string;
     /** 1-based 序号，绑定最近一次 search 的页面快照，15 分钟有效。 */
     index?: number;
     /** 打码姓名或摘要关键词 */

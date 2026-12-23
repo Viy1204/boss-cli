@@ -45,10 +45,12 @@ export declare function implBossSearchSet(opts: {
 }): Promise<string>;
 export declare function implRecommend(jobKeyword?: string): Promise<string>;
 export declare function implPreview(opts: {
+    snapshotRef?: string;
     candidateTarget: string;
     candidateIndex?: number;
 }): Promise<string>;
 export declare function implRecommendGreet(opts: {
+    snapshotRef?: string;
     candidateTarget: string;
     jobKeyword?: string;
     index?: number;

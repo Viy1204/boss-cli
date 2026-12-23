@@ -141,6 +141,7 @@ export async function implRecommend(jobKeyword?: string): Promise<string> {
 }
 
 export async function implPreview(opts: {
+  snapshotRef?: string;
   candidateTarget: string;
   candidateIndex?: number;
 }): Promise<string> {
@@ -148,6 +149,7 @@ export async function implPreview(opts: {
 }
 
 export async function implRecommendGreet(opts: {
+  snapshotRef?: string;
   candidateTarget: string;
   jobKeyword?: string;
   index?: number;

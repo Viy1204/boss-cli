@@ -1,5 +1,6 @@
 import type { Page } from 'puppeteer-core';
 export type GreetOptions = {
+    snapshotRef?: string;
     candidateTarget: string;
     jobKeyword?: string;
     /** 搜索池按卡片序号定位（姓名被平台打码时用） */

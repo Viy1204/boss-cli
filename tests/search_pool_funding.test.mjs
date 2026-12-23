@@ -34,6 +34,9 @@ function fixture(config = {}) {
     const dlg = new El();
     const title = new El(card ? '选择该牛人开聊职位' : config.unknown ? '未知弹层' : '使用VVIP账号沟通权益联系牛人');
     const jobName = new El('工程师');
+    const alternative = new El('', '');
+    const altName = new El(config.ambiguousJob ? '工程师' : '设计师');
+    alternative.querySelector = sel => sel === 'h3' ? altName : null;
     const job = new El('', config.noActiveJob ? '' : 'active');
     job.querySelector = sel => sel === 'h3' ? jobName : null;
     const btn = new El(card ? '搜索畅聊卡(3/13)' : '立即沟通', 'boss-btn-primary');
@@ -42,7 +45,7 @@ function fixture(config = {}) {
     const cancel = new El('取消', 'boss-btn-outline');
     cancel.click = () => { state.cancels++; if (!config.cancelFails) state.dialog = null; };
     dlg.innerText = title.textContent + '\n' + (config.exhausted && !card ? '账号权益已耗尽。' : config.disabledUnknown ? '如果账号权益不足，请使用畅聊卡。' : '') + '\n工程师\n' + btn.textContent;
-    dlg.querySelectorAll = sel => sel === 'button' ? [btn, cancel] : sel === '.select-list li' ? [job] : [];
+    dlg.querySelectorAll = sel => sel === 'button' ? [btn, cancel] : sel === '.select-list li' ? [job, alternative] : [];
     dlg.querySelector = sel => sel === 'h3' ? title : sel === '.select-list li.active h3' && !config.noActiveJob ? jobName : null;
     dlg.btn = btn;
     state.dialog = dlg;
@@ -110,10 +113,10 @@ function fixture(config = {}) {
   };
   return { page, frame, state, summary, name, frameWindow, secondSummary, searchIframe, topWindow };
 }
-const capture = f => searchPool.captureSearchPoolSnapshot(f.frame);
+const capture = async f => { f.rows = await searchPool.captureSearchPoolSnapshot(f.frame); };
 const greet = async (f, dryRun = false) => {
   await capture(f);
-  return greetSearchPoolOnPage(f.page, { index: 1, dryRun });
+  return greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun });
 };
 
 function nonSearchFixture(url) {
@@ -189,16 +192,16 @@ for (const change of ['reorder', 'disappear', 'replace', 'summary']) {
 
 test('没有搜索快照不能沟通，即使只给有效序号', async () => {
   const f = fixture();
-  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, dryRun: true }), /快照/);
+  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun: true }), /快照/);
   assert.equal(f.state.contacts, 0);
 });
 
 test('搜索到 dry-run 再正式执行时换人必须停止', async () => {
   const f = fixture();
   await capture(f);
-  await greetSearchPoolOnPage(f.page, { index: 1, dryRun: true });
+  await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun: true });
   f.summary.textContent = '产品经理';
-  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, dryRun: false }), /快照|身份|列表已变化/);
+  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun: false }), /快照|身份|列表已变化/);
   assert.equal(f.state.contacts, 1);
   assert.equal(f.state.confirms, 0);
 });
@@ -206,7 +209,7 @@ test('搜索到 dry-run 再正式执行时换人必须停止', async () => {
 test('index 与关键词冲突必须零沟通点击', async () => {
   const f = fixture();
   await capture(f);
-  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, target: '设计师', dryRun: true }), /冲突|不匹配/);
+  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, target: '设计师', dryRun: true }), /冲突|不匹配/);
   assert.equal(f.state.contacts, 0);
 });
 
@@ -224,7 +227,7 @@ for (const change of ['reorder', 'rebuild', 'expired', 'missing', 'fullSummary']
     if (change === 'expired') snapshot.createdAt -= 15 * 60 * 1000 + 1;
     if (change === 'missing') delete f.frameWindow.__bossCliSearchSnapshot;
     if (change === 'fullSummary') f.summary.textContent = '工程师'.repeat(40) + '替换末尾';
-    await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, dryRun: true }), /快照/);
+    await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun: true }), /快照/);
     assert.equal(f.state.contacts, 0);
     assert.equal(f.state.confirms, 0);
     assert.equal(f.frameWindow.__bossCliSearchSnapshot, change === 'missing' ? undefined : snapshot);
@@ -235,12 +238,12 @@ test('失配后重新搜索采集快照才能恢复，并且 dry-run 不重写�
   const f = fixture();
   await capture(f);
   f.summary.textContent = '产品经理';
-  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, dryRun: true }), /快照/);
+  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun: true }), /快照/);
   await capture(f);
   const snapshot = f.frameWindow.__bossCliSearchSnapshot;
-  await greetSearchPoolOnPage(f.page, { index: 1, target: '产品经理', dryRun: true });
+  await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, target: '产品经理', dryRun: true });
   assert.equal(f.frameWindow.__bossCliSearchSnapshot, snapshot);
-  await greetSearchPoolOnPage(f.page, { index: 1, target: '产品经理', dryRun: false });
+  await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, target: '产品经理', dryRun: false });
   assert.equal(f.frameWindow.__bossCliSearchSnapshot, snapshot);
   assert.equal(f.state.contacts, 2);
   assert.equal(f.state.confirms, 1);
@@ -302,7 +305,7 @@ test('假设、否定或泛化提示不能作为权益耗尽证据', () => {
 test('同名打码卡精确选择第二张且切卡后仍是第二张', async () => {
   const f = fixture({ sameName: true, exhausted: true });
   await capture(f);
-  await greetSearchPoolOnPage(f.page, { index: 2, dryRun: false });
+  await greetSearchPoolOnPage(f.page, { index: 2, snapshotRef: f.rows?.[1].snapshotRef, dryRun: false });
   assert.deepEqual(f.state.contactIndices, [2, 2]);
   assert.equal(f.state.confirms, 1);
 });
@@ -339,7 +342,7 @@ test('权益不足切卡期间身份变化不能再次沟通或确认', async ()
 test('同DOM同资料更换平台候选人ID必须拒绝', async () => {
   const f = fixture(); await capture(f);
   f.state.cards[0].__vue__.$props.geek.geekCard.encryptGeekId = 'candidate-replaced';
-  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, dryRun: true }), /快照|身份/);
+  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows?.[0].snapshotRef, dryRun: true }), /快照|身份/);
   assert.equal(f.state.contacts, 0);
   assert.equal(f.state.confirms, 0);
 });
@@ -390,3 +393,99 @@ test('无法读取同源top时直接停止，不得略过页面绑定校验', as
   assert.equal(f.state.contacts, 0);
   assert.equal(f.state.confirms, 0);
 });
+
+test('预览后非目标活跃时间变化不影响原序号的试跑和正式确认', async () => {
+  const f = fixture({ sameName: true });
+  await capture(f);
+  const [row, other] = f.rows;
+  assert.ok(row.snapshotRef && row.snapshotRef !== other.snapshotRef);
+  assert.doesNotMatch(row.snapshotRef, /candidate-/);
+  await searchPool.assertNormalSearchPageReadyForPreview(f.page);
+  await searchPool.openNormalSearchResumePreview(f.frame, '', 1, row.snapshotRef);
+  const second = f.state.cards[1];
+  const original = second.querySelector;
+  second.querySelector = sel => sel === '.active-desc-text' ? { textContent: '今日活跃' } : original(sel);
+  for (const dryRun of [true, false]) {
+    await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: row.snapshotRef, dryRun });
+  }
+  assert.deepEqual(f.state.contactIndices, [1, 1]);
+  assert.equal(f.state.confirms, 1);
+});
+
+test('换轮后即使同名同序也拒绝旧引用，缺引用和跨行同样拒绝', async () => {
+  const f = fixture({ sameName: true });
+  await capture(f);
+  const stale = f.rows[0].snapshotRef;
+  await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: stale, dryRun: true });
+  f.state.cards.reverse();
+  f.state.detail = false;
+  await capture(f);
+  for (const snapshotRef of [undefined, '', stale, f.rows[1].snapshotRef]) {
+    for (const dryRun of [true, false]) {
+      await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef, dryRun }), /快照引用/);
+    }
+    await assert.rejects(searchPool.openNormalSearchResumePreview(f.frame, '', 1, snapshotRef), /快照引用/);
+  }
+  assert.equal(f.state.detail, false);
+  assert.equal(f.state.contacts, 1);
+  assert.equal(f.state.confirms, 0);
+});
+
+test('重复平台 ID 拒绝采集', async () => {
+  const f = fixture({ sameName: true });
+  f.state.cards[1].__vue__ = f.state.cards[0].__vue__;
+  await assert.rejects(capture(f), /重复/);
+});
+
+for (const mode of ['ready', 'timeout', 'conflict', 'unknown']) {
+  test('开聊控件先渲染外壳，再读取选中值：' + mode, async () => {
+    const f = fixture();
+    const doc = f.topWindow.document;
+    const query = doc.querySelector;
+    let reads = 0;
+    doc.querySelector = sel => {
+      const wrap = query(sel);
+      if (!wrap || sel !== '.change-chat-mode-wrap') return wrap;
+      if (++reads === 1 || mode === 'timeout') return { querySelectorAll: () => [] };
+      if (mode === 'ready') return wrap;
+      const checked = { className: 'chat-mode checked', textContent: '使用账号权益进行沟通' };
+      return { querySelectorAll: () => mode === 'conflict' ? [checked, checked] : [{ ...checked, textContent: '未知模式' }] };
+    };
+    if (mode === 'ready') {
+      await greet(f);
+      assert.equal(f.state.confirms, 1);
+    } else {
+      await assert.rejects(greet(f), /开聊模式/);
+      assert.equal(f.state.contacts + f.state.confirms + f.state.switches.length, 0);
+    }
+    assert.ok(reads >= 2);
+  });
+}
+
+test('岗位不匹配禁止确认', async () => {
+  const f = fixture();
+  await capture(f);
+  await assert.rejects(greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, jobKeyword: '无此岗位', dryRun: false }), /职位|岗位/);
+  assert.equal(f.state.confirms, 0);
+});
+
+test('快照错误仅输出阶段与类别，不输出资料和身份', async () => {
+  const f = fixture({ afterDetail: () => { f.summary.textContent = 'PRIVATE'; } });
+  await assert.rejects(greet(f), error => {
+    assert.match(error.message, /详情后.*资料/);
+    assert.doesNotMatch(error.message, /PRIVATE|candidate-|张|工程师/);
+    return true;
+  });
+  assert.equal(f.state.contacts + f.state.confirms, 0);
+});
+
+for (const [name, keyword, ambiguousJob] of [['同名岗位', '工程师', true], ['切换未生效', '设计师', false]]) {
+  test(name + '不可沿用其他预选岗位确认', async () => {
+    const f = fixture({ ambiguousJob });
+    await capture(f);
+    await assert.rejects(greetSearchPoolOnPage(f.page, {
+      index: 1, snapshotRef: f.rows[0].snapshotRef, jobKeyword: keyword, dryRun: false
+    }), /职位|岗位/);
+    assert.equal(f.state.confirms, 0);
+  });
+}

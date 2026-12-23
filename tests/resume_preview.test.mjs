@@ -74,9 +74,9 @@ async function searchFixture() {
 
 test('搜索预览同名须索引，第二人只打开简历且不点击沟通', async () => {
   const f = await searchFixture();
-  await f.api.captureSearchPoolSnapshot(f.frame);
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '张**'), /唯一|同名|多个/);
-  const selected = await f.api.openNormalSearchResumePreview(f.frame, '张**', 2);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '张**'), /快照引用/);
+  const selected = await f.api.openNormalSearchResumePreview(f.frame, '张**', 2, f.rows?.[1].snapshotRef);
   assert.equal(selected.name, '张**');
   assert.equal(selected.index, 2);
   assert.deepEqual(f.state.clicks, ['candidate-2']);
@@ -85,10 +85,10 @@ test('搜索预览同名须索引，第二人只打开简历且不点击沟通',
 
 test('搜索预览拒绝索引关键词冲突和非法索引且零点击', async () => {
   const f = await searchFixture();
-  await f.api.captureSearchPoolSnapshot(f.frame);
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '工程师', 2), /不匹配|冲突/);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '工程师', 2, f.rows?.[1].snapshotRef), /不匹配|冲突/);
   for (const index of [0, -1, 1.5, 3]) {
-    await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', index), /序号|index/);
+    await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', index, f.rows[0].snapshotRef), /序号|index/);
   }
   assert.deepEqual(f.state.clicks, []);
   assert.equal(f.state.contacts, 0);
@@ -99,11 +99,11 @@ test('搜索预览姓名不得由另一人的摘要关键词满足', async () =>
   f.state.cards[0].name.textContent = '李**';
   f.state.cards[1].name.textContent = '陈**';
   f.state.cards[1].summary.textContent = '李宁 电商运营';
-  await f.api.captureSearchPoolSnapshot(f.frame);
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '李**', 2), /不匹配|冲突/);
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '电商运营'), /唯一|姓名/);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '李**', 2, f.rows?.[1].snapshotRef), /不匹配|冲突/);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '电商运营', 2, f.rows[1].snapshotRef), /不匹配|冲突/);
   assert.deepEqual(f.state.clicks, []);
-  const selected = await f.api.openNormalSearchResumePreview(f.frame, '李**');
+  const selected = await f.api.openNormalSearchResumePreview(f.frame, '李**', 1, f.rows[0].snapshotRef);
   assert.equal(selected.index, 1);
   assert.equal(selected.name, '李**');
   assert.deepEqual(f.state.clicks, ['candidate-1']);
@@ -112,14 +112,14 @@ test('搜索预览姓名不得由另一人的摘要关键词满足', async () =>
 
 test('搜索预览缺少、过期或列表变化时不重新建立快照', async () => {
   const f = await searchFixture();
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2), /快照/);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2, f.rows?.[1].snapshotRef), /快照/);
   assert.equal(f.window.__bossCliSearchSnapshot, undefined);
-  await f.api.captureSearchPoolSnapshot(f.frame);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
   f.window.__bossCliSearchSnapshot.createdAt -= 15 * 60 * 1000 + 1;
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2), /15 分钟|过期/);
-  await f.api.captureSearchPoolSnapshot(f.frame);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2, f.rows?.[1].snapshotRef), /15 分钟|过期/);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
   f.state.cards.reverse();
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2), /快照|顺序|身份/);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2, f.rows?.[1].snapshotRef), /快照|顺序|身份/);
   assert.deepEqual(f.state.clicks, []);
   assert.equal(f.state.contacts, 0);
 });
@@ -127,17 +127,17 @@ test('搜索预览缺少、过期或列表变化时不重新建立快照', async
 test('搜索预览缺少已验证姓名入口不改点任意链接或沟通按钮', async () => {
   const f = await searchFixture();
   f.state.cards[1].name = null;
-  await f.api.captureSearchPoolSnapshot(f.frame);
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2), /姓名|入口/);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2, f.rows?.[1].snapshotRef), /姓名|入口/);
   assert.deepEqual(f.state.clicks, []);
   assert.equal(f.state.contacts, 0);
 });
 
 test('搜索预览滚动期间身份变化后零点击', async () => {
   const f = await searchFixture();
-  await f.api.captureSearchPoolSnapshot(f.frame);
+  f.rows = await f.api.captureSearchPoolSnapshot(f.frame);
   f.state.afterScroll = () => { f.state.cards[1].__vue__.$props.geek.geekCard.encryptGeekId = 'other-candidate'; };
-  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2), /快照|顺序|身份/);
+  await assert.rejects(f.api.openNormalSearchResumePreview(f.frame, '', 2, f.rows?.[1].snapshotRef), /快照|顺序|身份/);
   assert.deepEqual(f.state.clicks, []);
   assert.equal(f.state.contacts, 0);
 });

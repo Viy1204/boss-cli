@@ -45,21 +45,39 @@ export const SEARCH_CANDIDATE_READER_SCRIPT = `
     education: Array.from(card.querySelectorAll(".edu-exp-box li")).map(readExperience).filter(Boolean).join("；"),
     reason: norm(card.querySelector(".recommend-reason")?.textContent),
   });
+  const stableFingerprint = ({ active, ...stable }) => JSON.stringify(stable);
+  const rowReference = (id, index) => id + "." + index;
 `;
-export const VALIDATE_SEARCH_SNAPSHOT_SCRIPT = `
-  ${SEARCH_CANDIDATE_READER_SCRIPT}
-  const snapshot = searchWindow.__bossCliSearchSnapshot;
-  if (!snapshot) throw new Error("缺少搜索快照；请先重新执行 boss search。未点击沟通按钮。");
-  if (Date.now() - snapshot.createdAt > ${SEARCH_POOL_SNAPSHOT_MAX_AGE_MS}) {
-    throw new Error("搜索快照已超过 15 分钟；请重新执行 boss search。");
-  }
-  const cards = Array.from(searchDocument.querySelectorAll(".geek-info-card"));
-  if (cards.length !== snapshot.cards.length || cards.some((card, i) =>
-      card !== snapshot.cards[i] || JSON.stringify(readCandidate(card)) !== snapshot.fingerprints[i])) {
-    throw new Error("搜索快照与当前列表身份或顺序不一致；请重新执行 boss search。未继续沟通或确认。");
-  }
-`;
-export function validatedSearchSelectionScript(selection) {
+export function validateSearchSnapshotScript(stage) {
+    return `
+    ${SEARCH_CANDIDATE_READER_SCRIPT}
+    const snapshot = searchWindow.__bossCliSearchSnapshot;
+    const failSnapshot = category => {
+      throw new Error("搜索快照与当前列表不一致 [" + ${JSON.stringify(stage)} + " · " + category + "]；停止操作，请核对触达状态，勿自动重试。");
+    };
+    if (!snapshot) failSnapshot("缺少搜索快照");
+    if (!snapshot.id || !Number.isFinite(snapshot.createdAt) || !Array.isArray(snapshot.cards) ||
+        !Array.isArray(snapshot.fingerprints) || snapshot.cards.length !== snapshot.fingerprints.length) {
+      failSnapshot("快照结构异常");
+    }
+    if (Date.now() - snapshot.createdAt > ${SEARCH_POOL_SNAPSHOT_MAX_AGE_MS}) failSnapshot("超过 15 分钟");
+    const cards = Array.from(searchDocument.querySelectorAll(".geek-info-card"));
+    if (cards.length !== snapshot.cards.length) failSnapshot("列表数量变化");
+    for (const [i, card] of cards.entries()) {
+      if (card !== snapshot.cards[i]) failSnapshot(snapshot.cards.includes(card) ? "顺序变化" : "DOM 重建");
+      let current;
+      try {
+        current = readCandidate(card);
+      } catch {
+        failSnapshot("身份或资料无法读取");
+      }
+      if (stableFingerprint(current) !== snapshot.fingerprints[i]) {
+        failSnapshot(current.candidateId !== JSON.parse(snapshot.fingerprints[i]).candidateId ? "身份变化" : "资料变化");
+      }
+    }
+  `;
+}
+export function validatedSearchSelectionScript(selection, stage = '详情校验') {
     return `
     const topWindow = window.top;
     if (topWindow.location.origin !== "https://www.zhipin.com" || topWindow.location.pathname.replace(/\\/+$/, "") !== "/web/chat/search") {
@@ -81,8 +99,8 @@ export function validatedSearchSelectionScript(selection) {
         (window !== topWindow && searchDocument !== document)) {
       throw new Error("当前搜索 frame 与原目标失去绑定；未继续沟通或确认。");
     }
-    ${VALIDATE_SEARCH_SNAPSHOT_SCRIPT}
-    if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) throw new Error("搜索快照已更换；未继续沟通或确认。");
+    ${validateSearchSnapshotScript(stage)}
+    if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) failSnapshot("快照已更换");
     const pickedIndex = ${selection.index} - 1;
     const picked = snapshot.cards[pickedIndex];
     if (!picked || readCandidate(picked).name !== ${JSON.stringify(selection.name)}) throw new Error("候选人身份已变化；未继续沟通或确认。");
@@ -567,7 +585,7 @@ export async function closeSearchPoolOverlay(page, overlay) {
     }
     return closed;
 }
-/** 在弹层内按关键字模糊选职位；不传或没匹配上时保持平台预选项不动。 */
+/** 仅在关键字唯一匹配时选择职位。 */
 export async function selectGreetCardDialogJob(page, keyword) {
     const kw = keyword.trim();
     if (!kw) {
@@ -586,15 +604,18 @@ export async function selectGreetCardDialogJob(page, keyword) {
       return st.display !== "none" && st.visibility !== "hidden" && Number(st.opacity) >= 0.05 && r.width > 40 && r.height > 40;
     });
     if (!dlg) return null;
-    const li = Array.from(dlg.querySelectorAll(".select-list li"))
-      .find((el) => norm(el.querySelector("h3")?.textContent).includes(norm(kw)));
+    const matches = Array.from(dlg.querySelectorAll(".select-list li"))
+      .filter((el) => norm(el.querySelector("h3")?.textContent).includes(norm(kw)));
+    if (matches.length !== 1) return null;
+    const [li] = matches;
     if (!(li instanceof HTMLElement)) return null;
     li.scrollIntoView({ block: "center", inline: "nearest" });
     li.click();
     return (li.querySelector("h3")?.textContent ?? "").replace(/\\s+/g, " ").trim();
   })()`));
     if (picked === null) {
-        throw new Error(`打招呼弹层内未找到匹配职位“${kw}”。`);
+        await cancelGreetCardDialog(page);
+        throw new Error('打招呼弹层职位未唯一匹配；未确认。');
     }
     await sleepRandom(260, 520);
     return picked;
@@ -641,7 +662,7 @@ export async function cancelGreetCardDialog(page, timeoutMs = 5_000) {
  */
 export async function confirmGreetCardDialog(page, expected, searchSelection) {
     const clicked = (await page.evaluate(`(() => {
-    ${searchSelection ? validatedSearchSelectionScript(searchSelection) : ''}
+    ${searchSelection ? validatedSearchSelectionScript(searchSelection, '最终确认') : ''}
     const dlg = Array.from(document.querySelectorAll(${JSON.stringify(DIALOG_ROOT_SELECTOR)})).find(el => {
       if (!(el instanceof HTMLElement)) return false;
       const st = window.getComputedStyle(el);
@@ -656,7 +677,9 @@ export async function confirmGreetCardDialog(page, expected, searchSelection) {
     const expected = ${JSON.stringify(expected ?? null)};
     if (expected) {
       const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-      if (norm(btn.textContent) !== expected.confirmLabel
+      const activeJobs = Array.from(dlg.querySelectorAll(".select-list li"))
+        .filter(el => (el.className || "").split(/\\s+/).includes("active"));
+      if (activeJobs.length !== 1 || norm(btn.textContent) !== expected.confirmLabel
         || norm(dlg.querySelector("h3")?.textContent) !== expected.title
         || norm(dlg.querySelector(".select-list li.active h3")?.textContent) !== expected.activeJob
         || norm(dlg.innerText) !== norm(expected.text)) return false;

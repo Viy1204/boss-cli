@@ -54,6 +54,7 @@ async function cleanupGreetModalIfPresent(page: Page): Promise<void> {
 }
 
 export type GreetOptions = {
+  snapshotRef?: string;
   candidateTarget: string;
   jobKeyword?: string;
   /** 搜索池按卡片序号定位（姓名被平台打码时用） */
@@ -82,10 +83,14 @@ export async function greetOnPage(page: Page, options: GreetOptions): Promise<st
   if (options.dryRun && !isBossChatSearchUrl(url)) {
     throw new Error(`--dry-run 仅支持搜索池 /web/chat/search；当前 URL：${url}。未点击任何按钮。`);
   }
+  if ((options.snapshotRef !== undefined || options.index !== undefined) && !isBossChatSearchUrl(url)) {
+    throw new Error('搜索池定位参数不能用于其他页面；未点击任何按钮。');
+  }
   await closeBossModalIfPresent(page);
   if (isBossChatSearchUrl(url)) {
     return greetSearchPoolOnPage(page, {
       index: options.index,
+      snapshotRef: options.snapshotRef,
       target: t || undefined,
       jobKeyword: kw || undefined,
       dryRun: options.dryRun === true,

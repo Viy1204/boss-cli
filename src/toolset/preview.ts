@@ -40,6 +40,7 @@ import {
 } from './normal-search.js';
 
 export type PreviewOptions = {
+  snapshotRef?: string;
   candidateTarget: string;
   candidateIndex?: number;
 };
@@ -56,6 +57,9 @@ export async function runPreview(options: PreviewOptions): Promise<string> {
   try {
     return await withBossSessionPage((page) => withWindowVisible(page, async () => {
       const url = page.url();
+      if (options.snapshotRef !== undefined && !isBossChatSearchUrl(url)) {
+        throw new Error('搜索快照引用不能用于其他页面；未点击候选人。');
+      }
       let jobLine: string;
       let savedOriginal: Awaited<ReturnType<typeof snapshotBossPageViewport>>;
       let selected: { name: string; index?: number };
@@ -81,7 +85,7 @@ export async function runPreview(options: PreviewOptions): Promise<string> {
         const label = await readNormalSearchSelectedJobLabel(frame);
         jobLine = `当前岗位：${label}`;
         savedOriginal = await snapshotBossPageViewport(page);
-        selected = await openNormalSearchResumePreview(frame, target, index);
+        selected = await openNormalSearchResumePreview(frame, target, index, options.snapshotRef);
       } else {
         throw new Error('当前不在推荐列表页、深度搜索页或常规搜索页，无法预览候选人。');
       }
