@@ -401,9 +401,12 @@ export async function runKeywordSearch(page: Page, frame: Frame, keyword: string
   const result = new Promise<HTTPResponse>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   const started = (request: HTTPRequest) => {
     const url = new URL(request.url());
-    const exclusionsMatch = SEARCH_EXCLUSION_FILTERS.every(
-      (spec) => !expected[spec.key] || url.searchParams.get(spec.queryParam) === '1',
-    );
+    const exclusionsMatch = SEARCH_EXCLUSION_FILTERS.every((spec) => {
+      if (expected[spec.key]) {
+        return url.searchParams.get(spec.queryParam) === '1';
+      }
+      return !url.searchParams.has(spec.queryParam) || url.searchParams.get(spec.queryParam) === '0';
+    });
     if (request.frame() === frame && url.origin === 'https://www.zhipin.com' &&
         url.pathname === '/wapi/zpitem/web/boss/search/geeks.json' &&
         url.searchParams.get('keywords') === keyword && url.searchParams.get('jobId') === jobId &&
@@ -1785,8 +1788,9 @@ async function selectSearchPoolCandidate(
     const loose = (v) => norm(v).replace(/[*＊\\s]/g, "").toLowerCase();
     const key = loose(raw);
     const nameOnly = ${JSON.stringify(locator.match === 'name')};
-    const matches = card => key && (loose(readCandidate(card).name).includes(key) ||
-      (!nameOnly && loose(readCandidate(card).summary).includes(key)));
+    const matchesCandidate = info => key && (loose(info.name).includes(key) ||
+      (!nameOnly && loose(info.summary).includes(key)));
+    const matches = card => matchesCandidate(readCandidate(card));
     let index = wantIndex;
     if (index !== null) {
       if (!Number.isInteger(index) || index < 1 || index > snapshot.cards.length) throw new Error("搜索快照中没有此序号。");
@@ -1794,9 +1798,14 @@ async function selectSearchPoolCandidate(
       if (!domIndexMap.has(pickedCard)) failSnapshot("目标卡片已移出");
       if (raw && !matches(pickedCard)) throw new Error("--index 与候选人关键词不匹配，目标冲突；未点击任何候选人。");
     } else {
-      const hits = snapshot.cards.map((card, i) => domIndexMap.has(card) && matches(card) ? i + 1 : null).filter(i => i !== null);
-      if (hits.length !== 1) throw new Error("搜索快照中关键词没有唯一匹配；请核对后用 --index 指定。");
-      index = hits[0];
+      const origHits = snapshot.fingerprints
+        .map((fp, i) => matchesCandidate(JSON.parse(fp)) ? i + 1 : null)
+        .filter(i => i !== null);
+      const domHits = cards.filter(card => matches(card));
+      if (origHits.length !== 1 || domHits.length !== 1 || snapshot.cards[origHits[0] - 1] !== domHits[0]) {
+        throw new Error("搜索快照中关键词没有唯一匹配；请核对后用 --index 指定。");
+      }
+      index = origHits[0];
     }
     const name = readCandidate(snapshot.cards[index - 1]).name;
     if (!name) throw new Error("搜索快照目标没有可核对的姓名；未点击候选人。");
@@ -2048,9 +2057,16 @@ export async function captureSearchPoolSnapshot(frame: Frame, expectedCandidateI
       const keyword = document.querySelector(".search-input")?.value;
       const cityLabel = norm(document.querySelector(".city-wrap .city")?.textContent);
       const city = cityLabel === "城市" ? "" : cityLabel;
+      const exclusionSpecs = ${JSON.stringify(SEARCH_EXCLUSION_FILTERS.map(({ key, ka }) => ({ key, ka })))};
+      const exclusionsOk = exclusionSpecs.every(spec => {
+        if (expected[spec.key] === undefined) return true;
+        const checked = Boolean(document.querySelector('label[ka="' + spec.ka + '"]')?.querySelector("input.checkbox-input")?.checked);
+        return checked === Boolean(expected[spec.key]);
+      });
       if ((expected.job !== undefined && job !== expected.job) ||
           (expected.keyword !== undefined && keyword !== expected.keyword) ||
-          (expected.city !== undefined && city !== expected.city)) {
+          (expected.city !== undefined && city !== expected.city) ||
+          !exclusionsOk) {
         throw new Error("采集快照时搜索条件已变化；未创建搜索快照。");
       }
     }
@@ -2539,11 +2555,11 @@ export async function greetSearchPoolOnPage(
       let funding = searchPoolDialogFunding(state);
       if (funding === 'exhausted') {
         await cancelGreetCardDialog(page);
-        if (!(await readSearchPoolChatMode(page)).present) {
-          await openSearchPoolCardDetail(frame, selection);
-        }
         let cardModeReady = false;
         try {
+          if (!(await readSearchPoolChatMode(page)).present) {
+            await openSearchPoolCardDetail(frame, selection);
+          }
           await ensureSearchPoolChatMode(page, 'card');
           cardModeReady = true;
         } finally {
@@ -2744,8 +2760,8 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
       }
 
       const expectedExclusions: Partial<ExpectedSearchState> = {};
-      for (const key of exclusionKeys) {
-        expectedExclusions[key] = true;
+      for (const spec of SEARCH_EXCLUSION_FILTERS) {
+        expectedExclusions[spec.key] = Boolean(opts[spec.key]);
       }
       const result = await runKeywordSearch(page, frame, kw, {
         job: expectedJob,
@@ -2776,11 +2792,22 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
         readOtherFilters(frame),
         readSelectedExclusions(frame),
       ]);
-      if (currentJob !== expectedJob || (kw && currentKeyword !== kw) || (city && currentCity !== city)) {
+      const expectedExclusionLabels = SEARCH_EXCLUSION_FILTERS
+        .filter((spec) => Boolean(opts[spec.key]))
+        .map((spec) => spec.label);
+      const exclusionsEqual =
+        currentExclusions.length === expectedExclusionLabels.length &&
+        expectedExclusionLabels.every((label) => currentExclusions.includes(label));
+      if (currentJob !== expectedJob || (kw && currentKeyword !== kw) || (city && currentCity !== city) || !exclusionsEqual) {
         throw new Error('读取结果时搜索条件已变化；未创建搜索快照。');
       }
       if (!isBossChatSearchUrl(page.url()) || await getSearchFrame(page) !== frame) throw new Error('读取结果时页面或搜索 frame 已变化；未创建搜索快照。');
-      const candidates = await captureSearchPoolSnapshot(frame, result.candidateIds, { job: expectedJob, keyword: kw, ...(city ? { city } : {}) });
+      const candidates = await captureSearchPoolSnapshot(frame, result.candidateIds, {
+        job: expectedJob,
+        keyword: kw,
+        ...(city ? { city } : {}),
+        ...expectedExclusions,
+      });
       return renderNormalSearchCandidates(candidates, {
         keyword: currentKeyword || kw,
         job: currentJob,

@@ -623,3 +623,102 @@ test('runKeywordSearch 校验 viewResume=1 与 exchangeResume=1，runNormalSearc
   assert.match(out, /过滤近14天查看/);
   assert.match(out, /近30天未和同事交换简历/);
 });
+
+test('runKeywordSearch 未要求排除时拒绝 viewResume=1；runNormalSearch 采集前排除条件变化时拒绝快照', async () => {
+  const f = pageFixture();
+  const makeExclusionLabel = input => ({
+    style: { display: 'block', visibility: 'visible', opacity: '1' },
+    className: '',
+    getBoundingClientRect: () => ({ width: 120, height: 24 }),
+    scrollIntoView: () => {},
+    querySelector: sel => sel === 'input.checkbox-input' ? input : null,
+    click: () => { input.checked = true; },
+  });
+  const viewInput = { checked: false, disabled: false, getAttribute: () => null };
+  const exchangeInput = { checked: false, disabled: false, getAttribute: () => null };
+  const viewLabel = makeExclusionLabel(viewInput);
+  const exchangeLabel = makeExclusionLabel(exchangeInput);
+  const ElCtor = Object.getPrototypeOf(f.iframe).constructor;
+  Object.setPrototypeOf(viewLabel, ElCtor.prototype);
+  Object.setPrototypeOf(exchangeLabel, ElCtor.prototype);
+  const origQuery = f.doc.querySelector;
+  const resetBtn = { scrollIntoView() {}, click() { viewInput.checked = false; exchangeInput.checked = false; } };
+  f.doc.querySelector = sel => {
+    if (sel === '.reset-btn') return resetBtn;
+    if (sel === 'label[ka="search_change_view_resume"]') return viewLabel;
+    if (sel === 'label[ka="search_change_exchange_resume"]') return exchangeLabel;
+    return origQuery(sel);
+  };
+  const emitWithParams = (extraQuery = '') => {
+    const request = {
+      frame: () => f.frame,
+      url: () => 'https://www.zhipin.com/wapi/zpitem/web/boss/search/geeks.json?page=1&keywords=' + encodeURIComponent('动捕精修') + '&jobId=' + extraQuery,
+    };
+    f.handlers.get('request')(request);
+    f.state.signature = '关键词结果动画师';
+    f.handlers.get('response')({
+      request: () => request,
+      status: () => 200,
+      json: async () => ({ code: 0, zpData: { page: 1, geeks: [{ geekCard: { encryptGeekId: 'candidate-1' } }] } }),
+    });
+  };
+
+  // 未要求排除时，拒绝 viewResume=1 / exchangeResume=1
+  f.state.onEnter = () => emitWithParams('&viewResume=1');
+  await assert.rejects(
+    runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: false }),
+    /响应|绑定/,
+  );
+  f.state.onEnter = () => emitWithParams('&exchangeResume=1');
+  await assert.rejects(
+    runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeColleagueExchange: false }),
+    /响应|绑定/,
+  );
+  // 显式为 0 或省略时允许
+  f.state.onEnter = () => emitWithParams('&viewResume=0&exchangeResume=0');
+  assert.equal(
+    (await runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: false, excludeColleagueExchange: false })).frame,
+    f.frame,
+  );
+
+  // runNormalSearch 采集快照前若要求的复选框取消勾选，必须拒绝创建快照
+  f.state.onEnter = () => emitWithParams('&viewResume=1');
+  const origEval = f.frame.evaluate;
+  f.frame.evaluate = async script => {
+    if (script.includes('window.__bossCliSearchSnapshot =')) {
+      viewInput.checked = false;
+    }
+    const globals = {
+      document: f.doc, window: f.window, location: { pathname: f.state.pagePath },
+      getComputedStyle: el => el.style, HTMLElement: ElCtor, HTMLInputElement: ElCtor,
+      Event: class { constructor(type) { this.type = type; } },
+      KeyboardEvent: class { constructor(type) { this.type = type; } },
+    };
+    return vm.runInNewContext(script, globals);
+  };
+  f.frame.waitForFunction = async script => {
+    const globals = { document: f.doc, window: f.window, getComputedStyle: el => el.style, HTMLElement: ElCtor };
+    if (!vm.runInNewContext(script, globals)) throw new Error('wait failed');
+  };
+  await assert.rejects(
+    runNormalSearch({ keyword: '动捕精修', city: '', excludeViewed: true }, async cb => cb(f.page)),
+    /搜索条件已变化/,
+  );
+  assert.equal(f.window.__bossCliSearchSnapshot, undefined);
+
+  // runNormalSearch 未要求的复选框被意外勾选，也必须拒绝创建快照
+  viewInput.checked = false;
+  exchangeInput.checked = false;
+  f.state.onEnter = () => emitWithParams('');
+  f.frame.evaluate = async script => {
+    if (script.includes('window.__bossCliSearchSnapshot =')) {
+      exchangeInput.checked = true;
+    }
+    return origEval(script);
+  };
+  await assert.rejects(
+    runNormalSearch({ keyword: '动捕精修', city: '' }, async cb => cb(f.page)),
+    /搜索条件已变化/,
+  );
+  assert.equal(f.window.__bossCliSearchSnapshot, undefined);
+});

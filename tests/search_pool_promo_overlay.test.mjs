@@ -197,12 +197,14 @@ function createOverlayFixture(config = {}) {
       customConfirm ?? (card ? '搜索畅聊卡(3/13)' : '立即沟通'),
       'boss-btn-primary',
     );
+    btn._rect = { left: 120, top: 0, width: 100, height: 40 };
     btn.disabled = Boolean(exhausted || config.customDisabled);
     btn.click = () => {
       state.confirms++;
       state.dialog = null;
     };
     const cancel = makeEl('button', '取消', 'boss-btn-outline');
+    cancel._rect = { left: 0, top: 0, width: 100, height: 40 };
     cancel.click = () => {
       state.cancels++;
       state.dialog = null;
@@ -272,7 +274,11 @@ function createOverlayFixture(config = {}) {
 
   const pageRoot = makeEl('div', '', 'page-root');
   const pageDoc = {
-    elementFromPoint: () => state.dialog?.querySelectorAll("button").find(b => b.textContent === "取消"),
+    elementFromPoint: (x) => {
+      if (!state.dialog) return null;
+      const buttons = state.dialog.querySelectorAll("button");
+      return x >= 120 ? buttons.find(b => b.textContent !== "取消") : buttons.find(b => b.textContent === "取消");
+    },
     querySelector: (sel) => pageDoc.querySelectorAll(sel)[0] ?? null,
     querySelectorAll: (sel) => {
       const results = [];

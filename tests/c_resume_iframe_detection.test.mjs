@@ -245,6 +245,62 @@ test('隔离浏览器中的搜索详情、确认层和遮挡', { skip: !executab
       assert.equal(await page.evaluate('window.flushed'), 1);
       assert.equal(await page.evaluate('document.querySelectorAll(".dialog-lib-resume").length'), 0);
     });
+
+    await t.test('.job-list-dialog-main-ui 内部独立 [role="dialog"] 遮挡确认层时拒绝且零确认', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      const nestedForeignOverlay = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
+        <div class="job-list-dialog-main-ui"><h3>使用VIP账号沟通权益联系牛人</h3>
+        <div role="dialog" style="position:fixed;inset:0;z-index:20">异常弹窗</div>
+        <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>
+        <button class="boss-btn-outline"><span>取消</span></button><button class="boss-btn-primary">立即沟通</button></div>
+        </div></div>`;
+      await page.setContent(nestedForeignOverlay);
+      await page.evaluate(`(() => {
+        window.confirms = 0;
+        document.querySelector(".boss-btn-primary").onclick = () => { window.confirms++; };
+      })()`);
+      const before = await readGreetCardDialog(page);
+      await assert.rejects(confirmGreetCardDialog(page, before), /其他可见弹层/);
+      assert.equal(await page.evaluate('window.confirms'), 0);
+    });
+
+    await t.test('点击旧单选框后 Vue 重渲染出新的 .cur-radio.selected 时拒绝且零确认', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      const dialogWithRerenderRadio = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
+        <div class="job-list-dialog-main-ui"><h3>使用VIP账号沟通权益联系牛人</h3>
+        <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>
+        <div class="job-default-checked-wrap"><span class="cur-radio selected" style="display:inline-block;width:16px;height:16px"></span><span>本次搜索下，再次沟通时将默认以该职位开聊</span></div>
+        <button class="boss-btn-outline"><span>取消</span></button><button class="boss-btn-primary">立即沟通</button></div>
+        </div></div>`;
+      await page.setContent(dialogWithRerenderRadio);
+      await page.evaluate(`(() => {
+        window.confirms = 0;
+        const wrap = document.querySelector(".job-default-checked-wrap");
+        const oldRadio = wrap.querySelector(".cur-radio");
+        oldRadio.onclick = () => {
+          oldRadio.classList.remove("selected");
+          const fresh = oldRadio.cloneNode(true);
+          fresh.classList.add("selected");
+          oldRadio.replaceWith(fresh);
+        };
+        document.querySelector(".boss-btn-primary").onclick = () => { window.confirms++; };
+      })()`);
+      const before = await readGreetCardDialog(page);
+      await assert.rejects(confirmGreetCardDialog(page, before), /无法取消勾选默认开聊职位/);
+      assert.equal(await page.evaluate('window.confirms'), 0);
+    });
+
+    await t.test('确认按钮被 fixed 遮罩遮挡时拒绝且零确认', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      await page.setContent(`${dialog}<div style="position:fixed;inset:0;z-index:50"></div>`);
+      await page.evaluate(`(() => {
+        window.confirms = 0;
+        document.querySelector(".boss-btn-primary").onclick = () => { window.confirms++; };
+      })()`);
+      const before = await readGreetCardDialog(page);
+      await assert.rejects(confirmGreetCardDialog(page, before), /确认按钮被遮挡或不在可视区域/);
+      assert.equal(await page.evaluate('window.confirms'), 0);
+    });
   } finally {
     await browser.close();
   }

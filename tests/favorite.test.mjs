@@ -553,3 +553,25 @@ test('收藏取消可确认本次列表移除，旧编号必须重读后才能�
   await f.set('unsaved', '张**', 1);
   assert.deepEqual((await f.state()).favoriteClicks, ['candidate-1', 'candidate-2']);
 });
+
+test('search 仅按姓名定位时，原快照有 2 人且 #1 被移除仍须拒绝，追加同名新人同样拒绝', options, async t => {
+  const f = await fixture(t, 'search');
+  await f.seed();
+  // 删掉原 #1 张**，当前 DOM 只剩 #2 张**，但原快照有两个 张**
+  await f.frame.evaluate('document.querySelector(".card-item").remove()');
+  await assert.rejects(f.api.runFavorite({ kind: 'set', candidateTarget: '张**', desired: 'saved' }), /唯一/);
+  assert.deepEqual((await f.state()).favoriteClicks, []);
+
+  // 原快照只有 1 位 李四，下拉追加另一位 李四
+  const f2 = await fixture(t, 'search');
+  await f2.seed();
+  await f2.frame.evaluate(`(() => {
+    const list = document.querySelector(".card-list");
+    const clone = list.lastElementChild.cloneNode(true);
+    const card = clone.querySelector(".geek-info-card");
+    card.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: "candidate-4" } } } };
+    list.append(clone);
+  })()`);
+  await assert.rejects(f2.api.runFavorite({ kind: 'set', candidateTarget: '李四', desired: 'saved' }), /唯一/);
+  assert.deepEqual((await f2.state()).favoriteClicks, []);
+});

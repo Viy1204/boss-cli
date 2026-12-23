@@ -17,7 +17,7 @@ function fixture(config = {}) {
     querySelector() { return null; }
     querySelectorAll() { return []; }
     getAttribute(name) { return name === 'disabled' && this.disabled ? '' : null; }
-    getBoundingClientRect() { return { width: 300, height: 300 }; }
+    getBoundingClientRect() { return this._rect ?? { left: 0, top: 0, width: 300, height: 300 }; }
     matches(selector) { return selector === ":disabled" && this.disabled; }
     scrollIntoView() {}
     click() {}
@@ -41,9 +41,11 @@ function fixture(config = {}) {
     const job = new El('', config.noActiveJob ? '' : 'active');
     job.querySelector = sel => sel === 'h3' ? jobName : null;
     const btn = new El(card ? '搜索畅聊卡(3/13)' : '立即沟通', 'boss-btn-primary');
+    btn._rect = { left: 120, top: 0, width: 100, height: 40 };
     btn.disabled = card ? !!config.disabledCard : !!config.exhausted || !!config.disabledUnknown;
     btn.click = () => { state.confirms++; if (!config.keepDialog) state.dialog = null; };
     const cancel = new El('取消', 'boss-btn-outline');
+    cancel._rect = { left: 0, top: 0, width: 100, height: 40 };
     cancel.click = () => { state.cancels++; if (!config.cancelFails) state.dialog = null; };
     dlg.innerText = title.textContent + '\n' + (config.exhausted && !card ? '账号权益已耗尽。' : config.disabledUnknown ? '如果账号权益不足，请使用畅聊卡。' : '') + '\n工程师\n' + btn.textContent;
     dlg.querySelectorAll = sel => sel === 'button' ? [btn, cancel] : sel === 'h3' ? [title] : sel === '.select-list li' ? [job, alternative] : [];
@@ -76,7 +78,11 @@ function fixture(config = {}) {
   panelRoot.querySelectorAll = sel => sel === 'button' ? [accountBtn] : [];
   let searchIframe;
   const pageDoc = {
-    elementFromPoint: () => state.dialog?.querySelectorAll("button").find(b => b.textContent === "取消"),
+    elementFromPoint: (x) => {
+      if (!state.dialog) return null;
+      const buttons = state.dialog.querySelectorAll("button");
+      return x >= 120 ? buttons.find(b => b.textContent !== "取消") : buttons.find(b => b.textContent === "取消");
+    },
     querySelector: sel => sel === 'iframe[name="searchFrame"]' ? searchIframe : sel === '.change-chat-mode-wrap' ? state.detail && !config.missingMode ? wrap : null : sel === '.resume-right-side' ? state.detail && config.newAccountOnly ? panelRoot : null : sel.includes('common-job-list-dialog') ? state.dialog : null,
     querySelectorAll: sel => sel === 'iframe[name="searchFrame"]' ? [searchIframe] : sel.includes('common-job-list-dialog') && state.dialog ? [state.dialog] : [],
   };
@@ -773,4 +779,71 @@ test('账号权益首次弹层为畅聊卡确认层（已知弹层）时，先�
   assert.equal(fCardMismatch.state.cancels, 1);
   assert.equal(fCardMismatch.state.dialog, null);
   assert.equal(fCardMismatch.state.confirms, 0);
+});
+
+test('存活快照卡之前插入未知卡片或追加缺少 encryptGeekId 的卡片均拒绝', async () => {
+  const f = fixture({ sameName: true });
+  await capture(f);
+  const foreign = new f.name.constructor();
+  foreign.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: 'candidate-foreign' } } } };
+  foreign.querySelector = () => null;
+  foreign.querySelectorAll = () => [];
+  // 插入到 index 0（存活卡之前）
+  f.state.cards.unshift(foreign);
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
+    /列表插入未知卡片/,
+  );
+  f.state.cards.shift();
+  // 插入到两张存活卡中间
+  f.state.cards.splice(1, 0, foreign);
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
+    /列表插入未知卡片/,
+  );
+  f.state.cards.splice(1, 1);
+  // 追加缺少 encryptGeekId 的卡片
+  const unreadable = new f.name.constructor();
+  unreadable.querySelector = () => null;
+  unreadable.querySelectorAll = () => [];
+  f.state.cards.push(unreadable);
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
+    /身份或资料无法读取/,
+  );
+  assert.equal(f.state.contacts, 0);
+  assert.equal(f.state.confirms, 0);
+});
+
+test('权益不足切卡重试时 openSearchPoolCardDetail 打开抽屉后报错仍关闭 .dialog-lib-resume', async () => {
+  const f = fixture({ exhausted: true });
+  let drawerVisible = false;
+  let closeCalls = 0;
+  const drawer = new f.name.constructor('', 'dialog-lib-resume');
+  const closeBtn = new f.name.constructor('×', 'boss-popup__close');
+  closeBtn.click = () => {
+    closeCalls++;
+    drawerVisible = false;
+  };
+  drawer.querySelectorAll = sel => sel.includes('.boss-popup__close') ? [closeBtn] : [];
+  let detailOpens = 0;
+  const origNameClick = f.name.click;
+  f.name.click = () => {
+    detailOpens++;
+    drawerVisible = true;
+    origNameClick();
+    if (detailOpens === 2) {
+      f.summary.textContent = '切卡重试详情打开后资料被篡改';
+    }
+  };
+  const origDocAll = f.topWindow.document.querySelectorAll;
+  f.topWindow.document.querySelectorAll = sel => sel === '.dialog-lib-resume' ? (drawerVisible ? [drawer] : []) : origDocAll(sel);
+  // 首次取消后模拟详情面板已卸载，迫使切卡路径重新调用 openSearchPoolCardDetail
+  const origAfterCancel = f.topWindow.document.querySelector;
+  f.topWindow.document.querySelector = sel => sel === '.change-chat-mode-wrap' && f.state.cancels >= 1 && detailOpens < 2 ? null : origAfterCancel(sel);
+  await assert.rejects(greet(f), /快照|资料变化/);
+  assert.equal(detailOpens, 2);
+  assert.equal(drawerVisible, false);
+  assert.ok(closeCalls >= 2);
+  assert.equal(f.state.confirms, 0);
 });

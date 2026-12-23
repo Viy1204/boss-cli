@@ -159,13 +159,17 @@ export function validateSearchSnapshotScript(stage: string, targetIndexExpr?: st
       survivingCount++;
     }
     if (snapshot.cards.length > 0 && survivingCount === 0) failSnapshot("DOM 重建");
+    const snapshotCardSet = new Set(snapshot.cards);
+    for (let i = 0; i <= lastDomIdx; i++) {
+      if (!snapshotCardSet.has(cards[i])) failSnapshot("列表插入未知卡片");
+    }
     const seenIds = new Set();
     for (const card of cards) {
       let id;
       try {
         id = candidateId(card);
       } catch {
-        continue;
+        failSnapshot("身份或资料无法读取");
       }
       if (seenIds.has(id)) failSnapshot("身份重复");
       seenIds.add(id);
@@ -263,8 +267,10 @@ const GREET_DIALOG_DOM = `
   const detailSelectors = ".resume-right-side, .resume-simple-box, .resume-item-detail";
   const isDetailPanel = root => root.matches(detailSelectors) || Array.from(root.querySelectorAll(detailSelectors)).some(visible);
   const assertNoOtherOverlay = (dlg, closing = []) => {
+    const mainUi = dlg ? dlg.querySelector(".job-list-dialog-main-ui") : null;
     for (const root of document.querySelectorAll(${JSON.stringify(OVERLAY_ROOT_SELECTOR)})) {
-      if (!visible(root) || closing.includes(root) || (dlg && (within(dlg, root) || within(root, dlg)))) continue;
+      if (!visible(root) || closing.includes(root)) continue;
+      if (dlg && (within(dlg, root) || root === mainUi || (mainUi && within(mainUi, root) && within(root, dlg)))) continue;
       if (isDetailPanel(root)) continue;
       throw new Error("存在其他可见弹层；无法判断当前状态，停止操作。");
     }
@@ -960,15 +966,22 @@ export async function confirmGreetCardDialog(page: Page, expected?: GreetCardDia
     };
     const initial = validateDialog();
     if (!initial) return false;
-    const defaultRadios = Array.from(initial.dlg.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
+    const defaultRadiosOf = d => Array.from(d.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
+    const defaultRadios = defaultRadiosOf(initial.dlg);
     if (defaultRadios.length > 1) throw new Error("确认层默认职位勾选控件重复；停止操作。");
     let targetBtn = initial.btn;
+    let targetDlg = initial.dlg;
     if (defaultRadios.length === 1 && hasClass(defaultRadios[0], "selected")) {
       const radio = defaultRadios[0];
       radio.scrollIntoView({ block: "center", inline: "nearest" });
       radio.click();
       const uncheckDeadline = Date.now() + 800;
-      while (hasClass(radio, "selected")) {
+      for (;;) {
+        const current = dialogRoot();
+        if (!current || current !== initial.dlg) return false;
+        const curRadios = defaultRadiosOf(current);
+        if (curRadios.length !== 1) throw new Error("默认开聊职位勾选控件在取消期间消失或重复；停止操作，未确认。");
+        if (!hasClass(curRadios[0], "selected")) break;
         const remaining = uncheckDeadline - Date.now();
         if (remaining <= 0) throw new Error("无法取消勾选默认开聊职位；停止操作，未确认。");
         await new Promise(resolve => setTimeout(resolve, Math.min(40, remaining)));
@@ -976,8 +989,19 @@ export async function confirmGreetCardDialog(page: Page, expected?: GreetCardDia
       validateSelection();
       const rechecked = validateDialog();
       if (!rechecked || rechecked.dlg !== initial.dlg) return false;
+      const finalRadios = defaultRadiosOf(rechecked.dlg);
+      if (finalRadios.length !== 1 || hasClass(finalRadios[0], "selected")) {
+        throw new Error("默认开聊职位勾选状态未确认取消；停止操作，未确认。");
+      }
       targetBtn = rechecked.btn;
+      targetDlg = rechecked.dlg;
+    } else if (defaultRadiosOf(targetDlg).some(r => hasClass(r, "selected"))) {
+      throw new Error("默认开聊职位仍处于勾选状态；停止操作，未确认。");
     }
+    targetBtn.scrollIntoView({ block: "center", inline: "nearest" });
+    const btnRect = targetBtn.getBoundingClientRect();
+    const btnHit = document.elementFromPoint(btnRect.left + btnRect.width / 2, btnRect.top + btnRect.height / 2);
+    if (!within(btnHit, targetBtn)) throw new Error("确认按钮被遮挡或不在可视区域；停止操作。");
     targetBtn.click();
     return true;
   })()`)) as boolean;
