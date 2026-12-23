@@ -290,7 +290,38 @@ export async function ensureInNormalSearchPage(page: Page): Promise<Frame> {
   }
 }
 
-export type ExpectedSearchState = { job?: string; keyword?: string; city?: string };
+export type SearchExclusionFilterKey = 'excludeViewed' | 'excludeColleagueExchange';
+export type SearchExclusionFilterSpec = {
+  readonly key: SearchExclusionFilterKey;
+  readonly flag: string;
+  readonly ka: string;
+  readonly label: string;
+  readonly queryParam: string;
+};
+export const SEARCH_EXCLUSION_FILTERS: readonly SearchExclusionFilterSpec[] = [
+  {
+    key: 'excludeViewed',
+    flag: '--exclude-viewed',
+    ka: 'search_change_view_resume',
+    label: '过滤近14天查看',
+    queryParam: 'viewResume',
+  },
+  {
+    key: 'excludeColleagueExchange',
+    flag: '--exclude-colleague-exchange',
+    ka: 'search_change_exchange_resume',
+    label: '近30天未和同事交换简历',
+    queryParam: 'exchangeResume',
+  },
+] as const;
+
+export type ExpectedSearchState = {
+  job?: string;
+  keyword?: string;
+  city?: string;
+  excludeViewed?: boolean;
+  excludeColleagueExchange?: boolean;
+};
 const selectedSearchJobs = new WeakMap<Page, { label: string; id: string }>();
 
 export async function settleNormalSearchFrame(page: Page, expected: ExpectedSearchState = {}, phase: 'form' | 'results' = 'form'): Promise<Frame> {
@@ -368,9 +399,13 @@ export async function runKeywordSearch(page: Page, frame: Frame, keyword: string
   const result = new Promise<HTTPResponse>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   const started = (request: HTTPRequest) => {
     const url = new URL(request.url());
+    const exclusionsMatch = SEARCH_EXCLUSION_FILTERS.every(
+      (spec) => !expected[spec.key] || url.searchParams.get(spec.queryParam) === '1',
+    );
     if (request.frame() === frame && url.origin === 'https://www.zhipin.com' &&
         url.pathname === '/wapi/zpitem/web/boss/search/geeks.json' &&
-        url.searchParams.get('keywords') === keyword && url.searchParams.get('jobId') === jobId && url.searchParams.get('page') === '1') pending.add(request);
+        url.searchParams.get('keywords') === keyword && url.searchParams.get('jobId') === jobId &&
+        url.searchParams.get('page') === '1' && exclusionsMatch) pending.add(request);
   };
   const responded = (response: HTTPResponse) => { if (pending.has(response.request())) resolveResult(response); };
   page.on('request', started);
@@ -1282,12 +1317,86 @@ async function readOtherFilters(frame: Frame): Promise<string[]> {
  *
  * 已经全是默认态就跳过——少一次无谓点击就少一分自动化特征。
  */
+export async function readSelectedExclusions(frame: Frame): Promise<string[]> {
+  return (await frame.evaluate(`(() => {
+    const specs = ${JSON.stringify(SEARCH_EXCLUSION_FILTERS.map(({ ka, label }) => ({ ka, label })))};
+    const out = [];
+    for (const spec of specs) {
+      const el = document.querySelector('label[ka="' + spec.ka + '"]');
+      if (el?.querySelector("input.checkbox-input")?.checked) out.push(spec.label);
+    }
+    return out;
+  })()`)) as string[];
+}
+
+export async function selectNormalSearchExclusions(
+  frame: Frame,
+  keys: SearchExclusionFilterKey[],
+): Promise<string[]> {
+  const uniqueKeys = Array.from(new Set(keys));
+  const done: string[] = [];
+  for (const key of uniqueKeys) {
+    const spec = SEARCH_EXCLUSION_FILTERS.find((item) => item.key === key);
+    if (!spec) {
+      throw new Error(`未知的搜索过滤项：${key}`);
+    }
+    const picked = await evalWithPanelRetry<{ ok: boolean; already?: boolean; reason?: string }>(
+      frame,
+      `(() => {
+        const labelEl = document.querySelector(${JSON.stringify(`label[ka="${spec.ka}"]`)});
+        if (!(labelEl instanceof HTMLElement)) return { ok: false, reason: "no_root" };
+        for (let node = labelEl; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+            return { ok: false, reason: "no_root" };
+          }
+        }
+        const rect = labelEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return { ok: false, reason: "no_root" };
+        const input = labelEl.querySelector("input.checkbox-input");
+        if (!input) return { ok: false, reason: "no_root" };
+        if (input.disabled || input.getAttribute?.("disabled") !== null || /disabled/i.test(labelEl.className || "")) {
+          return { ok: false, reason: "disabled" };
+        }
+        if (input.checked) return { ok: true, already: true };
+        labelEl.scrollIntoView({ block: "center", inline: "nearest" });
+        labelEl.click();
+        return { ok: true, already: false };
+      })()`,
+    );
+    if (!picked.ok) {
+      if (picked.reason === 'disabled') {
+        throw new Error(`「${spec.label}」筛选项不可用（已禁用）。`);
+      }
+      throw new Error(`未找到「${spec.label}」筛选项（label[ka="${spec.ka}"]），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    }
+    if (!picked.already) {
+      try {
+        await frame.waitForFunction(
+          `(() => Boolean(document.querySelector(${JSON.stringify(`label[ka="${spec.ka}"]`)})?.querySelector("input.checkbox-input")?.checked))()`,
+          { timeout: FILTER_PANEL_TIMEOUT_MS, polling: 100 },
+        );
+      } catch {
+        throw new Error(`「${spec.label}」勾选未生效，可能需要对应账号权限或页面未响应。`);
+      }
+      await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
+    }
+    done.push(spec.label);
+  }
+  return done;
+}
+
 export async function assertNormalSearchFiltersClear(frame: Frame): Promise<void> {
-  const [degree, exp, age, schools, others] = await Promise.all([
-    readSelectedDegree(frame), readSelectedExp(frame), readSelectedAge(frame), readSelectedSchools(frame), readOtherFilters(frame),
+  const [degree, exp, age, schools, others, exclusions] = await Promise.all([
+    readSelectedDegree(frame),
+    readSelectedExp(frame),
+    readSelectedAge(frame),
+    readSelectedSchools(frame),
+    readOtherFilters(frame),
+    readSelectedExclusions(frame),
   ]);
-  if (degree || exp || age || schools.length > 0 || others.length > 0) {
-    throw new Error(`清空筛选未生效：${[degree, exp, age, ...schools, ...others].filter(Boolean).join('｜')}；停止搜索。`);
+  if (degree || exp || age || schools.length > 0 || others.length > 0 || exclusions.length > 0) {
+    throw new Error(`清空筛选未生效：${[degree, exp, age, ...schools, ...others, ...exclusions].filter(Boolean).join('｜')}；停止搜索。`);
   }
 }
 
@@ -1297,7 +1406,8 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
     (await readSelectedExp(frame)) !== '' ||
     (await readSelectedAge(frame)) !== '' ||
     (await readSelectedSchools(frame)).length > 0 ||
-    (await readOtherFilters(frame)).length > 0;
+    (await readOtherFilters(frame)).length > 0 ||
+    (await readSelectedExclusions(frame)).length > 0;
   if (!dirty) {
     return false;
   }
@@ -1324,6 +1434,8 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
         return !el || (el.textContent ?? "").replace(/\\s+/g, "").trim() === "不限";
       };
       const schoolOk = Array.from(document.querySelectorAll(".school-ui input.checkbox-input")).every((el) => !el.checked);
+      const exclusionKas = ${JSON.stringify(SEARCH_EXCLUSION_FILTERS.map((s) => s.ka))};
+      const exclusionOk = exclusionKas.every((ka) => !document.querySelector('label[ka="' + ka + '"]')?.querySelector("input.checkbox-input")?.checked);
       // 自定义区间也要回到默认，否则下一轮会在上一轮的滑块位置上继续拖。
       const sliderDefault = (sel, stops) => {
         const el = document.querySelector(sel + " .ui-slider input[type=hidden]");
@@ -1336,7 +1448,7 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
       return isDefault(".degree-ui .degree-item.active")
         && isDefault(".exp-list-ui .exp-item.active")
         && isDefault(".age-list-ui .age-item.active")
-        && schoolOk && sliderOk && ageOk;
+        && schoolOk && exclusionOk && sliderOk && ageOk;
     })()`,
     { timeout: FILTER_PANEL_TIMEOUT_MS, polling: 100 },
   );
@@ -1959,6 +2071,7 @@ function renderNormalSearchCandidates(
     age?: string;
     schools?: string[];
     others?: string[];
+    exclusions?: string[];
   },
 ): string {
   const titleKeyword = meta.keyword ? `关键词：${meta.keyword}` : '关键词：默认/热门词';
@@ -1972,6 +2085,7 @@ function renderNormalSearchCandidates(
     meta.exp ? `经验：${meta.exp}` : '',
     meta.age ? `年龄：${meta.age}` : '',
     ...(meta.others ?? []),
+    ...(meta.exclusions ?? []),
   ].filter(Boolean);
   const lines = [
     `常规搜索结果（${titleKeyword}${conds.length > 0 ? `；${conds.join('；')}` : ''}）`,
@@ -2511,6 +2625,10 @@ export type NormalSearchOptions = {
   jobHop?: string;
   /** 专业，可多选，最多 10 个 */
   majors?: string[];
+  /** 过滤近14天查看（viewResume=1） */
+  excludeViewed?: boolean;
+  /** 近30天未和同事交换简历（exchangeResume=1） */
+  excludeColleagueExchange?: boolean;
 };
 
 export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessionPage = withBossSessionPage): Promise<string> {
@@ -2604,8 +2722,22 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
       if (majors.length > 0) {
         await selectNormalSearchMajors(frame, majors);
       }
+      const exclusionKeys: SearchExclusionFilterKey[] = SEARCH_EXCLUSION_FILTERS
+        .filter((spec) => Boolean(opts[spec.key]))
+        .map((spec) => spec.key);
+      if (exclusionKeys.length > 0) {
+        await selectNormalSearchExclusions(frame, exclusionKeys);
+      }
 
-      const result = await runKeywordSearch(page, frame, kw, { job: expectedJob, ...(city ? { city } : {}) });
+      const expectedExclusions: Partial<ExpectedSearchState> = {};
+      for (const key of exclusionKeys) {
+        expectedExclusions[key] = true;
+      }
+      const result = await runKeywordSearch(page, frame, kw, {
+        job: expectedJob,
+        ...(city ? { city } : {}),
+        ...expectedExclusions,
+      });
       frame = await settleNormalSearchFrame(page, { job: expectedJob, keyword: kw, ...(city ? { city } : {}) }, 'results');
 
       // 回显一律读页面实时状态，不打入参——见 readSelectedDegree 的注释。
@@ -2618,6 +2750,7 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
         currentExp,
         currentAge,
         others,
+        currentExclusions,
       ] = await Promise.all([
         readNormalSearchKeyword(frame),
         readCurrentSearchJob(frame),
@@ -2627,6 +2760,7 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
         readSelectedExp(frame),
         readSelectedAge(frame),
         readOtherFilters(frame),
+        readSelectedExclusions(frame),
       ]);
       if (currentJob !== expectedJob || (kw && currentKeyword !== kw) || (city && currentCity !== city)) {
         throw new Error('读取结果时搜索条件已变化；未创建搜索快照。');
@@ -2642,6 +2776,7 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
         exp: currentExp,
         age: currentAge,
         others,
+        exclusions: currentExclusions,
       });
     });
   } catch (e) {

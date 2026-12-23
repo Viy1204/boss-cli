@@ -64,10 +64,21 @@ type NormalSearchCandidate = {
 };
 export declare function isBossChatSearchUrl(url: string): boolean;
 export declare function ensureInNormalSearchPage(page: Page): Promise<Frame>;
+export type SearchExclusionFilterKey = 'excludeViewed' | 'excludeColleagueExchange';
+export type SearchExclusionFilterSpec = {
+    readonly key: SearchExclusionFilterKey;
+    readonly flag: string;
+    readonly ka: string;
+    readonly label: string;
+    readonly queryParam: string;
+};
+export declare const SEARCH_EXCLUSION_FILTERS: readonly SearchExclusionFilterSpec[];
 export type ExpectedSearchState = {
     job?: string;
     keyword?: string;
     city?: string;
+    excludeViewed?: boolean;
+    excludeColleagueExchange?: boolean;
 };
 export declare function settleNormalSearchFrame(page: Page, expected?: ExpectedSearchState, phase?: 'form' | 'results'): Promise<Frame>;
 export declare function assertNormalSearchPageReadyForPreview(page: Page): Promise<Frame>;
@@ -152,6 +163,8 @@ export declare function selectNormalSearchSchools(frame: Frame, labels: string[]
  *
  * 已经全是默认态就跳过——少一次无谓点击就少一分自动化特征。
  */
+export declare function readSelectedExclusions(frame: Frame): Promise<string[]>;
+export declare function selectNormalSearchExclusions(frame: Frame, keys: SearchExclusionFilterKey[]): Promise<string[]>;
 export declare function assertNormalSearchFiltersClear(frame: Frame): Promise<void>;
 export declare function resetNormalSearchFilters(frame: Frame, page?: Page): Promise<boolean>;
 /**
@@ -278,6 +291,10 @@ export type NormalSearchOptions = {
     jobHop?: string;
     /** 专业，可多选，最多 10 个 */
     majors?: string[];
+    /** 过滤近14天查看（viewResume=1） */
+    excludeViewed?: boolean;
+    /** 近30天未和同事交换简历（exchangeResume=1） */
+    excludeColleagueExchange?: boolean;
 };
 export declare function runNormalSearch(opts?: NormalSearchOptions, withSessionPage?: typeof withBossSessionPage): Promise<string>;
 export {};

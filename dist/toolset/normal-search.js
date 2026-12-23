@@ -233,6 +233,22 @@ export async function ensureInNormalSearchPage(page) {
         throw new Error(`search 初始化超时（阶段：${stage}；当前页面：${page.url()}）。${error.message}\n请先在浏览器中确认登录和验证状态，再显式执行 boss reload；主壳刷新成功后重新执行原 boss search 命令。`, { cause: error });
     }
 }
+export const SEARCH_EXCLUSION_FILTERS = [
+    {
+        key: 'excludeViewed',
+        flag: '--exclude-viewed',
+        ka: 'search_change_view_resume',
+        label: '过滤近14天查看',
+        queryParam: 'viewResume',
+    },
+    {
+        key: 'excludeColleagueExchange',
+        flag: '--exclude-colleague-exchange',
+        ka: 'search_change_exchange_resume',
+        label: '近30天未和同事交换简历',
+        queryParam: 'exchangeResume',
+    },
+];
 const selectedSearchJobs = new WeakMap();
 export async function settleNormalSearchFrame(page, expected = {}, phase = 'form') {
     if (!isBossChatSearchUrl(page.url()))
@@ -311,9 +327,11 @@ export async function runKeywordSearch(page, frame, keyword, expected) {
     const result = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
     const started = (request) => {
         const url = new URL(request.url());
+        const exclusionsMatch = SEARCH_EXCLUSION_FILTERS.every((spec) => !expected[spec.key] || url.searchParams.get(spec.queryParam) === '1');
         if (request.frame() === frame && url.origin === 'https://www.zhipin.com' &&
             url.pathname === '/wapi/zpitem/web/boss/search/geeks.json' &&
-            url.searchParams.get('keywords') === keyword && url.searchParams.get('jobId') === jobId && url.searchParams.get('page') === '1')
+            url.searchParams.get('keywords') === keyword && url.searchParams.get('jobId') === jobId &&
+            url.searchParams.get('page') === '1' && exclusionsMatch)
             pending.add(request);
     };
     const responded = (response) => { if (pending.has(response.request()))
@@ -1070,12 +1088,76 @@ async function readOtherFilters(frame) {
  *
  * 已经全是默认态就跳过——少一次无谓点击就少一分自动化特征。
  */
+export async function readSelectedExclusions(frame) {
+    return (await frame.evaluate(`(() => {
+    const specs = ${JSON.stringify(SEARCH_EXCLUSION_FILTERS.map(({ ka, label }) => ({ ka, label })))};
+    const out = [];
+    for (const spec of specs) {
+      const el = document.querySelector('label[ka="' + spec.ka + '"]');
+      if (el?.querySelector("input.checkbox-input")?.checked) out.push(spec.label);
+    }
+    return out;
+  })()`));
+}
+export async function selectNormalSearchExclusions(frame, keys) {
+    const uniqueKeys = Array.from(new Set(keys));
+    const done = [];
+    for (const key of uniqueKeys) {
+        const spec = SEARCH_EXCLUSION_FILTERS.find((item) => item.key === key);
+        if (!spec) {
+            throw new Error(`未知的搜索过滤项：${key}`);
+        }
+        const picked = await evalWithPanelRetry(frame, `(() => {
+        const labelEl = document.querySelector(${JSON.stringify(`label[ka="${spec.ka}"]`)});
+        if (!(labelEl instanceof HTMLElement)) return { ok: false, reason: "no_root" };
+        for (let node = labelEl; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+            return { ok: false, reason: "no_root" };
+          }
+        }
+        const rect = labelEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return { ok: false, reason: "no_root" };
+        const input = labelEl.querySelector("input.checkbox-input");
+        if (!input) return { ok: false, reason: "no_root" };
+        if (input.disabled || input.getAttribute?.("disabled") !== null || /disabled/i.test(labelEl.className || "")) {
+          return { ok: false, reason: "disabled" };
+        }
+        if (input.checked) return { ok: true, already: true };
+        labelEl.scrollIntoView({ block: "center", inline: "nearest" });
+        labelEl.click();
+        return { ok: true, already: false };
+      })()`);
+        if (!picked.ok) {
+            if (picked.reason === 'disabled') {
+                throw new Error(`「${spec.label}」筛选项不可用（已禁用）。`);
+            }
+            throw new Error(`未找到「${spec.label}」筛选项（label[ka="${spec.ka}"]），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+        }
+        if (!picked.already) {
+            try {
+                await frame.waitForFunction(`(() => Boolean(document.querySelector(${JSON.stringify(`label[ka="${spec.ka}"]`)})?.querySelector("input.checkbox-input")?.checked))()`, { timeout: FILTER_PANEL_TIMEOUT_MS, polling: 100 });
+            }
+            catch {
+                throw new Error(`「${spec.label}」勾选未生效，可能需要对应账号权限或页面未响应。`);
+            }
+            await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
+        }
+        done.push(spec.label);
+    }
+    return done;
+}
 export async function assertNormalSearchFiltersClear(frame) {
-    const [degree, exp, age, schools, others] = await Promise.all([
-        readSelectedDegree(frame), readSelectedExp(frame), readSelectedAge(frame), readSelectedSchools(frame), readOtherFilters(frame),
+    const [degree, exp, age, schools, others, exclusions] = await Promise.all([
+        readSelectedDegree(frame),
+        readSelectedExp(frame),
+        readSelectedAge(frame),
+        readSelectedSchools(frame),
+        readOtherFilters(frame),
+        readSelectedExclusions(frame),
     ]);
-    if (degree || exp || age || schools.length > 0 || others.length > 0) {
-        throw new Error(`清空筛选未生效：${[degree, exp, age, ...schools, ...others].filter(Boolean).join('｜')}；停止搜索。`);
+    if (degree || exp || age || schools.length > 0 || others.length > 0 || exclusions.length > 0) {
+        throw new Error(`清空筛选未生效：${[degree, exp, age, ...schools, ...others, ...exclusions].filter(Boolean).join('｜')}；停止搜索。`);
     }
 }
 export async function resetNormalSearchFilters(frame, page) {
@@ -1083,7 +1165,8 @@ export async function resetNormalSearchFilters(frame, page) {
         (await readSelectedExp(frame)) !== '' ||
         (await readSelectedAge(frame)) !== '' ||
         (await readSelectedSchools(frame)).length > 0 ||
-        (await readOtherFilters(frame)).length > 0;
+        (await readOtherFilters(frame)).length > 0 ||
+        (await readSelectedExclusions(frame)).length > 0;
     if (!dirty) {
         return false;
     }
@@ -1104,6 +1187,8 @@ export async function resetNormalSearchFilters(frame, page) {
         return !el || (el.textContent ?? "").replace(/\\s+/g, "").trim() === "不限";
       };
       const schoolOk = Array.from(document.querySelectorAll(".school-ui input.checkbox-input")).every((el) => !el.checked);
+      const exclusionKas = ${JSON.stringify(SEARCH_EXCLUSION_FILTERS.map((s) => s.ka))};
+      const exclusionOk = exclusionKas.every((ka) => !document.querySelector('label[ka="' + ka + '"]')?.querySelector("input.checkbox-input")?.checked);
       // 自定义区间也要回到默认，否则下一轮会在上一轮的滑块位置上继续拖。
       const sliderDefault = (sel, stops) => {
         const el = document.querySelector(sel + " .ui-slider input[type=hidden]");
@@ -1116,7 +1201,7 @@ export async function resetNormalSearchFilters(frame, page) {
       return isDefault(".degree-ui .degree-item.active")
         && isDefault(".exp-list-ui .exp-item.active")
         && isDefault(".age-list-ui .age-item.active")
-        && schoolOk && sliderOk && ageOk;
+        && schoolOk && exclusionOk && sliderOk && ageOk;
     })()`, { timeout: FILTER_PANEL_TIMEOUT_MS, polling: 100 });
     await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
     return true;
@@ -1659,6 +1744,7 @@ function renderNormalSearchCandidates(candidates, meta) {
         meta.exp ? `经验：${meta.exp}` : '',
         meta.age ? `年龄：${meta.age}` : '',
         ...(meta.others ?? []),
+        ...(meta.exclusions ?? []),
     ].filter(Boolean);
     const lines = [
         `常规搜索结果（${titleKeyword}${conds.length > 0 ? `；${conds.join('；')}` : ''}）`,
@@ -2181,10 +2267,24 @@ export async function runNormalSearch(opts = {}, withSessionPage = withBossSessi
             if (majors.length > 0) {
                 await selectNormalSearchMajors(frame, majors);
             }
-            const result = await runKeywordSearch(page, frame, kw, { job: expectedJob, ...(city ? { city } : {}) });
+            const exclusionKeys = SEARCH_EXCLUSION_FILTERS
+                .filter((spec) => Boolean(opts[spec.key]))
+                .map((spec) => spec.key);
+            if (exclusionKeys.length > 0) {
+                await selectNormalSearchExclusions(frame, exclusionKeys);
+            }
+            const expectedExclusions = {};
+            for (const key of exclusionKeys) {
+                expectedExclusions[key] = true;
+            }
+            const result = await runKeywordSearch(page, frame, kw, {
+                job: expectedJob,
+                ...(city ? { city } : {}),
+                ...expectedExclusions,
+            });
             frame = await settleNormalSearchFrame(page, { job: expectedJob, keyword: kw, ...(city ? { city } : {}) }, 'results');
             // 回显一律读页面实时状态，不打入参——见 readSelectedDegree 的注释。
-            const [currentKeyword, currentJob, currentCity, currentDegree, currentSchools, currentExp, currentAge, others,] = await Promise.all([
+            const [currentKeyword, currentJob, currentCity, currentDegree, currentSchools, currentExp, currentAge, others, currentExclusions,] = await Promise.all([
                 readNormalSearchKeyword(frame),
                 readCurrentSearchJob(frame),
                 readSelectedCity(frame),
@@ -2193,6 +2293,7 @@ export async function runNormalSearch(opts = {}, withSessionPage = withBossSessi
                 readSelectedExp(frame),
                 readSelectedAge(frame),
                 readOtherFilters(frame),
+                readSelectedExclusions(frame),
             ]);
             if (currentJob !== expectedJob || (kw && currentKeyword !== kw) || (city && currentCity !== city)) {
                 throw new Error('读取结果时搜索条件已变化；未创建搜索快照。');
@@ -2209,6 +2310,7 @@ export async function runNormalSearch(opts = {}, withSessionPage = withBossSessi
                 exp: currentExp,
                 age: currentAge,
                 others,
+                exclusions: currentExclusions,
             });
         });
     }

@@ -154,6 +154,7 @@ function printHelp() {
               [--exp <经验要求>|--exp-range <下限-上限>]
               [--age <年龄要求>|--age-range <下限-上限>]
               [--status <求职状态>] [--job-hop <跳槽频率>] [--major <专业>]
+              [--exclude-viewed] [--exclude-colleague-exchange]
       点击侧栏进入「搜索」页，不用goto重载；提供关键词才执行查询并输出经验证的结果
       无关键词仅进入表单并清旧快照，不应用岗位/筛选参数、不复用页面旧结果
       有关键词时先检查并清除旧筛选，再按参数重设；无残留不重复点击清空
@@ -177,8 +178,10 @@ function printHelp() {
                 在职-月内到岗
       --job-hop 跳槽频率，单选：5年少于3份 / 时间≥1年（≥ 可以写成 >=）
       --major   专业，可多选用逗号分隔，最多 10 个；只认完全匹配（如「计算机科学与技术」）
+      --exclude-viewed              勾选「过滤近14天查看」（viewResume=1）
+      --exclude-colleague-exchange  勾选「近30天未和同事交换简历」（exchangeResume=1）
       生效的筛选条件会回显在结果标题里，读的是页面实时状态而不是你传的参数
-      最终验证当前可见搜索iframe及预期条件；geeks响应须匹配关键词/岗位、HTTP2xx且code0，候选人ID顺序与DOM一致后才创建快照
+      最终验证当前可见搜索iframe及预期条件；geeks响应须匹配关键词/岗位/排除参数、HTTP2xx且code0，候选人ID顺序与DOM一致后才创建快照
       隐藏/最小化时非动画DOM条件用100ms轮询；不改变用户窗口状态
   boss preview <姓名> 或 boss preview [姓名] --index <序号>（推荐页）
   boss preview [姓名] --index <序号> --snapshot-ref <引用>（搜索池）
@@ -205,11 +208,11 @@ function printHelp() {
   boss greet [关键词] --index <序号> --snapshot-ref <引用> [--job <岗位关键字>] [--dry-run]
       当前在「常规搜索/搜索池」(/web/chat/search) 时生效；须先跑 boss search 加载列表
       复制同一行的原序号与快照引用，15 分钟有效；关键词仅用于额外核对
-      同时传关键词和 --index 时必须匹配同一张卡；换序、资料变化（活跃状态除外）、DOM 重建或引用失效时停止，先核对触达，勿自动补发
+      同时传关键词和 --index 时必须匹配同一张卡；允许末尾追加新卡及平台移除其他已沟通卡片，但存活卡片换序、目标卡片移出、身份重复、资料变化（活跃状态除外）、DOM 全量重建或引用失效时停止，先核对触达，勿自动补发
       详情打开后校验平台encryptGeekId、原卡片对象和除活跃文案外的资料，不按打码姓名重新定位；ID缺失或变化立即停止
       --job 须在确认弹层唯一匹配，选中岗位不符即停止
       --dry-run 仅支持搜索池：点击前检查单在线职位、默认职位记忆或已在沟通按钮等直发风险并阻断；无风险时点击沟通入口后读取弹层并取消，不点确认、不修改持久开聊模式；推荐/深搜页明确拒绝
-      正式执行先用账号权益；只有弹层明确权益不足且确认不可用时，才验证切卡模式后重试并确认
+      正式执行先用账号权益（兼容 VVIP/VIP/通用标题），并先关闭 .dialog-lib-resume 详情抽屉再点击沟通入口；确认前自动取消勾选默认开聊职位；只有弹层明确权益不足且确认不可用时，才验证切卡模式后重试并确认
       入口点击后未出现弹层时输出脱敏诊断（弹层数/按钮变化/提示/相关接口）并保持当前搜索页，须人工核对或用 boss list --all 确认；dry-run 也不能保证平台未直接发送
       提交确认不可撤回；弹层关闭不证明发送成功或实际扣费，须人工核对，不能直接记为已发送
   boss deep-search（暂不可用）
@@ -582,8 +585,10 @@ export async function executeCommand(argv) {
     }
     if (cmd === 'search') {
         const { rest, opts, flags } = parseOpts(tail);
-        const usage = '❌ 用法: search [关键词] [--job <岗位关键字>] [--city <城市>] [--degree <学历>|--degree-range <下限-上限>] [--school <院校要求,逗号分隔>] [--exp <经验要求>|--exp-range <下限-上限>] [--age <年龄要求>|--age-range <下限-上限>] [--status <求职状态,逗号分隔>] [--job-hop <跳槽频率>] [--major <专业,逗号分隔>]';
-        if (flags.size > 0) {
+        const usage = '❌ 用法: search [关键词] [--job <岗位关键字>] [--city <城市>] [--degree <学历>|--degree-range <下限-上限>] [--school <院校要求,逗号分隔>] [--exp <经验要求>|--exp-range <下限-上限>] [--age <年龄要求>|--age-range <下限-上限>] [--status <求职状态,逗号分隔>] [--job-hop <跳槽频率>] [--major <专业,逗号分隔>] [--exclude-viewed] [--exclude-colleague-exchange]';
+        const allowedFlags = new Set(['exclude-viewed', 'exclude-colleague-exchange']);
+        const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
+        if (badFlags.length > 0) {
             die(usage);
         }
         const allowed = new Set([
@@ -619,6 +624,8 @@ export async function executeCommand(argv) {
             status: parseFilterLabels(opts.status),
             jobHop: opts['job-hop']?.trim() || undefined,
             majors: parseFilterLabels(opts.major),
+            excludeViewed: flags.has('exclude-viewed'),
+            excludeColleagueExchange: flags.has('exclude-colleague-exchange'),
         });
     }
     if (cmd === 'favorite') {

@@ -140,3 +140,15 @@ test('年龄超出页面给的 16-46 直接报错', () => {
   assert.throws(() => ageTokenToLabel('15'), /16-46/);
   assert.throws(() => ageTokenToLabel('47'), /16-46/);
 });
+
+test('SEARCH_EXCLUSION_FILTERS 定义两个过滤项的 flag、ka、文案与查询参数', async () => {
+  const mod = await import('../dist/toolset/index.js');
+  assert.ok(Array.isArray(mod.SEARCH_EXCLUSION_FILTERS));
+  assert.deepEqual(
+    mod.SEARCH_EXCLUSION_FILTERS.map(s => ({ flag: s.flag, ka: s.ka, label: s.label, queryParam: s.queryParam })),
+    [
+      { flag: '--exclude-viewed', ka: 'search_change_view_resume', label: '过滤近14天查看', queryParam: 'viewResume' },
+      { flag: '--exclude-colleague-exchange', ka: 'search_change_exchange_resume', label: '近30天未和同事交换简历', queryParam: 'exchangeResume' },
+    ],
+  );
+});
