@@ -26,6 +26,9 @@ concurrency:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    with:
+      # PR 仍跑三平台（含 macos-15-intel）；发布门禁跳过 macOS 避免托管机池长期排队阻断发版。
+      skip_macos: true
 
   publish:
     needs: ci
