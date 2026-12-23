@@ -286,11 +286,12 @@ export async function captureCResumeIframeToFile(page, preOpenViewport, absPath)
             ]
                 .filter(Boolean)
                 .join('\n');
-            return { ok: false, blankShell: true, detail, visibleIframes };
+            return { ok: false, blankShell: true, detail, visibleIframes, panelClosed: closed };
         }
         if (verdict === 'borderline') {
             return {
                 ok: true,
+                panelClosed: closed,
                 visibleIframes,
                 detail: [`截图接近空壳阈值，请确认正文完整：${measured}。`, staleNote]
                     .filter(Boolean)
@@ -301,11 +302,12 @@ export async function captureCResumeIframeToFile(page, preOpenViewport, absPath)
             // 截图本身有效，但下一次 preview 会截到这个残留面板，必须让调用方看到。
             return {
                 ok: true,
+                panelClosed: closed,
                 visibleIframes,
                 detail: '截图已保存，但在线简历弹层未确认关净；建议下次预览前重启浏览器（boss shutdown）。',
             };
         }
-        return { ok: true, visibleIframes };
+        return { ok: true, visibleIframes, panelClosed: closed };
     }
     finally {
         await resumeHeight(page, preOpenViewport);

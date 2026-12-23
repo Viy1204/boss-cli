@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForCResumeIframeOrPaywall } from '../dist/common/boss_paywall_popup.js';
+import { cancelGreetCardDialog, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
 import { countVisibleCResumeIframes } from '../dist/common/c_resume_capture.js';
 
 const executablePath = [
@@ -49,6 +50,63 @@ test('在线简历等待检测所有匹配 iframe 的可见性', { skip: !execut
         });
       }
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('隔离浏览器中的搜索详情、确认层和遮挡', { skip: !executablePath && '本地未安装 Chrome/Edge' }, async t => {
+  const browser = await puppeteer.launch({ executablePath, headless: true, pipe: true });
+  try {
+    const page = await browser.newPage();
+    const dialog = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
+      <div class="job-list-dialog-main-ui"><h3>使用VVIP账号沟通权益联系牛人</h3>
+      <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>
+      <button class="boss-btn-outline"><span>取消</span></button><button class="boss-btn-primary">立即沟通</button></div>
+      </div></div>`;
+    const details = '<aside class="dialog-container"><div class="resume-right-side">模拟详情</div></aside>';
+    await t.test('隐藏旧副本、内外嵌套同一层、详情仍在与延迟退场', async () => {
+      await page.setContent(`<div style="opacity:0">${dialog}</div>${details}${dialog}`);
+      await page.evaluate(`(() => {
+        window.hits = [];
+        document.querySelectorAll(".boss-btn-outline").forEach((btn,i) => btn.onclick = () => {
+          window.hits.push(i);
+          const shell = btn.closest(".dialog-wrap");
+          shell.style.minHeight = "20px";
+          btn.closest(".common-job-list-dialog").remove();
+          setTimeout(() => shell.remove(), 180);
+        });
+      })()`);
+      assert.equal((await readGreetCardDialog(page)).title, '使用VVIP账号沟通权益联系牛人');
+      assert.equal(await cancelGreetCardDialog(page, 2000), true);
+      assert.deepEqual(await page.evaluate('window.hits'), [1]);
+      assert.equal(await page.evaluate('document.querySelectorAll(".dialog-wrap").length'), 1);
+      assert.equal((await readGreetCardDialog(page)).present, false);
+    });
+
+    for (const [name, mutation] of [
+      ['不可见的旧标题', 'document.querySelector("h3").hidden = true'],
+      ['第二个可见标题', 'document.querySelector("h3").after(document.querySelector("h3").cloneNode(true))'],
+      ['可见兄弟弹层', `document.body.insertAdjacentHTML("beforeend", '<div role="dialog">其他弹层</div>')`],
+      ['遮挡取消按钮', `document.body.insertAdjacentHTML("beforeend", '<div style="position:fixed;inset:0;z-index:5"></div>')`],
+      ['不可交互的祖先', 'document.querySelector(".job-list-dialog-main-ui").inert = true'],
+      ['重复取消按钮', 'document.querySelector(".boss-btn-outline").after(document.querySelector(".boss-btn-outline").cloneNode(true))'],
+    ]) {
+      await t.test(name + '时零点击', async () => {
+        await page.setContent(dialog);
+        await page.evaluate(`window.hits = 0; document.onclick = () => window.hits++; ${mutation}`);
+        await assert.rejects(cancelGreetCardDialog(page, 500));
+        assert.equal(await page.evaluate('window.hits'), 0);
+      });
+    }
+    await t.test('取消后只剩未知弹层仍失败且只点一次', async () => {
+      await page.setContent(dialog);
+      await page.evaluate(`window.hits = 0; document.onclick = () => {
+        window.hits++; document.body.innerHTML = '<div role="dialog">其他弹层</div>';
+      }`);
+      await assert.rejects(cancelGreetCardDialog(page, 500), /其他可见弹层/);
+      assert.equal(await page.evaluate('window.hits'), 1);
+    });
   } finally {
     await browser.close();
   }

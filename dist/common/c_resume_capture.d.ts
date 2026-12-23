@@ -39,6 +39,7 @@ export type CResumeCaptureOutcome = {
     detail?: string;
     /** 疑似空壳：PNG 已落盘供排查，但正文没渲染出来 */
     blankShell?: boolean;
+    panelClosed?: boolean;
     /** 截图前可见的 c-resume iframe 数；>1 表示上一次弹层没关净 */
     visibleIframes?: number;
 };

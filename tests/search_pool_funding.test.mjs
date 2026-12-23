@@ -18,6 +18,7 @@ function fixture(config = {}) {
     querySelectorAll() { return []; }
     getAttribute(name) { return name === 'disabled' && this.disabled ? '' : null; }
     getBoundingClientRect() { return { width: 300, height: 300 }; }
+    matches(selector) { return selector === ":disabled" && this.disabled; }
     scrollIntoView() {}
     click() {}
     dispatchEvent(e) { if (e.type === 'click') this.click(); }
@@ -31,7 +32,7 @@ function fixture(config = {}) {
   const openContactDialog = () => {
     state.contacts++;
     const card = state.mode === 'card' && !config.wrongRetry;
-    const dlg = new El();
+    const dlg = new El('', 'common-job-list-dialog');
     const title = new El(card ? '选择该牛人开聊职位' : config.unknown ? '未知弹层' : '使用VVIP账号沟通权益联系牛人');
     const jobName = new El('工程师');
     const alternative = new El('', '');
@@ -45,9 +46,10 @@ function fixture(config = {}) {
     const cancel = new El('取消', 'boss-btn-outline');
     cancel.click = () => { state.cancels++; if (!config.cancelFails) state.dialog = null; };
     dlg.innerText = title.textContent + '\n' + (config.exhausted && !card ? '账号权益已耗尽。' : config.disabledUnknown ? '如果账号权益不足，请使用畅聊卡。' : '') + '\n工程师\n' + btn.textContent;
-    dlg.querySelectorAll = sel => sel === 'button' ? [btn, cancel] : sel === '.select-list li' ? [job, alternative] : [];
+    dlg.querySelectorAll = sel => sel === 'button' ? [btn, cancel] : sel === 'h3' ? [title] : sel === '.select-list li' ? [job, alternative] : [];
     dlg.querySelector = sel => sel === 'h3' ? title : sel === '.select-list li.active h3' && !config.noActiveJob ? jobName : null;
     dlg.btn = btn;
+    dlg.cancel = cancel;
     state.dialog = dlg;
     if (config.afterContact) config.afterContact(state);
   };
@@ -74,6 +76,7 @@ function fixture(config = {}) {
   panelRoot.querySelectorAll = sel => sel === 'button' ? [accountBtn] : [];
   let searchIframe;
   const pageDoc = {
+    elementFromPoint: () => state.dialog?.querySelectorAll("button").find(b => b.textContent === "取消"),
     querySelector: sel => sel === 'iframe[name="searchFrame"]' ? searchIframe : sel === '.change-chat-mode-wrap' ? state.detail && !config.missingMode ? wrap : null : sel === '.resume-right-side' ? state.detail && config.newAccountOnly ? panelRoot : null : sel.includes('common-job-list-dialog') ? state.dialog : null,
     querySelectorAll: sel => sel === 'iframe[name="searchFrame"]' ? [searchIframe] : sel.includes('common-job-list-dialog') && state.dialog ? [state.dialog] : [],
   };
@@ -91,9 +94,14 @@ function fixture(config = {}) {
   topWindow.top = topWindow;
   Object.defineProperty(topWindow, 'location', { get: () => new URL(state.url) });
   const frameWindow = { top: topWindow, getComputedStyle: el => el.style };
+  class FixtureEvent { constructor(type) { this.type = type; } }
   const evaluate = (script, document) => {
     assert.equal(typeof script, 'string');
-    return vm.runInNewContext(script, { document, HTMLElement: El, MouseEvent: class { constructor(type) { this.type = type; } }, window: document === pageDoc ? topWindow : frameWindow });
+    return vm.runInNewContext(script, {
+      setTimeout, document, window: document === pageDoc ? topWindow : frameWindow,
+      location: topWindow.location, getComputedStyle: topWindow.getComputedStyle, HTMLElement: El,
+      HTMLInputElement: El, Event: FixtureEvent, KeyboardEvent: FixtureEvent, MouseEvent: FixtureEvent,
+    });
   };
   frameDoc.location = { href: 'https://www.zhipin.com/web/frame/search' };
   frameDoc.defaultView = frameWindow;
@@ -486,6 +494,118 @@ for (const [name, keyword, ambiguousJob] of [['同名岗位', '工程师', true]
     await assert.rejects(greetSearchPoolOnPage(f.page, {
       index: 1, snapshotRef: f.rows[0].snapshotRef, jobKeyword: keyword, dryRun: false
     }), /职位|岗位/);
+    assert.equal(f.state.confirms, 0);
+  });
+}
+
+test('取消无效的试跑失败，始终只点一次取消', async () => {
+  const f = fixture({ cancelFails: true });
+  await assert.rejects(greet(f, true), /取消|关闭/);
+  assert.equal(f.state.cancels, 1);
+  assert.equal(f.state.contacts, 1);
+  assert.equal(f.state.confirms, 0);
+});
+
+test('虚构搜索快照、预览、试跑后延迟退场，随即正式沟通，两轮均无残留', async () => {
+  const f = fixture({
+    afterContact(state) {
+      state.dialog.cancel.click = () => {
+        state.cancels++;
+        realTimeout(() => { state.dialog = null; }, 20);
+      };
+    },
+  });
+  const doc = f.searchIframe.contentDocument;
+  const input = new f.name.constructor();
+  input.value = '';
+  input.focus = () => {};
+  const anyJob = new f.name.constructor('不限职位');
+  doc.readyState = 'complete';
+  doc.querySelector = sel => {
+    if (sel === '.search-input') return input;
+    if (sel === '.search-current-job' || sel.includes('search_select_job') || sel === '.geek-list-wrap, .card-list') return anyJob;
+    return null;
+  };
+  const listeners = new Map();
+  f.page.on = (event, fn) => listeners.set(event, fn);
+  f.page.off = event => listeners.delete(event);
+  f.page.waitForNetworkIdle = async () => {};
+  f.page.waitForFunction = async script => {
+    const until = Date.now() + 3000;
+    while (!(await f.page.evaluate(script))) {
+      if (Date.now() >= until) throw new Error('虚构搜索页面未就绪');
+      await new Promise(resolve => realTimeout(resolve, 25));
+    }
+  };
+  input.dispatchEvent = event => {
+    if (event.type !== 'keydown') return;
+    const request = { frame: () => f.frame, url: () => 'https://www.zhipin.com/wapi/zpitem/web/boss/search/geeks.json?page=1&jobId=&keywords=' + encodeURIComponent(input.value) };
+    listeners.get('request')(request);
+    listeners.get('response')({
+      request: () => request, status: () => 200,
+      json: async () => ({ code: 0, zpData: { page: 1, geeks: [{ geekCard: { encryptGeekId: 'candidate-1' } }] } }),
+    });
+  };
+  let previousRef;
+  for (let round = 0; round < 2; round++) {
+    const result = await searchPool.runNormalSearch({ keyword: '测试岗位', city: '' }, async callback => callback(f.page));
+    const snapshotRef = result.match(/｜快照引用：([^\s]+)/)?.[1];
+    assert.ok(snapshotRef && snapshotRef !== previousRef);
+    previousRef = snapshotRef;
+    await searchPool.assertNormalSearchPageReadyForPreview(f.page);
+    await searchPool.openNormalSearchResumePreview(f.frame, '', 1, snapshotRef);
+    const args = { index: 1, snapshotRef, candidateTarget: '' };
+    await greetOnPage(f.page, { ...args, dryRun: true });
+    assert.equal(f.state.dialog, null);
+    await greetOnPage(f.page, args);
+    assert.equal(f.state.dialog, null);
+  }
+  assert.deepEqual([f.state.cancels, f.state.contacts, f.state.confirms], [2, 4, 2]);
+});
+
+for (const shape of ['隐藏旧副本', '多层', '未知', '取消禁用', '取消缺失', '取消重复', '取消不可见', '确认文案冲突']) {
+  test('入口确认层判定：' + shape, async () => {
+    const f = fixture();
+    await capture(f);
+    const doc = f.topWindow.document;
+    f.state.cards[0].querySelector('button.btn-getcontact, .btn-getcontact').click();
+    const root = f.state.dialog;
+    const old = Object.create(root);
+    let oldClicks = 0;
+    const oldCancel = Object.create(root.cancel);
+    oldCancel.click = () => oldClicks++;
+    old.querySelectorAll = sel => sel === 'button' ? [root.btn, oldCancel] : root.querySelectorAll(sel);
+    const find = doc.querySelectorAll;
+    if (shape === '隐藏旧副本' || shape === '多层') {
+      if (shape === '隐藏旧副本') {
+        old.parentElement = Object.create(root);
+        old.parentElement.style = { ...root.style, opacity: '0' };
+      }
+      doc.querySelectorAll = sel => sel.includes('common-job-list-dialog') ? [old, ...find(sel)] : find(sel);
+    } else if (shape === '未知') {
+      root.querySelector('h3').textContent = '其他操作';
+    } else if (shape === '取消禁用') {
+      root.cancel.disabled = true;
+    } else if (shape === '取消不可见') {
+      root.cancel.style.visibility = 'hidden';
+    } else if (shape === '确认文案冲突') {
+      root.btn.textContent = '购买';
+    } else {
+      const query = root.querySelectorAll;
+      root.querySelectorAll = sel => sel === 'button'
+        ? (shape === '取消缺失' ? [root.btn] : [root.btn, root.cancel, oldCancel])
+        : query(sel);
+    }
+    f.state.contacts = 0;
+    const action = greetOnPage(f.page, { candidateTarget: '', index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true });
+    if (shape === '隐藏旧副本') {
+      await action;
+      assert.deepEqual([f.state.cancels, f.state.contacts], [2, 1]);
+    } else {
+      await assert.rejects(action);
+      assert.deepEqual([f.state.cancels, f.state.contacts], [0, 0]);
+    }
+    assert.equal(oldClicks, 0);
     assert.equal(f.state.confirms, 0);
   });
 }

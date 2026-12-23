@@ -272,6 +272,7 @@ function createOverlayFixture(config = {}) {
 
   const pageRoot = makeEl('div', '', 'page-root');
   const pageDoc = {
+    elementFromPoint: () => state.dialog?.querySelectorAll("button").find(b => b.textContent === "取消"),
     querySelector: (sel) => pageDoc.querySelectorAll(sel)[0] ?? null,
     querySelectorAll: (sel) => {
       const results = [];
@@ -309,6 +310,7 @@ function createOverlayFixture(config = {}) {
   const evaluate = (script, document) => {
     assert.equal(typeof script, 'string');
     return vm.runInNewContext(script, {
+      setTimeout,
       document,
       HTMLElement: El,
       MouseEvent: class {
@@ -363,11 +365,13 @@ test('dry-run 点击联系Ta出现 VIP 推广层时报告推广层文案而非�
       state.topOverlays.push(buildVipFilterGuideDialog());
     },
   });
-  const out = await greet(f, true);
-  assert.doesNotMatch(out, /未出现确认弹层/);
-  assert.match(out, /VIP|推广/);
-  assert.match(out, /过滤不符牛人/);
-  assert.match(out, /开通VIP立享该特权/);
+  await assert.rejects(greet(f, true), err => {
+    assert.doesNotMatch(err.message, /未出现确认弹层/);
+    assert.match(err.message, /VIP|推广/);
+    assert.match(err.message, /过滤不符牛人/);
+    assert.match(err.message, /开通VIP立享该特权/);
+    return true;
+  });
   assert.equal(f.state.promoCloses, 1);
   assert.equal(f.state.promoCtaClicks, 0);
   assert.equal(f.state.contacts, 1);
@@ -444,32 +448,17 @@ test('点击后出现未识别可见弹层时输出脱敏诊断且不点击其�
         state.topOverlays.push(buildUnknownModal());
       },
     });
-    if (dryRun) {
-      const out = await greet(f, true);
-      assert.doesNotMatch(out, /未出现确认弹层/);
-      assert.match(out, /未识别/);
-      assert.match(out, /风险提示/);
-      assert.match(out, /我知道了/);
-      assert.doesNotMatch(out, /13812345678/);
-      assert.doesNotMatch(out, /高级架构师/);
-      assert.equal(f.state.unknownButtonClicks, 0);
-    } else {
-      await assert.rejects(
-        greet(f, false),
-        (err) => {
-          assert.match(err.message, /未识别/);
-          assert.match(err.message, /风险提示/);
-          assert.match(err.message, /我知道了/);
-          assert.doesNotMatch(err.message, /13812345678/);
-          assert.doesNotMatch(err.message, /高级架构师/);
-          assert.match(err.message, /未确认/);
-          return true;
-        },
-      );
-      assert.equal(f.state.unknownButtonClicks, 0);
-      assert.equal(f.state.contacts, 1);
-      assert.equal(f.state.confirms, 0);
-    }
+    await assert.rejects(greet(f, dryRun), err => {
+      assert.match(err.message, /未识别/);
+      assert.match(err.message, /风险提示/);
+      assert.match(err.message, /我知道了/);
+      assert.doesNotMatch(err.message, /未出现确认弹层|13812345678|高级架构师/);
+      assert.match(err.message, /未确认/);
+      return true;
+    });
+    assert.equal(f.state.unknownButtonClicks, 0);
+    assert.equal(f.state.contacts, 1);
+    assert.equal(f.state.confirms, 0);
   }
 });
 
@@ -494,7 +483,7 @@ test('未知权益状态的确认弹层报错包含脱敏弹层诊断且不泄�
       return true;
     },
   );
-  assert.equal(f.state.cancels, 1);
+  assert.equal(f.state.cancels, 0);
   assert.equal(f.state.confirms, 0);
 });
 
@@ -535,4 +524,15 @@ test('boss_paywall_popup 公共检测能识别并关闭 vip-filter-guide-dialog 
   assert.equal(await closeBossPaywallPopupIfPresent(visibleFixture.page), true);
   assert.equal(visibleFixture.state.promoCloses, 1);
   assert.equal(visibleFixture.state.promoCtaClicks, 0);
+});
+
+test('不同 frame 的推广和未知层同时出现，两个层内均零点击', async () => {
+  const f = createOverlayFixture({
+    onClick: ({ state, buildVipFilterGuideDialog, buildUnknownModal }) => {
+      state.topOverlays.push(buildVipFilterGuideDialog());
+      state.frameOverlays.push(buildUnknownModal());
+    },
+  });
+  await assert.rejects(greet(f, true), /并存/);
+  assert.equal(f.state.promoCloses + f.state.promoCtaClicks + f.state.unknownButtonClicks + f.state.confirms, 0);
 });

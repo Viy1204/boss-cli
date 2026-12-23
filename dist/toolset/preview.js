@@ -69,6 +69,9 @@ export async function runPreview(options) {
             }
             const ready = await waitForVisibleCResumeIframeReady(page);
             if (!ready) {
+                if (isBossChatSearchUrl(url) && !(await closeCResumePanel(page))) {
+                    throw new Error('在线简历未渲染完成且面板未确认关闭。');
+                }
                 throw new Error('在线简历 iframe 已出现，但内容未在预期时间内渲染完成。');
             }
             ensureAppDataLayout();
@@ -77,8 +80,12 @@ export async function runPreview(options) {
             const absPath = join(RESUME_SCREENSHOTS_DIR, fileName);
             const capture = await captureCResumeIframeToFile(page, savedOriginal, absPath);
             if (!capture.ok) {
-                await closeCResumePanel(page);
-                throw new Error(capture.detail ?? '在线简历 iframe 截图失败。');
+                const closed = capture.panelClosed ?? await closeCResumePanel(page);
+                const reason = capture.detail ?? '在线简历 iframe 截图失败。';
+                throw new Error(closed ? reason : reason + ' 在线简历弹层未确认关净。');
+            }
+            if (isBossChatSearchUrl(url) && capture.panelClosed !== true) {
+                throw new Error(`简历预览截图已保存：${absPath}\n在线简历弹层未确认关净，已停止搜索池预览。`);
             }
             const head = [jobLine, `目标：${targetLabel}`, `简历预览截图：${absPath}`, ''];
             if (capture.detail) {

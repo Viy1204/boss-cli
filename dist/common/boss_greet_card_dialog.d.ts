@@ -83,11 +83,7 @@ export declare function waitForSearchPoolPostClickOutcome(page: Page, timeoutMs:
 export declare function closeSearchPoolOverlay(page: Page, overlay: SearchPoolOverlayDiagnostic): Promise<boolean>;
 /** 仅在关键字唯一匹配时选择职位。 */
 export declare function selectGreetCardDialogJob(page: Page, keyword: string): Promise<string>;
-/**
- * 点「取消」关闭弹层，不消耗畅聊卡。返回是否点到了取消按钮。
- * 按钮可能还没渲染出来，轮询重试到 timeoutMs 为止。
- */
-export declare function cancelGreetCardDialog(page: Page, timeoutMs?: number): Promise<boolean>;
+export declare function cancelGreetCardDialog(page: Page, timeoutMs?: number, expected?: GreetCardDialogState): Promise<boolean>;
 /**
  * 点确认按钮（`button.boss-btn-primary`，文案「搜索畅聊卡(N/M)」）真正发出招呼。
  * ⚠️ 不可逆：会消耗一张搜索畅聊卡。仅在调用方已明确要发起沟通时调用。

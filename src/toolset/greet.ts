@@ -69,7 +69,7 @@ export async function runRecommendGreet(options: GreetOptions): Promise<string> 
     throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号>。');
   }
   try {
-    return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false });
+    return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     throw new Error(`执行打招呼失败：${message}`);
@@ -86,7 +86,6 @@ export async function greetOnPage(page: Page, options: GreetOptions): Promise<st
   if ((options.snapshotRef !== undefined || options.index !== undefined) && !isBossChatSearchUrl(url)) {
     throw new Error('搜索池定位参数不能用于其他页面；未点击任何按钮。');
   }
-  await closeBossModalIfPresent(page);
   if (isBossChatSearchUrl(url)) {
     return greetSearchPoolOnPage(page, {
       index: options.index,
@@ -96,6 +95,7 @@ export async function greetOnPage(page: Page, options: GreetOptions): Promise<st
       dryRun: options.dryRun === true,
     });
   }
+  await closeBossModalIfPresent(page);
   if (!t) {
     throw new Error('请提供打招呼目标（姓名）。');
   }

@@ -257,6 +257,7 @@ export type CResumeCaptureOutcome = {
   detail?: string;
   /** 疑似空壳：PNG 已落盘供排查，但正文没渲染出来 */
   blankShell?: boolean;
+  panelClosed?: boolean;
   /** 截图前可见的 c-resume iframe 数；>1 表示上一次弹层没关净 */
   visibleIframes?: number;
 };
@@ -329,12 +330,13 @@ export async function captureCResumeIframeToFile(
       ]
         .filter(Boolean)
         .join('\n');
-      return { ok: false, blankShell: true, detail, visibleIframes };
+      return { ok: false, blankShell: true, detail, visibleIframes, panelClosed: closed };
     }
 
     if (verdict === 'borderline') {
       return {
         ok: true,
+        panelClosed: closed,
         visibleIframes,
         detail: [`截图接近空壳阈值，请确认正文完整：${measured}。`, staleNote]
           .filter(Boolean)
@@ -346,11 +348,12 @@ export async function captureCResumeIframeToFile(
       // 截图本身有效，但下一次 preview 会截到这个残留面板，必须让调用方看到。
       return {
         ok: true,
+        panelClosed: closed,
         visibleIframes,
         detail: '截图已保存，但在线简历弹层未确认关净；建议下次预览前重启浏览器（boss shutdown）。',
       };
     }
-    return { ok: true, visibleIframes };
+    return { ok: true, visibleIframes, panelClosed: closed };
   } finally {
     await resumeHeight(page, preOpenViewport);
   }

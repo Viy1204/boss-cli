@@ -142,7 +142,7 @@ test('搜索预览滚动期间身份变化后零点击', async () => {
   assert.equal(f.state.contacts, 0);
 });
 
-async function previewFixture(path, { capture = { ok: true }, ocrEnabled = false, ocrError } = {}) {
+async function previewFixture(path, { capture = { ok: true, panelClosed: true }, ocrEnabled = false, ocrError } = {}) {
   const state = { opens: [], deepNavigations: 0, captures: [] };
   const page = { url: () => 'https://www.zhipin.com' + path };
   const api = await loadSource('../src/toolset/preview.ts', {
@@ -199,7 +199,7 @@ test('搜索及推荐纯索引预览输出实际姓名与序号', async () => {
 
 for (const ocrEnabled of [false, true]) {
   test('preview 成功保留PNG路径，不附带固定额度提示，OCR=' + ocrEnabled, async () => {
-    const f = await previewFixture('/web/chat/search', { ocrEnabled, capture: { ok: true, detail: '截图正文请核对' } });
+    const f = await previewFixture('/web/chat/search', { ocrEnabled, capture: { ok: true, panelClosed: true, detail: '截图正文请核对' } });
     const result = await f.api.runPreview({ candidateTarget: '', candidateIndex: 2 });
     assert.ok(result.includes(f.state.captures[0]));
     assert.match(result, /简历预览截图：\/screenshots\/.*\.png/);
@@ -232,4 +232,11 @@ test('旧深搜索引预览在任何导航或点击前拒绝', async () => {
   assert.equal(f.state.deepNavigations, 0);
   assert.deepEqual(f.state.opens, []);
   assert.deepEqual(f.state.captures, []);
+});
+
+test('搜索预览截图有效但关闭未证实仍失败', async () => {
+  for (const panelClosed of [false, undefined]) {
+    const f = await previewFixture('/web/chat/search', { capture: { ok: true, panelClosed, detail: '截图正常' } });
+    await assert.rejects(f.api.runPreview({ candidateTarget: '', candidateIndex: 2 }), /弹层未确认关净/);
+  }
 });

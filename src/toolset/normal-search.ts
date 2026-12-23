@@ -2206,6 +2206,7 @@ async function runObservedSearchPoolClick(
   outcome: SearchPoolPostClickOutcome;
 }> {
   const preClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
+  if (preClickOverlays.length) throw new Error('联系入口前出现其他可见弹层；停止操作。');
   const redactions = [selection.name];
   const apiObserver = createSearchPoolContactApiObserver(page, redactions);
   let clicked: Awaited<ReturnType<typeof clickSearchPoolContactButton>>;
@@ -2272,17 +2273,8 @@ async function handleNonDialogPostClickOutcome(
   if (outcome.kind === 'promo') {
     const closed = await closeSearchPoolOverlay(page, outcome.overlay);
     const diag = formatOverlayDiagnostic(outcome.overlay);
-    if (opts.dryRun) {
-      return [
-        opts.head,
-        `⚠️ 点击后出现 VIP/推广弹层（非确认弹层）：${diag}`,
-        closed
-          ? '已安全关闭该 VIP/推广弹层（未点击开通/权益按钮），未做进一步操作。'
-          : '⚠️ 未找到可安全关闭的关闭按钮（未点击开通/权益按钮），请人工在浏览器处理。',
-      ].join('\n');
-    }
     const closeNote = closed
-      ? '已安全关闭该弹层（未点击开通按钮）'
+      ? '已点击该弹层的关闭按钮（未点击开通按钮）'
       : '未能自动关闭该弹层（未点击开通按钮）';
     throw new Error(
       `点击后出现 VIP/推广弹层，已停止操作（${diag}）；${closeNote}；未确认、未切卡、未重试。`,
@@ -2290,13 +2282,6 @@ async function handleNonDialogPostClickOutcome(
   }
   if (outcome.kind === 'unknown_overlay') {
     const diag = formatOverlayDiagnostic(outcome.overlay);
-    if (opts.dryRun) {
-      return [
-        opts.head,
-        `⚠️ 点击后出现未识别弹层（非确认弹层）：${diag}`,
-        '未点击该弹层内任何按钮，未做进一步操作。请人工在浏览器确认当前状态。',
-      ].join('\n');
-    }
     throw new Error(
       `点击后出现未识别弹层，未点击其中任何按钮（${diag}）；未确认、未切卡、未重试。`,
     );
@@ -2305,12 +2290,14 @@ async function handleNonDialogPostClickOutcome(
   if (opts.retry) {
     throw new Error(`切卡后未出现畅聊卡确认弹层；未确认、未继续重试。脱敏诊断：${diag}`);
   }
-  return [
+  const message = [
     opts.head,
     '⚠️ 点击后未出现确认弹层。可能是平台改版、风控拦截，或该卡片无需确认。',
     `脱敏诊断：${diag}`,
     '未做进一步操作，未切换会话列表核对（保留当前搜索页）。请人工在浏览器或用 boss list --all 核对是否新增会话。',
   ].join('\n');
+  if (opts.dryRun) throw new Error(`dry-run 未出现确认弹层，无法核实取消。\n脱敏诊断：${diag}\n请人工在浏览器或用 boss list --all 核对是否新增会话。`);
+  return message;
 }
 
 export async function greetSearchPoolOnPage(
@@ -2322,11 +2309,12 @@ export async function greetSearchPoolOnPage(
   {
     {
       const frame = await assertNormalSearchPageReadyForPreview(page);
-      // 上一次跑残留的弹层会挡住卡片点击，先收干净
-      if ((await readGreetCardDialog(page)).present) {
-        if (!(await cancelGreetCardDialog(page)) || (await readGreetCardDialog(page)).present) {
-          throw new Error('无法关闭残留弹层；未点击候选人。');
-        }
+      if ((await snapshotVisibleSearchPoolOverlays(page)).length) {
+        throw new Error('搜索页存在其他可见弹层；未点击候选人。');
+      }
+      const residual = await readGreetCardDialog(page);
+      if (residual.present) {
+        await cancelGreetCardDialog(page, undefined, residual);
       }
       // dry-run 只预览当前模式，不能修改全局持久选择。
       const selection = await selectSearchPoolCandidate(frame, { index, target, snapshotRef });
@@ -2338,11 +2326,7 @@ export async function greetSearchPoolOnPage(
       if (dryRun) {
         const risk = detectDryRunDirectSendRisk(preCtx);
         if (risk) {
-          return [
-            `目标：#${selection.index} ${selection.name}｜按钮：${preCtx.buttonText || '未知'}`,
-            `⚠️ dry-run 前置直发保护：${risk}`,
-            'dry-run：未点击联系入口，零触达、零消耗。',
-          ].join('\n');
+          throw new Error(`dry-run 前置直发保护：${risk}；未点击联系入口，零触达、零消耗。`);
         }
       }
 
@@ -2369,19 +2353,14 @@ export async function greetSearchPoolOnPage(
       }
 
       if (dryRun) {
-        const cancelled = await cancelGreetCardDialog(page);
-        lines.push(
-          '',
-          cancelled
-            ? 'dry-run：已取消弹层，未确认招呼、未修改持久开聊模式。'
-            : '⚠️ dry-run：未找到「取消」按钮，弹层可能仍开着，请人工确认。',
-        );
+        await cancelGreetCardDialog(page, undefined, state);
+        lines.push('', 'dry-run：已取消弹层并验证消失，未确认招呼、未修改持久开聊模式。');
         return lines.join('\n');
       }
 
       let funding = searchPoolDialogFunding(state);
       if (funding === 'exhausted') {
-        if (!(await cancelGreetCardDialog(page)) || (await readGreetCardDialog(page)).present) throw new Error('权益不足但无法关闭弹层；未切卡、未重试。');
+        await cancelGreetCardDialog(page);
         await ensureSearchPoolChatMode(page, 'card');
         const retryPreCtx = await readSearchPoolPreClickContext(frame, selection);
         const { outcome: retryOutcome } = await runObservedSearchPoolClick(
@@ -2404,7 +2383,6 @@ export async function greetSearchPoolOnPage(
         }
         lines.push('账号权益明确不足且确认不可用；已验证切卡模式和新弹层。', renderGreetCardDialog(state));
       } else if (funding !== 'account') {
-        await cancelGreetCardDialog(page);
         throw new Error(
           `无法可靠确认账号权益状态（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未切卡、未重试。`,
         );
@@ -2439,6 +2417,7 @@ export async function greetSearchPoolOnPage(
 
 export async function runSearchPoolGreet(options: SearchPoolGreetOptions): Promise<string> {
   return withBossSessionPage((page) => greetSearchPoolOnPage(page, options), {
+    retryOnContextDestroyed: false,
     ensureChatShell: false,
     ensureMenuList: false,
   });
