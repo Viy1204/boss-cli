@@ -609,3 +609,68 @@ for (const shape of ['隐藏旧副本', '多层', '未知', '取消禁用', '取
     assert.equal(f.state.confirms, 0);
   });
 }
+
+test('快照采集后下拉加载追加第二页卡片，不阻断原 #1 和 #2 的 dry-run 与正式沟通', async () => {
+  const f = fixture({ sameName: true });
+  await capture(f);
+  const makeExtraCard = (id, label) => {
+    const el = new f.name.constructor();
+    el.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: id } } } };
+    const n = new f.name.constructor('李**');
+    const s = new f.name.constructor(label);
+    const c = new f.name.constructor('联系Ta');
+    el.querySelector = sel => sel === '.name-label' ? n : sel === '.info-detail' ? s : sel === 'button.btn-getcontact, .btn-getcontact' ? c : null;
+    el.querySelectorAll = sel => ['button', 'button, .btn-getcontact'].includes(sel) ? [c] : [];
+    return el;
+  };
+  f.state.cards.push(makeExtraCard('candidate-3', '后端'), makeExtraCard('candidate-4', '测试'));
+  await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true });
+  await greetSearchPoolOnPage(f.page, { index: 2, snapshotRef: f.rows[1].snapshotRef, dryRun: false });
+  assert.deepEqual(f.state.contactIndices, [1, 2]);
+  assert.equal(f.state.confirms, 1);
+});
+
+test('沟通 #1 后平台删掉 #1 卡片，仍可用原 --index 2 沟通 #2，重试 #1 被拒', async () => {
+  const f = fixture({ sameName: true });
+  await capture(f);
+  await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: false });
+  assert.equal(f.state.confirms, 1);
+  // 模拟 Boss chatCardSuccess_delete 移除已沟通的 #1 卡片
+  f.state.cards.shift();
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
+    /目标卡片已移出/,
+  );
+  assert.equal(f.state.contacts, 1);
+  await greetSearchPoolOnPage(f.page, { index: 2, snapshotRef: f.rows[1].snapshotRef, dryRun: false });
+  assert.deepEqual(f.state.contactIndices, [1, 2]);
+  assert.equal(f.state.confirms, 2);
+});
+
+test('列表追加卡片或删掉其他卡片时，重复 encryptGeekId、换序、全量重建和目标资料变化仍拒绝', async () => {
+  const f = fixture({ sameName: true });
+  await capture(f);
+  const dup = new f.name.constructor();
+  dup.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: 'candidate-1' } } } };
+  dup.querySelector = () => null;
+  dup.querySelectorAll = () => [];
+  f.state.cards.push(dup);
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
+    /身份重复/,
+  );
+  f.state.cards.pop();
+  f.state.cards.reverse();
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
+    /顺序变化/,
+  );
+  f.state.cards.reverse();
+  f.secondSummary.textContent = '资料被篡改';
+  await assert.rejects(
+    greetSearchPoolOnPage(f.page, { index: 2, snapshotRef: f.rows[1].snapshotRef, dryRun: true }),
+    /资料变化/,
+  );
+  assert.equal(f.state.contacts, 0);
+  assert.equal(f.state.confirms, 0);
+});

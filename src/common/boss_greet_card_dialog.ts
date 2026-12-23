@@ -61,7 +61,41 @@ export const SEARCH_CANDIDATE_READER_SCRIPT = `
   const rowReference = (id, index) => id + "." + index;
 `;
 
-export function validateSearchSnapshotScript(stage: string): string {
+export function validateSearchSnapshotScript(stage: string, targetIndexExpr?: string): string {
+  const targetCheck =
+    targetIndexExpr !== undefined
+      ? `
+    const targetIndex = Number(${targetIndexExpr});
+    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= snapshot.cards.length) {
+      failSnapshot("目标序号越界");
+    }
+    const targetCard = snapshot.cards[targetIndex];
+    if (!domIndexMap.has(targetCard)) failSnapshot("目标卡片已移出");
+    let current;
+    try {
+      current = readCandidate(targetCard);
+    } catch {
+      failSnapshot("身份或资料无法读取");
+    }
+    if (stableFingerprint(current) !== snapshot.fingerprints[targetIndex]) {
+      failSnapshot(current.candidateId !== JSON.parse(snapshot.fingerprints[targetIndex]).candidateId ? "身份变化" : "资料变化");
+    }
+  `
+      : `
+    for (let i = 0; i < snapshot.cards.length; i++) {
+      const card = snapshot.cards[i];
+      if (!domIndexMap.has(card)) continue;
+      let current;
+      try {
+        current = readCandidate(card);
+      } catch {
+        failSnapshot("身份或资料无法读取");
+      }
+      if (stableFingerprint(current) !== snapshot.fingerprints[i]) {
+        failSnapshot(current.candidateId !== JSON.parse(snapshot.fingerprints[i]).candidateId ? "身份变化" : "资料变化");
+      }
+    }
+  `;
   return `
     ${SEARCH_CANDIDATE_READER_SCRIPT}
     const snapshot = searchWindow.__bossCliSearchSnapshot;
@@ -75,19 +109,32 @@ export function validateSearchSnapshotScript(stage: string): string {
     }
     if (Date.now() - snapshot.createdAt > ${SEARCH_POOL_SNAPSHOT_MAX_AGE_MS}) failSnapshot("超过 15 分钟");
     const cards = Array.from(searchDocument.querySelectorAll(".geek-info-card"));
-    if (cards.length !== snapshot.cards.length) failSnapshot("列表数量变化");
-    for (const [i, card] of cards.entries()) {
-      if (card !== snapshot.cards[i]) failSnapshot(snapshot.cards.includes(card) ? "顺序变化" : "DOM 重建");
-      let current;
-      try {
-        current = readCandidate(card);
-      } catch {
-        failSnapshot("身份或资料无法读取");
-      }
-      if (stableFingerprint(current) !== snapshot.fingerprints[i]) {
-        failSnapshot(current.candidateId !== JSON.parse(snapshot.fingerprints[i]).candidateId ? "身份变化" : "资料变化");
-      }
+    const domIndexMap = new Map();
+    for (let i = 0; i < cards.length; i++) {
+      if (!domIndexMap.has(cards[i])) domIndexMap.set(cards[i], i);
     }
+    let lastDomIdx = -1;
+    let survivingCount = 0;
+    for (let i = 0; i < snapshot.cards.length; i++) {
+      const pos = domIndexMap.get(snapshot.cards[i]);
+      if (pos === undefined) continue;
+      if (pos <= lastDomIdx) failSnapshot("顺序变化");
+      lastDomIdx = pos;
+      survivingCount++;
+    }
+    if (snapshot.cards.length > 0 && survivingCount === 0) failSnapshot("DOM 重建");
+    const seenIds = new Set();
+    for (const card of cards) {
+      let id;
+      try {
+        id = candidateId(card);
+      } catch {
+        continue;
+      }
+      if (seenIds.has(id)) failSnapshot("身份重复");
+      seenIds.add(id);
+    }
+    ${targetCheck}
   `;
 }
 
@@ -118,7 +165,9 @@ export function validatedSearchSelectionScript(selection: SearchPoolSelection, s
     ${validateSearchSnapshotScript(stage)}
     if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) failSnapshot("快照已更换");
     const pickedIndex = ${selection.index} - 1;
+    if (!Number.isInteger(pickedIndex) || pickedIndex < 0 || pickedIndex >= snapshot.cards.length) failSnapshot("目标序号越界");
     const picked = snapshot.cards[pickedIndex];
+    if (!domIndexMap.has(picked)) failSnapshot("目标卡片已移出");
     if (!picked || readCandidate(picked).name !== ${JSON.stringify(selection.name)}) throw new Error("候选人身份已变化；未继续沟通或确认。");
   `;
 }

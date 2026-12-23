@@ -378,3 +378,46 @@ test('搜索结果每行带本轮引用，不含平台 ID，重搜后引用变�
   assert.match(next, /｜快照引用：/);
   assert.equal(next.includes(ref), false);
 });
+
+test('validateSearchSnapshotScript 允许追加新卡和删掉其他卡，但拒绝目标移出、全量重建、换序与重复ID', () => {
+  const makeCard = (id, name, summary) => ({
+    __vue__: { $props: { geek: { geekCard: { encryptGeekId: id } } } },
+    querySelector: sel => sel === '.name-label' ? { textContent: name } : sel === '.info-detail' ? { textContent: summary } : null,
+    querySelectorAll: () => [],
+  });
+  const card1 = makeCard('c-1', '张**', '前端');
+  const card2 = makeCard('c-2', '李**', '后端');
+  const card3 = makeCard('c-3', '王**', '测试');
+  const dupCard = makeCard('c-1', '赵**', '运维');
+  const cards = [card1, card2];
+  const searchDocument = { querySelectorAll: () => cards };
+  const searchWindow = {};
+  const ctx = { searchDocument, searchWindow, card1, card2 };
+  const captureLocal = () => {
+    const fps = vm.runInNewContext(
+      `(() => { ${validateSearchSnapshotScript('采集').split('const snapshot =')[0]} return [card1, card2].map(c => stableFingerprint(readCandidate(c))); })()`,
+      ctx,
+    );
+    searchWindow.__bossCliSearchSnapshot = { id: 'snap-1', createdAt: Date.now(), cards: [card1, card2], fingerprints: fps };
+  };
+  const check = targetExpr => vm.runInNewContext(`(() => { ${validateSearchSnapshotScript('测试', targetExpr)} })()`, ctx);
+
+  captureLocal();
+  cards.push(card3);
+  assert.doesNotThrow(() => check());
+  assert.doesNotThrow(() => check('0'));
+  assert.doesNotThrow(() => check('1'));
+  cards.shift();
+  assert.doesNotThrow(() => check());
+  assert.doesNotThrow(() => check('1'));
+  assert.throws(() => check('0'), /目标卡片已移出/);
+  cards.length = 0;
+  cards.push(makeCard('c-2', '李**', '后端'));
+  assert.throws(() => check('1'), /DOM 重建/);
+  cards.length = 0;
+  cards.push(card2, card1);
+  assert.throws(() => check('0'), /顺序变化/);
+  cards.length = 0;
+  cards.push(card1, card2, dupCard);
+  assert.throws(() => check('0'), /身份重复/);
+});

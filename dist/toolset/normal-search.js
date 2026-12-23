@@ -1384,12 +1384,13 @@ export async function openNormalSearchResumeDetail(frame, target, index, snapsho
  */
 export const SEARCH_POOL_CONTACT_LABEL_PATTERN = '^(立即沟通|继续沟通|畅聊卡|畅聊|沟通|联系[Tt][Aa])';
 async function selectSearchPoolCandidate(frame, locator) {
+    const targetIndexExpr = locator.index !== undefined ? JSON.stringify(locator.index - 1) : undefined;
     return (await frame.evaluate(`(() => {
     const frameBinding = window.__bossCliSearchFrameBinding;
     if (!frameBinding) throw new Error("缺少当前搜索 frame 绑定；请重新执行 boss search。");
     const searchWindow = window;
     const searchDocument = document;
-    ${validateSearchSnapshotScript(locator.match === 'name' ? '简历定位' : '沟通定位')}
+    ${validateSearchSnapshotScript(locator.match === 'name' ? '简历定位' : '沟通定位', targetIndexExpr)}
     const wantIndex = ${JSON.stringify(locator.index ?? null)};
     const requestedRef = ${JSON.stringify(locator.snapshotRef ?? null)};
     if (requestedRef !== null && requestedRef !== rowReference(snapshot.id, wantIndex)) failSnapshot("快照引用与序号不匹配");
@@ -1401,14 +1402,16 @@ async function selectSearchPoolCandidate(frame, locator) {
       (!nameOnly && loose(readCandidate(card).summary).includes(key)));
     let index = wantIndex;
     if (index !== null) {
-      if (!Number.isInteger(index) || index < 1 || index > cards.length) throw new Error("搜索快照中没有此序号。");
-      if (raw && !matches(cards[index - 1])) throw new Error("--index 与候选人关键词不匹配，目标冲突；未点击任何候选人。");
+      if (!Number.isInteger(index) || index < 1 || index > snapshot.cards.length) throw new Error("搜索快照中没有此序号。");
+      const pickedCard = snapshot.cards[index - 1];
+      if (!domIndexMap.has(pickedCard)) failSnapshot("目标卡片已移出");
+      if (raw && !matches(pickedCard)) throw new Error("--index 与候选人关键词不匹配，目标冲突；未点击任何候选人。");
     } else {
-      const hits = cards.map((card, i) => matches(card) ? i + 1 : null).filter(i => i !== null);
+      const hits = snapshot.cards.map((card, i) => domIndexMap.has(card) && matches(card) ? i + 1 : null).filter(i => i !== null);
       if (hits.length !== 1) throw new Error("搜索快照中关键词没有唯一匹配；请核对后用 --index 指定。");
       index = hits[0];
     }
-    const name = readCandidate(cards[index - 1]).name;
+    const name = readCandidate(snapshot.cards[index - 1]).name;
     if (!name) throw new Error("搜索快照目标没有可核对的姓名；未点击候选人。");
     return { snapshotId: snapshot.id, frameBinding, index, name };
   })()`));
