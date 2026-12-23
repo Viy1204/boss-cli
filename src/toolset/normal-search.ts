@@ -4,6 +4,8 @@ import type { ElementHandle, Frame, HTTPRequest, HTTPResponse, Page } from 'pupp
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import {
+  ACCOUNT_DIALOG_TITLE_PATTERN,
+  CARD_DIALOG_CONFIRM_PATTERN,
   type GreetCardDialogState,
   type SearchPoolNoneDiagnostic,
   type SearchPoolPostClickApiTrace,
@@ -16,6 +18,7 @@ import {
   confirmGreetCardDialog,
   formatNoneDiagnostic,
   formatOverlayDiagnostic,
+  isKnownGreetCardDialog,
   readGreetCardDialog,
   renderGreetCardDialog,
   sanitizeDiagnosticText,
@@ -1833,6 +1836,38 @@ export async function ensureSearchPoolChatCardMode(page: Page): Promise<SearchPo
   return ensureSearchPoolChatMode(page, 'card');
 }
 
+export async function closeSearchPoolDetailPanel(page: Page, timeoutMs = 3_000): Promise<boolean> {
+  return Boolean(await page.evaluate(`(async () => {
+    const visible = el => {
+      if (!(el instanceof HTMLElement)) return false;
+      for (let node = el; node; node = node.parentElement) {
+        const style = window.getComputedStyle(node);
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
+            Number(style.opacity) === 0 || style.contentVisibility === "hidden") return false;
+      }
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    const panels = () => Array.from(document.querySelectorAll(".dialog-lib-resume")).filter(visible);
+    if (panels().length === 0) return true;
+    const closeSel = ".boss-popup__close, .boss-dialog__close, .close-btn, .icon-close, .drawer-close";
+    for (const panel of panels()) {
+      const btn = Array.from(panel.querySelectorAll(closeSel)).find(visible);
+      if (btn instanceof HTMLElement) {
+        btn.scrollIntoView({ block: "center", inline: "nearest" });
+        btn.click();
+      }
+    }
+    const deadline = Date.now() + ${JSON.stringify(timeoutMs)};
+    for (;;) {
+      if (panels().length === 0) return true;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      await new Promise(resolve => setTimeout(resolve, Math.min(50, remaining)));
+    }
+  })()`));
+}
+
 async function openSearchPoolCardDetail(frame: Frame, selection: SearchPoolSelection): Promise<void> {
   await frame.evaluate(`(() => {
     ${validatedSearchSelectionScript(selection, '详情入口')}
@@ -1860,8 +1895,8 @@ export function isChatCardDialog(label: string): boolean {
 /** 标题不是耗尽证据；只接受当前弹层明确不足且确认不可用。 */
 export function searchPoolDialogFunding(state: GreetCardDialogState): 'account' | 'exhausted' | 'card' | 'unknown' {
   if (!state.present) return 'unknown';
-  if (state.title === '选择该牛人开聊职位' && /^搜索畅聊卡(?:[（(]\d+\/\d+[）)]| \d+\/\d+)$/.test(state.confirmLabel)) return state.confirmDisabled ? 'unknown' : 'card';
-  if (state.title !== '使用VVIP账号沟通权益联系牛人' || state.confirmLabel !== '立即沟通') return 'unknown';
+  if (state.title === '选择该牛人开聊职位' && CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel)) return state.confirmDisabled ? 'unknown' : 'card';
+  if (!ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) || state.confirmLabel !== '立即沟通') return 'unknown';
   const exhausted = /^\s*(?:VVIP)?账号(?:沟通)?权益(?:已耗尽|已用完|不足)[。！!；;]?\s*$/m.test(state.text);
   if (state.confirmDisabled && exhausted) return 'exhausted';
   if (state.confirmDisabled || exhausted) return 'unknown';
@@ -2322,8 +2357,20 @@ export async function greetSearchPoolOnPage(
       // dry-run 只预览当前模式，不能修改全局持久选择。
       const selection = await selectSearchPoolCandidate(frame, { index, target, snapshotRef });
       if (!dryRun) {
-        await openSearchPoolCardDetail(frame, selection);
-        await ensureSearchPoolChatMode(page, 'account');
+        if (!(await closeSearchPoolDetailPanel(page))) {
+          throw new Error('无法关闭残留候选人详情抽屉（.dialog-lib-resume）；停止操作。');
+        }
+        let modeReady = false;
+        try {
+          await openSearchPoolCardDetail(frame, selection);
+          await ensureSearchPoolChatMode(page, 'account');
+          modeReady = true;
+        } finally {
+          const closed = await closeSearchPoolDetailPanel(page);
+          if (modeReady && !closed) {
+            throw new Error('无法关闭候选人详情抽屉（.dialog-lib-resume）；停止操作。');
+          }
+        }
       }
       const preCtx = await readSearchPoolPreClickContext(frame, selection);
       if (dryRun) {
@@ -2364,7 +2411,19 @@ export async function greetSearchPoolOnPage(
       let funding = searchPoolDialogFunding(state);
       if (funding === 'exhausted') {
         await cancelGreetCardDialog(page);
-        await ensureSearchPoolChatMode(page, 'card');
+        if (!(await readSearchPoolChatMode(page)).present) {
+          await openSearchPoolCardDetail(frame, selection);
+        }
+        let cardModeReady = false;
+        try {
+          await ensureSearchPoolChatMode(page, 'card');
+          cardModeReady = true;
+        } finally {
+          const closed = await closeSearchPoolDetailPanel(page);
+          if (cardModeReady && !closed) {
+            throw new Error('无法关闭候选人详情抽屉（.dialog-lib-resume）；停止操作。');
+          }
+        }
         const retryPreCtx = await readSearchPoolPreClickContext(frame, selection);
         const { outcome: retryOutcome } = await runObservedSearchPoolClick(
           page,
@@ -2386,6 +2445,9 @@ export async function greetSearchPoolOnPage(
         }
         lines.push('账号权益明确不足且确认不可用；已验证切卡模式和新弹层。', renderGreetCardDialog(state));
       } else if (funding !== 'account') {
+        if (isKnownGreetCardDialog(state)) {
+          await cancelGreetCardDialog(page, undefined, state);
+        }
         throw new Error(
           `无法可靠确认账号权益状态（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未切卡、未重试。`,
         );

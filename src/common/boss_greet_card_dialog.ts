@@ -172,6 +172,9 @@ export function validatedSearchSelectionScript(selection: SearchPoolSelection, s
   `;
 }
 
+export const ACCOUNT_DIALOG_TITLE_PATTERN = /^使用(?:V?VIP)?账号沟通权益联系牛人$/;
+export const CARD_DIALOG_CONFIRM_PATTERN = /^搜索畅聊卡(?:[（(]\d+\/\d+[）)]| \d+\/\d+)$/;
+
 export type GreetCardDialogState = {
   present: boolean;
   title: string;
@@ -184,7 +187,17 @@ export type GreetCardDialogState = {
   /** 当前可见弹层全文，用于明确的权益不足提示。 */
   text: string;
   confirmDisabled: boolean;
+  /** 是否勾选了「本次搜索下，再次沟通时将默认以该职位开聊」。 */
+  jobDefaultChecked?: boolean;
 };
+
+export function isKnownGreetCardDialog(state: GreetCardDialogState): boolean {
+  if (!state.present) return false;
+  return (
+    (ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) && state.confirmLabel === '立即沟通') ||
+    (state.title === '选择该牛人开聊职位' && CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel))
+  );
+}
 
 const GREET_DIALOG_DOM = `
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
@@ -215,7 +228,7 @@ const GREET_DIALOG_DOM = `
   const isDetailPanel = root => root.matches(detailSelectors) || Array.from(root.querySelectorAll(detailSelectors)).some(visible);
   const assertNoOtherOverlay = (dlg, closing = []) => {
     for (const root of document.querySelectorAll(${JSON.stringify(OVERLAY_ROOT_SELECTOR)})) {
-      if (!visible(root) || closing.includes(root) || (dlg && within(dlg, root))) continue;
+      if (!visible(root) || closing.includes(root) || (dlg && (within(dlg, root) || within(root, dlg)))) continue;
       if (isDetailPanel(root)) continue;
       throw new Error("存在其他可见弹层；无法判断当前状态，停止操作。");
     }
@@ -237,11 +250,13 @@ const GREET_DIALOG_DOM = `
     return !el.disabled && !el.matches(":disabled") && !/disabled|forbid|ban/i.test(el.className) &&
       window.getComputedStyle(el).pointerEvents !== "none";
   };
+  const accountTitleRe = new RegExp(${JSON.stringify(ACCOUNT_DIALOG_TITLE_PATTERN.source)});
+  const cardConfirmRe = new RegExp(${JSON.stringify(CARD_DIALOG_CONFIRM_PATTERN.source)});
   const assertKnownDialog = (dlg, primary) => {
     const title = titleOf(dlg);
     const label = norm(primary?.textContent);
-    if ((title === "使用VVIP账号沟通权益联系牛人" && label === "立即沟通") ||
-        (title === "选择该牛人开聊职位" && /^搜索畅聊卡(?:[（(]\\d+\\/\\d+[）)]| \\d+\\/\\d+)$/.test(label))) return;
+    if ((accountTitleRe.test(title) && label === "立即沟通") ||
+        (title === "选择该牛人开聊职位" && cardConfirmRe.test(label))) return;
     throw new Error("未唯一识别打招呼确认层的标题和确认按钮；停止操作。");
   };
   const cancelOf = buttons => {
@@ -257,7 +272,7 @@ const GREET_DIALOG_DOM = `
 const READ_DIALOG_SCRIPT = `(() => {
   ${GREET_DIALOG_DOM}
   const dlg = dialogRoot();
-  if (!dlg) return { present: false, title: "", jobs: [], activeJob: "", confirmLabel: "", cancelLabel: "", text: "", confirmDisabled: true };
+  if (!dlg) return { present: false, title: "", jobs: [], activeJob: "", confirmLabel: "", cancelLabel: "", text: "", confirmDisabled: true, jobDefaultChecked: false };
   const jobs = Array.from(dlg.querySelectorAll(".select-list li")).map((li, i) => ({
     index: i + 1,
     name: norm(li.querySelector("h3")?.textContent),
@@ -267,6 +282,7 @@ const READ_DIALOG_SCRIPT = `(() => {
   const buttons = buttonsOf(dlg);
   const confirm = primaryOf(buttons);
   const cancel = buttons.find(b => norm(b.textContent) === "取消");
+  const defaultRadios = Array.from(dlg.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
   return {
     present: true,
     title: titleOf(dlg),
@@ -276,6 +292,7 @@ const READ_DIALOG_SCRIPT = `(() => {
     cancelLabel: norm(cancel?.textContent),
     text: (dlg.innerText ?? "").trim(),
     confirmDisabled: !confirm || !enabled(confirm),
+    jobDefaultChecked: defaultRadios.some(el => hasClass(el, "selected")),
   };
 })()`;
 
@@ -834,6 +851,7 @@ export async function cancelGreetCardDialog(page: Page, timeoutMs = 5_000, expec
         observed.confirmLabel !== norm(primaryOf(buttons).textContent) || norm(observed.text) !== norm(original.innerText))) {
       throw new Error("取消前确认层状态已变化；停止操作。");
     }
+    cancel.scrollIntoView({ block: "center", inline: "nearest" });
     const rect = cancel.getBoundingClientRect();
     const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     if (!within(hit, cancel)) throw new Error("取消按钮被遮挡或不在可视区域；停止操作。");
@@ -868,27 +886,51 @@ export async function cancelGreetCardDialog(page: Page, timeoutMs = 5_000, expec
  * ⚠️ 不可逆：会消耗一张搜索畅聊卡。仅在调用方已明确要发起沟通时调用。
  */
 export async function confirmGreetCardDialog(page: Page, expected?: GreetCardDialogState, searchSelection?: SearchPoolSelection): Promise<boolean> {
-  const clicked = (await page.evaluate(`(() => {
-    { ${searchSelection ? validatedSearchSelectionScript(searchSelection, '最终确认') : ''} }
+  const clicked = (await page.evaluate(`(async () => {
+    const validateSelection = () => { ${searchSelection ? validatedSearchSelectionScript(searchSelection, '最终确认') : ''} };
+    validateSelection();
     ${GREET_DIALOG_DOM}
-    const dlg = dialogRoot();
-    assertNoOtherOverlay(dlg);
-    if (!dlg) return false;
-    const buttons = buttonsOf(dlg);
-    const btn = primaryOf(buttons);
-    assertKnownDialog(dlg, btn);
-    cancelOf(buttons);
-    if (!enabled(btn)) return false;
     const expected = ${JSON.stringify(expected ?? null)};
-    if (expected) {
-      const activeJobs = Array.from(dlg.querySelectorAll(".select-list li"))
-        .filter(el => (el.className || "").split(/\\s+/).includes("active"));
-      if (activeJobs.length !== 1 || norm(btn.textContent) !== expected.confirmLabel
-        || titleOf(dlg) !== expected.title
-        || norm(dlg.querySelector(".select-list li.active h3")?.textContent) !== expected.activeJob
-        || norm(dlg.innerText) !== norm(expected.text)) return false;
+    const validateDialog = () => {
+      const currentDlg = dialogRoot();
+      assertNoOtherOverlay(currentDlg);
+      if (!currentDlg) return null;
+      const buttons = buttonsOf(currentDlg);
+      const btn = primaryOf(buttons);
+      assertKnownDialog(currentDlg, btn);
+      cancelOf(buttons);
+      if (!enabled(btn)) return null;
+      if (expected) {
+        const activeJobs = Array.from(currentDlg.querySelectorAll(".select-list li"))
+          .filter(el => (el.className || "").split(/\\s+/).includes("active"));
+        if (activeJobs.length !== 1 || norm(btn.textContent) !== expected.confirmLabel
+          || titleOf(currentDlg) !== expected.title
+          || norm(currentDlg.querySelector(".select-list li.active h3")?.textContent) !== expected.activeJob
+          || norm(currentDlg.innerText) !== norm(expected.text)) return null;
+      }
+      return { dlg: currentDlg, btn };
+    };
+    const initial = validateDialog();
+    if (!initial) return false;
+    const defaultRadios = Array.from(initial.dlg.querySelectorAll(".job-default-checked-wrap .cur-radio")).filter(visible);
+    if (defaultRadios.length > 1) throw new Error("确认层默认职位勾选控件重复；停止操作。");
+    let targetBtn = initial.btn;
+    if (defaultRadios.length === 1 && hasClass(defaultRadios[0], "selected")) {
+      const radio = defaultRadios[0];
+      radio.scrollIntoView({ block: "center", inline: "nearest" });
+      radio.click();
+      const uncheckDeadline = Date.now() + 800;
+      while (hasClass(radio, "selected")) {
+        const remaining = uncheckDeadline - Date.now();
+        if (remaining <= 0) throw new Error("无法取消勾选默认开聊职位；停止操作，未确认。");
+        await new Promise(resolve => setTimeout(resolve, Math.min(40, remaining)));
+      }
+      validateSelection();
+      const rechecked = validateDialog();
+      if (!rechecked || rechecked.dlg !== initial.dlg) return false;
+      targetBtn = rechecked.btn;
     }
-    btn.click();
+    targetBtn.click();
     return true;
   })()`)) as boolean;
   if (clicked) {

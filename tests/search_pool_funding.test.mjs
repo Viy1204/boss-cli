@@ -674,3 +674,103 @@ test('列表追加卡片或删掉其他卡片时，重复 encryptGeekId、换序
   assert.equal(f.state.contacts, 0);
   assert.equal(f.state.confirms, 0);
 });
+
+test('确认弹层默认职位单选框已勾选时，确认前自动取消勾选；取消失败则中止且零确认', async () => {
+  const attachRadio = (f, dialog, uncheckWorks) => {
+    let selected = true;
+    const radio = new f.name.constructor('', '');
+    Object.defineProperty(radio, 'className', { get: () => selected ? 'cur-radio selected' : 'cur-radio' });
+    let radioClicks = 0;
+    radio.click = () => {
+      radioClicks++;
+      if (uncheckWorks) selected = false;
+    };
+    const origAll = dialog.querySelectorAll.bind(dialog);
+    dialog.querySelectorAll = sel => sel === '.job-default-checked-wrap .cur-radio' ? [radio] : origAll(sel);
+    return { isSelected: () => selected, getClicks: () => radioClicks };
+  };
+
+  let tracker;
+  const fOk = fixture({
+    afterContact: state => { tracker = attachRadio(fOk, state.dialog, true); },
+  });
+  await greet(fOk);
+  assert.equal(tracker.getClicks(), 1);
+  assert.equal(tracker.isSelected(), false);
+  assert.equal(fOk.state.confirms, 1);
+
+  let trackerFail;
+  const fFail = fixture({
+    afterContact: state => { trackerFail = attachRadio(fFail, state.dialog, false); },
+  });
+  await assert.rejects(greet(fFail), /无法取消勾选默认开聊职位/);
+  assert.equal(trackerFail.getClicks(), 1);
+  assert.equal(trackerFail.isSelected(), true);
+  assert.equal(fFail.state.confirms, 0);
+});
+
+test('VIP 与通用账号沟通权益标题均被接受，未知标题仍拒绝', () => {
+  for (const title of ['使用VVIP账号沟通权益联系牛人', '使用VIP账号沟通权益联系牛人', '使用账号沟通权益联系牛人']) {
+    assert.equal(searchPoolDialogFunding({
+      present: true, title, confirmLabel: '立即沟通', confirmDisabled: false, text: title,
+      jobs: [{ index: 1, name: '工程师', detail: '', active: true }], activeJob: '工程师', cancelLabel: '取消',
+    }), 'account');
+  }
+  assert.equal(searchPoolDialogFunding({
+    present: true, title: '其他未知标题', confirmLabel: '立即沟通', confirmDisabled: false, text: '其他未知标题',
+    jobs: [], activeJob: '', cancelLabel: '取消',
+  }), 'unknown');
+});
+
+test('正式沟通先关闭 .dialog-lib-resume 详情抽屉，再点击卡片沟通按钮（错误路径同样关闭）', async () => {
+  for (const modeFails of [false, true]) {
+    const f = fixture({ initialCard: true, modeFails });
+    const events = [];
+    let drawerVisible = false;
+    const drawer = new f.name.constructor('', 'dialog-lib-resume');
+    const closeBtn = new f.name.constructor('×', 'boss-popup__close');
+    closeBtn.click = () => {
+      events.push('close-drawer');
+      drawerVisible = false;
+    };
+    drawer.querySelectorAll = sel => sel.includes('.boss-popup__close') ? [closeBtn] : [];
+    const origNameClick = f.name.click;
+    f.name.click = () => {
+      events.push('open-drawer');
+      drawerVisible = true;
+      origNameClick();
+    };
+    const contactBtn = f.state.cards[0].querySelector('button.btn-getcontact, .btn-getcontact');
+    const origContactClick = contactBtn.click;
+    contactBtn.click = () => {
+      events.push(drawerVisible ? 'contact-while-drawer-open' : 'contact-after-close');
+      origContactClick();
+    };
+    const origDocAll = f.topWindow.document.querySelectorAll;
+    f.topWindow.document.querySelectorAll = sel => sel === '.dialog-lib-resume' ? (drawerVisible ? [drawer] : []) : origDocAll(sel);
+
+    if (modeFails) {
+      await assert.rejects(greet(f), /开聊模式/);
+      assert.equal(drawerVisible, false);
+      assert.deepEqual(events, ['open-drawer', 'close-drawer']);
+    } else {
+      await greet(f);
+      assert.equal(drawerVisible, false);
+      assert.deepEqual(events, ['open-drawer', 'close-drawer', 'contact-after-close']);
+    }
+  }
+});
+
+test('账号权益首次弹层为畅聊卡确认层（已知弹层）时，先取消关闭再报错，不遗留卡住的弹层', async () => {
+  const fCardMismatch = fixture({
+    afterContact: state => {
+      state.dialog.querySelector('h3').textContent = '选择该牛人开聊职位';
+      state.dialog.btn.textContent = '搜索畅聊卡(3/13)';
+      state.dialog.innerText = '选择该牛人开聊职位\n工程师\n搜索畅聊卡(3/13)';
+    },
+  });
+  await assert.rejects(greet(fCardMismatch), /无法可靠确认账号权益状态/);
+  assert.equal(fCardMismatch.state.cancels, 1);
+  assert.equal(fCardMismatch.state.dialog, null);
+  assert.equal(fCardMismatch.state.confirms, 0);
+});

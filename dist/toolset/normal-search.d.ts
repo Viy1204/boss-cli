@@ -224,6 +224,7 @@ export declare function readSearchPoolChatMode(page: Page): Promise<SearchPoolCh
 export declare function ensureSearchPoolChatMode(page: Page, mode: 'account' | 'card'): Promise<SearchPoolChatModeState>;
 /** 既有入口；调用方必须先确认账号权益明确不足。 */
 export declare function ensureSearchPoolChatCardMode(page: Page): Promise<SearchPoolChatModeState>;
+export declare function closeSearchPoolDetailPanel(page: Page, timeoutMs?: number): Promise<boolean>;
 /**
  * 账号权益弹层「使用VVIP账号沟通权益联系牛人」的确认按钮是「立即沟通」，
  * 与畅聊卡弹层的「搜索畅聊卡(N/M)」区分开——只有后者才真的走畅聊卡。

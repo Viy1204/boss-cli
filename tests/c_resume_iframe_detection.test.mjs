@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForCResumeIframeOrPaywall } from '../dist/common/boss_paywall_popup.js';
-import { cancelGreetCardDialog, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
+import { cancelGreetCardDialog, confirmGreetCardDialog, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
 import { countVisibleCResumeIframes } from '../dist/common/c_resume_capture.js';
 
 const executablePath = [
@@ -106,6 +106,62 @@ test('隔离浏览器中的搜索详情、确认层和遮挡', { skip: !executab
       }`);
       await assert.rejects(cancelGreetCardDialog(page, 500), /其他可见弹层/);
       assert.equal(await page.evaluate('window.hits'), 1);
+    });
+
+    await t.test('取消按钮在视口折叠线下时先滚动进入视口并成功取消', async () => {
+      await page.setViewport({ width: 800, height: 300 });
+      await page.setContent(`<div style="height:600px"></div>${dialog}`);
+      await page.evaluate(`(() => {
+        window.hits = 0;
+        const btn = document.querySelector(".boss-btn-outline");
+        btn.onclick = () => { window.hits++; btn.closest(".dialog-wrap").remove(); };
+      })()`);
+      assert.equal(await cancelGreetCardDialog(page, 1000), true);
+      assert.equal(await page.evaluate('window.hits'), 1);
+    });
+
+    await t.test('确认层内部嵌套 .dialog-container 不误报存在其他可见弹层', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      const nestedDialog = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
+        <div class="dialog-container"><div class="job-list-dialog-main-ui"><h3>使用VIP账号沟通权益联系牛人</h3>
+        <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>
+        <button class="boss-btn-outline"><span>取消</span></button><button class="boss-btn-primary">立即沟通</button></div></div>
+        </div></div>`;
+      await page.setContent(nestedDialog);
+      await page.evaluate(`(() => {
+        window.hits = 0;
+        const btn = document.querySelector(".boss-btn-outline");
+        btn.onclick = () => { window.hits++; btn.closest(".dialog-wrap").remove(); };
+      })()`);
+      assert.equal((await readGreetCardDialog(page)).title, '使用VIP账号沟通权益联系牛人');
+      assert.equal(await cancelGreetCardDialog(page, 1000), true);
+      assert.equal(await page.evaluate('window.hits'), 1);
+    });
+
+    await t.test('确认前异步取消勾选 .job-default-checked-wrap .cur-radio.selected', async () => {
+      await page.setViewport({ width: 800, height: 600 });
+      const dialogWithRadio = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
+        <div class="job-list-dialog-main-ui"><h3>使用VIP账号沟通权益联系牛人</h3>
+        <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>
+        <div class="job-default-checked-wrap"><span class="cur-radio selected" style="display:inline-block;width:16px;height:16px"></span><span>本次搜索下，再次沟通时将默认以该职位开聊</span></div>
+        <button class="boss-btn-outline"><span>取消</span></button><button class="boss-btn-primary">立即沟通</button></div>
+        </div></div>`;
+      await page.setContent(dialogWithRadio);
+      await page.evaluate(`(() => {
+        window.events = [];
+        const radio = document.querySelector(".cur-radio");
+        radio.onclick = () => {
+          window.events.push("radio");
+          setTimeout(() => radio.classList.remove("selected"), 60);
+        };
+        document.querySelector(".boss-btn-primary").onclick = () => {
+          window.events.push(radio.classList.contains("selected") ? "confirm-still-selected" : "confirm-unchecked");
+        };
+      })()`);
+      const before = await readGreetCardDialog(page);
+      assert.equal(before.jobDefaultChecked, true);
+      assert.equal(await confirmGreetCardDialog(page, before), true);
+      assert.deepEqual(await page.evaluate('window.events'), ['radio', 'confirm-unchecked']);
     });
   } finally {
     await browser.close();

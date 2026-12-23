@@ -9,6 +9,8 @@ export type SearchPoolSelection = {
     name: string;
 };
 export declare function validatedSearchSelectionScript(selection: SearchPoolSelection, stage?: string): string;
+export declare const ACCOUNT_DIALOG_TITLE_PATTERN: RegExp;
+export declare const CARD_DIALOG_CONFIRM_PATTERN: RegExp;
 export type GreetCardDialogState = {
     present: boolean;
     title: string;
@@ -26,7 +28,10 @@ export type GreetCardDialogState = {
     /** 当前可见弹层全文，用于明确的权益不足提示。 */
     text: string;
     confirmDisabled: boolean;
+    /** 是否勾选了「本次搜索下，再次沟通时将默认以该职位开聊」。 */
+    jobDefaultChecked?: boolean;
 };
+export declare function isKnownGreetCardDialog(state: GreetCardDialogState): boolean;
 export declare function readGreetCardDialog(page: Page): Promise<GreetCardDialogState>;
 /** 轮询等待弹层出现并渲染完；超时返回最后一次读到的状态。 */
 export declare function waitForGreetCardDialog(page: Page, timeoutMs: number): Promise<GreetCardDialogState>;
