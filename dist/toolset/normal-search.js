@@ -1573,7 +1573,7 @@ const REVEAL_CHAT_MODE_POPOVER_SCRIPT = `(() => {
 })()`;
 /** 按明确文案选择账号权益或畅聊卡模式。 */
 function pickChatModeScript(mode) {
-    const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:VVIP)?账号权益进行沟通$';
+    const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:V?VIP)?账号权益进行沟通$';
     return `(() => {
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
   const wrap = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)});
@@ -1590,14 +1590,14 @@ function pickChatModeScript(mode) {
  * 已是该模式则原样返回，不重复点。返回切换后的状态。
  */
 export async function ensureSearchPoolChatMode(page, mode) {
-    const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:VVIP)?账号权益进行沟通$';
+    const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:V?VIP)?账号权益进行沟通$';
     const matches = (text) => new RegExp(pattern).test(text);
     let before = await readSearchPoolChatMode(page);
     for (let attempt = 0; attempt < 12 && (!before.present || !before.current); attempt += 1) {
         await sleepRandom(150, 250);
         before = await readSearchPoolChatMode(page);
     }
-    if (!before.present || !/^使用(?:(?:VVIP)?账号权益|畅聊卡)进行沟通$/.test(before.current)) {
+    if (!before.present || !/^使用(?:(?:V?VIP)?账号权益|畅聊卡)进行沟通$/.test(before.current)) {
         throw new Error('无法识别详情面板当前开聊模式；停止操作。');
     }
     if (matches(before.current))
@@ -1681,7 +1681,7 @@ export function searchPoolDialogFunding(state) {
         return state.confirmDisabled ? 'unknown' : 'card';
     if (!ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) || state.confirmLabel !== '立即沟通')
         return 'unknown';
-    const exhausted = /^\s*(?:VVIP)?账号(?:沟通)?权益(?:已耗尽|已用完|不足)[。！!；;]?\s*$/m.test(state.text);
+    const exhausted = /^\s*(?:V?VIP)?账号(?:沟通)?权益(?:已耗尽|已用完|不足)[。！!；;]?\s*$/m.test(state.text);
     if (state.confirmDisabled && exhausted)
         return 'exhausted';
     if (state.confirmDisabled || exhausted)

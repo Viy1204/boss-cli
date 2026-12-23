@@ -109,6 +109,8 @@ test('search 接受排除开关 flag 并拒绝未知 flag 和带值的 --exclude
     ['search', '前端', '--exclude-viewed'],
     ['search', '前端', '--exclude-colleague-exchange'],
     ['search', '前端', '--exclude-viewed', '--exclude-colleague-exchange'],
+    ['search', '--exclude-viewed', '前端'],
+    ['search', '--exclude-colleague-exchange', '--exclude-viewed', '前端'],
   ]) {
     const res = runRaw(args);
     assert.ifError(res.error);

@@ -225,7 +225,7 @@ function printHelp() {
 `);
 }
 /** 解析 `--key value` / `--key=value` / 布尔 `--flag` */
-function parseOpts(argv) {
+function parseOpts(argv, booleanFlags) {
     const rest = [];
     const flags = new Set();
     const opts = {};
@@ -244,7 +244,7 @@ function parseOpts(argv) {
             }
             const key = a.slice(2);
             const next = argv[i + 1];
-            if (next !== undefined && !next.startsWith('-')) {
+            if (!booleanFlags?.has(key) && next !== undefined && !next.startsWith('-')) {
                 opts[key] = next;
                 i += 1;
             }
@@ -584,9 +584,9 @@ export async function executeCommand(argv) {
         return implBossSearch(parseDeepSearchArgs(tail));
     }
     if (cmd === 'search') {
-        const { rest, opts, flags } = parseOpts(tail);
-        const usage = '❌ 用法: search [关键词] [--job <岗位关键字>] [--city <城市>] [--degree <学历>|--degree-range <下限-上限>] [--school <院校要求,逗号分隔>] [--exp <经验要求>|--exp-range <下限-上限>] [--age <年龄要求>|--age-range <下限-上限>] [--status <求职状态,逗号分隔>] [--job-hop <跳槽频率>] [--major <专业,逗号分隔>] [--exclude-viewed] [--exclude-colleague-exchange]';
         const allowedFlags = new Set(['exclude-viewed', 'exclude-colleague-exchange']);
+        const { rest, opts, flags } = parseOpts(tail, allowedFlags);
+        const usage = '❌ 用法: search [关键词] [--job <岗位关键字>] [--city <城市>] [--degree <学历>|--degree-range <下限-上限>] [--school <院校要求,逗号分隔>] [--exp <经验要求>|--exp-range <下限-上限>] [--age <年龄要求>|--age-range <下限-上限>] [--status <求职状态,逗号分隔>] [--job-hop <跳槽频率>] [--major <专业,逗号分隔>] [--exclude-viewed] [--exclude-colleague-exchange]';
         const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
         if (badFlags.length > 0) {
             die(usage);
