@@ -226,7 +226,15 @@ function createOverlayFixture(config = {}) {
     state.topOverlays.push(buildVipFilterGuideDialog({ hiddenAncestor: true }));
   }
 
-  const detailDrawer = makeEl('div', '', 'dialog-container');
+  const detailDrawer = makeEl('div', '', 'dialog-container dialog-lib-resume');
+  const close = makeEl('div', '×', 'boss-popup__close');
+  close.click = () => {
+    state.detail = false;
+    state.topOverlays = state.topOverlays.filter(el => el !== detailDrawer);
+  };
+  detailDrawer.appendChild(close);
+  const detail = makeEl('div', '', 'resume-simple-box');
+  detail.__vue__ = { $props: { geekInfo: { encryptGeekId: 'candidate-1' } } };
   const rightSide = makeEl('div', '', 'resume-right-side');
   const modesWrap = makeEl('div', '', 'change-chat-mode-wrap');
   const modes = ['account', 'card'].map((mode) => {
@@ -241,7 +249,8 @@ function createOverlayFixture(config = {}) {
     modesWrap.appendChild(el);
     return el;
   });
-  rightSide.appendChild(modesWrap);
+  detail.appendChild(modesWrap);
+  rightSide.appendChild(detail);
   detailDrawer.appendChild(rightSide);
   detailDrawer.textContent = '简历详情 张** 使用账号权益进行沟通';
   detailDrawer.innerText = '简历详情\n张**\n使用账号权益进行沟通';

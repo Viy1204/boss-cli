@@ -201,7 +201,15 @@ function createDiagnosticsFixture(config = {}) {
     state.topOverlays.push(makePreExistingOverlay());
   }
 
-  const detailDrawer = makeEl('div', '', 'dialog-container');
+  const detailDrawer = makeEl('div', '', 'dialog-container dialog-lib-resume');
+  const close = makeEl('div', '×', 'boss-popup__close');
+  close.click = () => {
+    state.detail = false;
+    state.topOverlays = state.topOverlays.filter(el => el !== detailDrawer);
+  };
+  detailDrawer.appendChild(close);
+  const detail = makeEl('div', '', 'resume-simple-box');
+  detail.__vue__ = { $props: { geekInfo: { encryptGeekId: 'candidate-1' } } };
   const rightSide = makeEl('div', '', 'resume-right-side');
   const modesWrap = makeEl('div', '', 'change-chat-mode-wrap');
   for (const mode of ['account', 'card']) {
@@ -215,7 +223,8 @@ function createDiagnosticsFixture(config = {}) {
     };
     modesWrap.appendChild(el);
   }
-  rightSide.appendChild(modesWrap);
+  detail.appendChild(modesWrap);
+  rightSide.appendChild(detail);
   detailDrawer.appendChild(rightSide);
 
   const name = makeEl('span', config.candidateName ?? '张**', 'name-label');

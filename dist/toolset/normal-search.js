@@ -1535,101 +1535,174 @@ async function clickSearchPoolContactButton(frame, selection) {
     return { kind: "clicked", index: pickedIndex + 1, name, text, summary };
   })()`));
 }
-const CHAT_MODE_WRAP_SELECTOR = '.change-chat-mode-wrap';
-const ACCOUNT_MODE_LABEL = '使用账号权益进行沟通';
-const ACCOUNT_RIGHTS_BUTTON_PATTERN = '^立即沟通\\(\\d+\\/\\d+\\)$';
-const READ_CHAT_MODE_SCRIPT = `(() => {
-  const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-  const wrap = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)});
-  if (!wrap) return { present: false, current: "", options: [] };
-  const modes = Array.from(wrap.querySelectorAll(".chat-mode"));
-  const selected = modes.filter((m) => (m.className || "").split(/\\s+/).indexOf("checked") !== -1);
-  if (selected.length > 1) throw new Error("详情面板开聊模式冲突；停止操作。");
-  const [checked] = selected;
-  return {
-    present: true,
-    current: norm(checked === undefined || checked === null ? "" : checked.textContent),
-    options: modes.map((m) => norm(m.textContent)),
+// 搜索详情的身份在 .resume-simple-box 上，外层 right-side 和内层 item-detail 不是独立人选。
+const SEARCH_DETAIL_DOM = `
+  const visibleDetail = el => {
+    for (let node = el; node; node = node.parentElement) {
+      const style = window.top.getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
+          Number(style.opacity) === 0 || style.contentVisibility === "hidden" ||
+          /(?:^|\\s)\\S+-leave-(?:active|to)(?:\\s|$)/.test(node.className)) return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
   };
-})()`;
-const READ_ACCOUNT_RIGHTS_BUTTON_SCRIPT = `(() => {
-  const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-  const panel = document.querySelector('.resume-right-side') ||
-    document.querySelector('.resume-simple-box') ||
-    document.querySelector('.resume-item-detail');
-  if (!panel) return false;
-  const btn = Array.from(panel.querySelectorAll('button')).find((b) =>
-    new RegExp(${JSON.stringify(ACCOUNT_RIGHTS_BUTTON_PATTERN)}).test(norm(b.textContent)));
-  return Boolean(btn);
-})()`;
-export async function readSearchPoolChatMode(page) {
-    const state = (await page.evaluate(READ_CHAT_MODE_SCRIPT));
-    if (state.present)
-        return state;
-    // 2026-11 平台改版：详情面板不再渲染「选择开聊模式」下拉，只显示
-    // 「立即沟通(N/M)」按钮；没有畅聊卡时本来就不该有切卡控件。
-    // 用详情面板上的账号权益按钮反推当前为账号权益模式，避免误判为面板未打开。
-    if (await page.evaluate(READ_ACCOUNT_RIGHTS_BUTTON_SCRIPT)) {
-        return { present: true, current: ACCOUNT_MODE_LABEL, options: [ACCOUNT_MODE_LABEL], source: 'account-button' };
+  const within = (node, root) => {
+    for (; node; node = node.parentElement) if (node === root) return true;
+    return false;
+  };
+  const detailPanels = doc => {
+    const boxes = Array.from(doc.querySelectorAll(".resume-simple-box"));
+    const other = Array.from(doc.querySelectorAll(".resume-right-side, .resume-item-detail"))
+      .filter(el => !boxes.some(box => within(el, box) || within(box, el)));
+    return [...boxes, ...other.filter(el => !other.some(parent => parent !== el && within(el, parent)))];
+  };
+  const detailId = el => el.matches(".resume-simple-box") ? el.__vue__?.$props?.geekInfo?.encryptGeekId : undefined;
+  // 折叠时 .chat-modes 隐藏，图标没有可见文字，仍须计入可见控件中的选项。
+  const visibleModeWraps = el => Array.from(el.querySelectorAll(".change-chat-mode-wrap"))
+    .filter(visibleDetail).map(wrap => ({ wrap, items: Array.from(wrap.querySelectorAll(".chat-mode")) }));
+  const hasModeContent = ({ wrap, items }) => items.length || wrap.textContent.trim();
+  const activeDetails = roots => roots.filter(el => visibleDetail(el) &&
+    (detailId(el) != null || (el.innerText ?? el.textContent).trim() ||
+      Array.from(el.querySelectorAll("button, .chat-mode")).some(visibleDetail) ||
+      visibleModeWraps(el).some(hasModeContent)));
+`;
+function searchPoolChatModeScript(selection, stage) {
+    return `(async () => {
+    ${SEARCH_DETAIL_DOM}
+    const start = Date.now();
+    const stage = ${JSON.stringify(stage)};
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const list = (el, sel) => Array.from(el.querySelectorAll(sel));
+    const label = el => el.textContent.replace(/\\s+/g, " ").trim();
+    const kind = text => /^使用(?:V?VIP)?账号权益进行沟通$/.test(text) ? "account" :
+      text === "使用畅聊卡进行沟通" ? "card" : null;
+    const checked = el => /(?:^|\\s)checked(?:\\s|$)/.test(el.className);
+    let counts, pending;
+    const fail = status => {
+      throw new Error("无法识别详情面板当前开聊模式或切换失败；停止操作。脱敏诊断 stage=" + stage +
+        " elapsedMs=" + (Date.now() - start) + " " + counts + " status=" + status);
+    };
+    const assertEnabled = el => {
+      for (let node = el; node; node = node.parentElement) {
+        if (node.disabled || node.inert || node.getAttribute("disabled") !== null || node.getAttribute("inert") !== null ||
+            node.getAttribute("aria-disabled") === "true" || node.getAttribute("aria-busy") === "true" ||
+            /(?:^|\\s)(?:is-)?(?:disabled|loading)(?:\\s|$)/.test(node.className)) fail("disabled");
+      }
+    };
+    let boundRoot;
+    const read = () => {
+      const expectedId = (() => {
+        ${validatedSearchSelectionScript(selection, '开聊模式')}
+        return candidateId(picked);
+      })();
+      const panels = detailPanels(document);
+      const roots = activeDetails(panels);
+      const wraps = list(document, ".change-chat-mode-wrap");
+      const root = roots[0];
+      const visibleWraps = roots.flatMap(visibleModeWraps);
+      const controls = visibleWraps.filter(hasModeContent);
+      const loose = roots.flatMap(el => list(el, ".chat-mode.checked"))
+        .filter(el => visibleDetail(el) && !visibleWraps.some(({ wrap }) => within(el, wrap)));
+      const modes = controls.flatMap(control => control.items).concat(loose);
+      const selected = modes.filter(checked);
+      const buttons = roots.flatMap(el => list(el, "button.position-rights, button.prop-card-chat").filter(visibleDetail));
+      counts = "panels=" + panels.length + " visiblePanels=" + roots.length +
+        " wraps=" + wraps.length + " visibleWraps=" + visibleWraps.length +
+        " modes=" + modes.length + " checked=" + selected.length + " buttons=" + buttons.length;
+      if (roots.length > 1) fail("multiple-details");
+      if (boundRoot && root !== boundRoot) fail("detail-changed");
+      if (!root) { pending = "no-detail"; return null; }
+      const id = detailId(root);
+      if (id == null || id === "") {
+        if (boundRoot) fail("identity-lost");
+        pending = "unbound-detail";
+        return null;
+      }
+      if (id !== expectedId) fail("identity-mismatch");
+      boundRoot = root;
+      if (loose.length || controls.length > 1 || selected.length > 1 || buttons.length > 1) fail("conflict");
+      const button = buttons[0];
+      const rights = button?.matches(".position-rights");
+      if (button && rights && button.matches(".prop-card-chat")) fail("conflict");
+      if (modes.length) {
+        const options = modes.map(label);
+        const kinds = options.map(kind);
+        if (kinds.includes(null)) fail("unknown-option");
+        if (new Set(kinds).size !== modes.length) fail("conflict");
+        if (!selected.length) { pending = "no-selection"; return null; }
+        const current = label(selected[0]);
+        if (button && rights !== (kind(current) === "account")) fail("conflict");
+        const { wrap } = controls[0];
+        return { root, wrap, arrow: wrap.querySelector(".arrow") || wrap, modes, options, kinds, current };
+      }
+      if (controls.length || !rights) { pending = "no-mode"; return null; }
+      assertEnabled(button);
+      const text = label(button);
+      if (!/^立即沟通\\s*(?:\\(\\s*\\d+\\s*\\/\\s*\\d+\\s*\\)|（\\s*\\d+\\s*\\/\\s*\\d+\\s*）)$/.test(text)) fail("unknown-button");
+      const current = "使用账号权益进行沟通";
+      return { root, button, text, modes: [], options: [current], kinds: [], current };
+    };
+
+    let before = read();
+    for (let i = 0; !before && i < 12; i++) {
+      await sleep(200);
+      before = read();
     }
-    return state;
-}
-/** 悬停详情面板的 caret，展开「选择开聊模式」浮层（`.chat-modes` 初始 display:none）。 */
-const REVEAL_CHAT_MODE_POPOVER_SCRIPT = `(() => {
-  const wrap = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)});
-  if (!wrap) return false;
-  const arrow = wrap.querySelector(".arrow") || wrap;
-  ["mouseenter", "mouseover"].forEach((ev) => arrow.dispatchEvent(new MouseEvent(ev, { bubbles: true })));
-  return true;
-})()`;
-/** 按明确文案选择账号权益或畅聊卡模式。 */
-function pickChatModeScript(mode) {
-    const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:V?VIP)?账号权益进行沟通$';
-    return `(() => {
-  const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-  const wrap = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)});
-  if (!wrap) return "no-wrap";
-  const targets = Array.from(wrap.querySelectorAll(".chat-mode")).filter((m) => new RegExp(${JSON.stringify(pattern)}).test(norm(m.textContent)));
-  if (targets.length !== 1) return "ambiguous-or-missing";
-  const [target] = targets;
-  ["mousedown", "mouseup", "click"].forEach((ev) => target.dispatchEvent(new MouseEvent(ev, { bubbles: true })));
-  return "picked";
-})()`;
-}
-/**
- * 验证详情面板开聊模式；须先打开候选人详情。
- * 已是该模式则原样返回，不重复点。返回切换后的状态。
- */
-export async function ensureSearchPoolChatMode(page, mode) {
-    const pattern = mode === 'card' ? '^使用畅聊卡进行沟通$' : '^使用(?:V?VIP)?账号权益进行沟通$';
-    const matches = (text) => new RegExp(pattern).test(text);
-    let before = await readSearchPoolChatMode(page);
-    for (let attempt = 0; attempt < 12 && (!before.present || !before.current); attempt += 1) {
-        await sleepRandom(150, 250);
-        before = await readSearchPoolChatMode(page);
+    if (!before) fail(pending);
+    const reread = () => {
+      const now = read();
+      if (!now || now.wrap !== before.wrap || now.arrow !== before.arrow ||
+          now.button !== before.button || now.text !== before.text ||
+          now.modes.length !== before.modes.length ||
+          now.modes.some((el, i) => el !== before.modes[i] || now.options[i] !== before.options[i])) fail("control-changed");
+      return now;
+    };
+    const unchanged = () => {
+      if (reread().current !== before.current) fail("selection-changed");
+    };
+    await sleep(150);
+    unchanged();
+    let result = before;
+    if (stage !== "read" && kind(before.current) !== stage) {
+      const target = before.modes[before.kinds.indexOf(stage)];
+      if (!target) fail("missing-option");
+      const dispatch = (el, type) => {
+        unchanged();
+        assertEnabled(el);
+        el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+      };
+      for (const type of ["mouseenter", "mouseover"]) {
+        dispatch(before.arrow, type);
+        await Promise.resolve();
+      }
+      await sleep(300);
+      for (const type of ["mousedown", "mouseup", "click"]) {
+        dispatch(target, type);
+        await Promise.resolve();
+      }
+      for (let i = 0; i < 50; i++) {
+        await sleep(100);
+        result = reread();
+        if (kind(result.current) === stage) break;
+      }
+      if (kind(result.current) !== stage) fail("switch-timeout");
+      await sleep(100);
+      result = reread();
+      if (kind(result.current) !== stage) fail("switch-changed");
     }
-    if (!before.present || !/^使用(?:(?:V?VIP)?账号权益|畅聊卡)进行沟通$/.test(before.current)) {
-        throw new Error('无法识别详情面板当前开聊模式；停止操作。');
-    }
-    if (matches(before.current))
-        return before;
-    await page.evaluate(REVEAL_CHAT_MODE_POPOVER_SCRIPT);
-    await sleepRandom(240, 460);
-    const picked = await page.evaluate(pickChatModeScript(mode));
-    if (picked !== 'picked')
-        throw new Error(`无法切换开聊模式（${picked}）；当前：${before.current}；可选：${before.options.join(' | ')}`);
-    await page.waitForFunction(`(() => {
-    const checked = document.querySelector(${JSON.stringify(CHAT_MODE_WRAP_SELECTOR)})?.querySelector(".chat-mode.checked");
-    return new RegExp(${JSON.stringify(pattern)}).test((checked?.textContent ?? "").replace(/\\s+/g, " ").trim());
-  })()`, { timeout: 5000, polling: 100 });
-    const after = await readSearchPoolChatMode(page);
-    if (!after.present || !matches(after.current))
-        throw new Error('开聊模式切换未生效；停止操作。');
-    return after;
+    return { present: true, current: result.current, options: result.options, source: result.wrap ? "selector" : "account-button" };
+  })()`;
 }
-/** 既有入口；调用方必须先确认账号权益明确不足。 */
-export async function ensureSearchPoolChatCardMode(page) {
-    return ensureSearchPoolChatMode(page, 'card');
+export async function readSearchPoolChatMode(page, selection) {
+    return await page.evaluate(searchPoolChatModeScript(selection, 'read'));
+}
+export async function ensureSearchPoolChatMode(page, mode, selection) {
+    return await page.evaluate(searchPoolChatModeScript(selection, mode));
+}
+/** 调用方必须先确认账号权益明确不足。 */
+export async function ensureSearchPoolChatCardMode(page, selection) {
+    return ensureSearchPoolChatMode(page, 'card', selection);
 }
 export async function closeSearchPoolDetailPanel(page, timeoutMs = 3_000) {
     return Boolean(await page.evaluate(`(async () => {
@@ -1676,6 +1749,10 @@ export async function closeSearchPoolDetailPanel(page, timeoutMs = 3_000) {
 async function openSearchPoolCardDetail(frame, selection) {
     await frame.evaluate(`(() => {
     ${validatedSearchSelectionScript(selection, '详情入口')}
+    ${SEARCH_DETAIL_DOM}
+    if (activeDetails(detailPanels(topWindow.document)).length) {
+      throw new Error("仍有可见候选人详情；未重新打开详情或点击沟通。");
+    }
     const nameLabel = picked.querySelector(".name-label");
     if (!(nameLabel instanceof HTMLElement)) throw new Error("候选人详情入口不存在；未点击沟通按钮。");
     ["mousedown", "mouseup", "click"].forEach(ev => {
@@ -2098,7 +2175,7 @@ export async function greetSearchPoolOnPage(page, options) {
                 let modeReady = false;
                 try {
                     await openSearchPoolCardDetail(frame, selection);
-                    await ensureSearchPoolChatMode(page, 'account');
+                    await ensureSearchPoolChatMode(page, 'account', selection);
                     modeReady = true;
                 }
                 finally {
@@ -2146,10 +2223,8 @@ export async function greetSearchPoolOnPage(page, options) {
                 await cancelGreetCardDialog(page);
                 let cardModeReady = false;
                 try {
-                    if (!(await readSearchPoolChatMode(page)).present) {
-                        await openSearchPoolCardDetail(frame, selection);
-                    }
-                    await ensureSearchPoolChatMode(page, 'card');
+                    await openSearchPoolCardDetail(frame, selection);
+                    await ensureSearchPoolChatCardMode(page, selection);
                     cardModeReady = true;
                 }
                 finally {

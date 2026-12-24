@@ -14,19 +14,39 @@ function fixture(config = {}) {
   const state = { mode: config.initialCard ? 'card' : 'account', dialog: null, switches: [], confirms: 0, contacts: 0, contactIndices: [], cancels: 0, detail: false, url: 'https://www.zhipin.com/web/chat/search' };
   class El {
     constructor(text = '', cls = '') { this.textContent = text; this.className = cls; this.disabled = false; this.style = { display: 'block', visibility: 'visible', opacity: '1' }; }
-    querySelector() { return null; }
-    querySelectorAll() { return []; }
+    append(...children) {
+      for (const child of children) {
+        child.parentElement = this;
+        (this.children ??= []).push(child);
+      }
+    }
+    get childElementCount() { return this.children?.length ?? 0; }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+    querySelectorAll(sel) {
+      return (this.children ?? []).flatMap(child => [
+        ...(child.matches(sel) ? [child] : []), ...child.querySelectorAll(sel),
+      ]);
+    }
     getAttribute(name) { return name === 'disabled' && this.disabled ? '' : null; }
     getBoundingClientRect() { return this._rect ?? { left: 0, top: 0, width: 300, height: 300 }; }
-    matches(selector) { return selector === ":disabled" && this.disabled; }
+    matches(selector) {
+      return selector.split(',').some(raw => {
+        const sel = raw.trim();
+        if (sel === ':disabled') return this.disabled;
+        const [tag, ...classes] = sel.split('.');
+        return (!tag || tag === this.tag) && classes.every(cls => this.className.split(/\s+/).includes(cls));
+      });
+    }
     scrollIntoView() {}
     click() {}
     dispatchEvent(e) { if (e.type === 'click') this.click(); }
   }
-  const name = new El('张**'); name.click = () => {
+  const openDetail = id => {
     state.detail = true;
+    root.__vue__ = { $props: { geekInfo: { encryptGeekId: id } } };
     if (config.afterDetail) config.afterDetail(state);
   };
+  const name = new El('张**'); name.click = () => openDetail('candidate-1');
   const summary = new El('工程师');
   const contact = new El('联系Ta');
   const openContactDialog = () => {
@@ -70,12 +90,27 @@ function fixture(config = {}) {
     };
     return el;
   });
-  const wrap = new El();
-  wrap.querySelectorAll = sel => sel === '.chat-mode' ? modes : [];
-  wrap.querySelector = sel => sel === '.chat-mode.checked' ? modes[state.mode === 'account' ? 0 : 1] : null;
+  const wrap = new El('', 'change-chat-mode-wrap');
+  const popover = new El('', 'chat-modes');
+  popover.style.display = 'none';
+  popover.append(...modes);
+  wrap.append(popover);
   const accountBtn = new El('立即沟通(30/200)', 'btn-v2 position-rights btn-sure-v2 btn-v2-new');
-  const panelRoot = new El();
-  panelRoot.querySelectorAll = sel => sel === 'button' ? [accountBtn] : [];
+  accountBtn.tag = 'button';
+  accountBtn.click = () => { state.contacts++; };
+  const drawer = new El('', 'dialog-lib-resume');
+  const close = new El('×', 'boss-popup__close');
+  close.click = () => { state.detail = false; };
+  const side = new El('', 'resume-right-side');
+  const root = new El('虚构详情', 'resume-simple-box');
+  const item = new El('', 'resume-item-detail');
+  if (!config.missingMode) item.append(wrap);
+  if (config.newAccountOnly) item.append(accountBtn);
+  root.append(item);
+  side.append(root);
+  drawer.append(close, side);
+  const body = new El();
+  body.append(drawer);
   let searchIframe;
   const pageDoc = {
     elementFromPoint: (x) => {
@@ -83,8 +118,8 @@ function fixture(config = {}) {
       const buttons = state.dialog.querySelectorAll("button");
       return x >= 120 ? buttons.find(b => b.textContent !== "取消") : buttons.find(b => b.textContent === "取消");
     },
-    querySelector: sel => sel === 'iframe[name="searchFrame"]' ? searchIframe : sel === '.change-chat-mode-wrap' ? state.detail && !config.missingMode ? wrap : null : sel === '.resume-right-side' ? state.detail && config.newAccountOnly ? panelRoot : null : sel.includes('common-job-list-dialog') ? state.dialog : null,
-    querySelectorAll: sel => sel === 'iframe[name="searchFrame"]' ? [searchIframe] : sel.includes('common-job-list-dialog') && state.dialog ? [state.dialog] : [],
+    querySelector: sel => pageDoc.querySelectorAll(sel)[0] ?? null,
+    querySelectorAll: sel => sel === 'iframe[name="searchFrame"]' ? [searchIframe] : sel.includes('common-job-list-dialog') && state.dialog ? [state.dialog] : state.detail ? body.querySelectorAll(sel) : [],
   };
   const secondName = new El('张**');
   const secondSummary = new El('设计师');
@@ -93,7 +128,7 @@ function fixture(config = {}) {
   const second = new El(); second.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: 'candidate-2' } } } };
   second.querySelector = sel => sel === '.name-label' ? secondName : sel === '.info-detail' ? secondSummary : sel === 'button.btn-getcontact, .btn-getcontact' ? secondContact : null;
   second.querySelectorAll = sel => ['button', 'button, .btn-getcontact'].includes(sel) ? [secondContact] : [];
-  secondName.click = name.click;
+  secondName.click = () => openDetail('candidate-2');
   state.cards = config.sameName ? [card, second] : [card];
   const frameDoc = { querySelectorAll: sel => sel === '.geek-info-card' ? state.cards : [] };
   const topWindow = { document: pageDoc, getComputedStyle: el => el.style };
@@ -125,7 +160,8 @@ function fixture(config = {}) {
     },
     waitForFunction: async script => { if (!evaluate(script, pageDoc)) throw new Error('开聊模式切换未生效'); },
   };
-  return { page, frame, state, summary, name, frameWindow, secondSummary, searchIframe, topWindow };
+  return { page, frame, state, summary, name, frameWindow, secondSummary, searchIframe, topWindow,
+    El, drawer, side, root, item, wrap, popover, modes, accountBtn };
 }
 const capture = async f => { f.rows = await searchPool.captureSearchPoolSnapshot(f.frame); };
 const greet = async (f, dryRun = false) => {
@@ -278,6 +314,218 @@ test('新版详情面板没有开聊模式下拉时，按账号权益按钮继�
   assert.deepEqual(f.state.switches, []);
   assert.match(result, /已提交账号权益确认/);
 });
+
+function actions(f) {
+  return [f.state.contacts, f.state.cancels, f.state.confirms];
+}
+
+async function rejectMode(f, stage, diagnostic) {
+  await assert.rejects(greet(f), error => {
+    assert.match(error.message, /开聊模式/);
+    assert.match(error.message, new RegExp('stage=' + stage + ' elapsedMs=\\d+'));
+    assert.match(error.message, /panels=\d+ visiblePanels=\d+ wraps=\d+ visibleWraps=\d+ modes=\d+ checked=\d+ buttons=\d+ status=[a-z-]+$/);
+    if (diagnostic) assert.match(error.message, diagnostic);
+    assert.doesNotMatch(error.message, /PRIVATE|candidate-|张|工程师|虚构详情|https?:|encryptGeekId|设计师|立即沟通|使用畅聊卡/);
+    return true;
+  });
+  assert.deepEqual(actions(f), stage === 'card' ? [1, 1, 0] : [0, 0, 0]);
+}
+
+for (const shape of ['打开前残留', '同时可见', '隐藏控件', '退场控件', '空壳']) {
+  test('相邻详情只有图标和折叠选项：' + shape, async () => {
+    let opens = 0;
+    const f = fixture({ missingMode: true, newAccountOnly: true, afterDetail() { opens++; } });
+    const panel = new f.El('', 'resume-right-side');
+    const arrow = new f.El('', 'arrow');
+    arrow.append(new f.El('', 'iboss-show'));
+    f.wrap.append(arrow);
+    panel.append(f.wrap);
+    if (shape === '空壳') f.popover.children = [];
+    if (shape === '隐藏控件') f.wrap.style.display = 'none';
+    if (shape === '退场控件') f.wrap.className += ' v-leave-active';
+    panel.innerText = f.wrap.innerText = '';
+    panel.textContent = f.wrap.textContent = f.popover.children.map(el => el.textContent).join('');
+    if (shape === '打开前残留') {
+      const doc = f.topWindow.document;
+      const all = doc.querySelectorAll;
+      doc.querySelectorAll = sel => [...all(sel), ...(panel.matches(sel) ? [panel] : []), ...panel.querySelectorAll(sel)];
+      await assert.rejects(greet(f), /仍有可见候选人详情/);
+      assert.equal(opens, 0);
+      assert.deepEqual(actions(f), [0, 0, 0]);
+    } else {
+      f.drawer.append(panel);
+      if (shape === '同时可见') {
+        await rejectMode(f, 'account', /visiblePanels=2 .*status=multiple-details$/);
+      } else {
+        await greet(f);
+        assert.deepEqual(actions(f), [1, 0, 1]);
+      }
+      assert.equal(opens, 1);
+    }
+    assert.deepEqual(f.state.switches, []);
+  });
+}
+
+for (const [reason, disable] of [
+  ['disabled 属性', el => { el.getAttribute = key => key === 'disabled' ? '' : null; }],
+  ['disabled 类', el => { el.className += ' disabled'; }],
+  ['aria-disabled', el => { el.getAttribute = key => key === 'aria-disabled' ? 'true' : null; }],
+  ['inert', el => { el.inert = true; }],
+  ['loading 类', el => { el.className += ' loading'; }],
+  ['aria-busy', el => { el.getAttribute = key => key === 'aria-busy' ? 'true' : null; }],
+]) {
+  for (const target of ['自身', '祖先']) {
+    test('权益按钮未就绪拒绝沟通：' + target + reason, async () => {
+      const f = fixture({ missingMode: true, newAccountOnly: true });
+      disable(target === '自身' ? f.accountBtn : f.side);
+      await rejectMode(f, 'account', /buttons=1 status=disabled$/);
+      assert.deepEqual(f.state.switches, []);
+    });
+  }
+}
+
+test('权益按钮首次就绪，复读时已经禁用，零联系', async () => {
+  const f = fixture({ missingMode: true, newAccountOnly: true });
+  const text = f.accountBtn.textContent;
+  Object.defineProperty(f.accountBtn, 'textContent', { get() {
+    queueMicrotask(() => { f.accountBtn.disabled = true; });
+    return text;
+  } });
+  await rejectMode(f, 'account', /buttons=1 status=disabled$/);
+  assert.equal(f.accountBtn.disabled, true);
+  assert.deepEqual(f.state.switches, []);
+});
+
+for (const shape of ['隐藏旧下拉', '空下拉', '首面板空', '嵌套空层', '全角括号', '旧详情退场', '延迟就绪']) {
+  test('详情模式只读目标的权益按钮：' + shape, async () => {
+    const f = fixture({ missingMode: true, newAccountOnly: true });
+    const stale = new f.El('', 'resume-right-side');
+    if (['隐藏旧下拉', '首面板空', '旧详情退场'].includes(shape)) {
+      f.drawer.append(stale);
+      f.drawer.children.reverse();
+    }
+    if (shape === '隐藏旧下拉') {
+      stale.style.opacity = '0';
+      stale.append(f.wrap);
+      f.popover.children = [];
+    }
+    if (shape === '空下拉') f.item.append(new f.El('', 'change-chat-mode-wrap'));
+    if (shape === '嵌套空层') {
+      const empty = new f.El('', 'resume-simple-box');
+      empty.append(new f.El('', 'resume-item-detail'));
+      f.drawer.append(empty);
+    }
+    if (shape === '全角括号') f.accountBtn.textContent = '立即沟通 （ 30 / 200 ）';
+    if (shape === '旧详情退场') {
+      stale.className += ' v-leave-active';
+      const old = new f.El('旧详情', 'resume-simple-box');
+      old.__vue__ = { $props: { geekInfo: { encryptGeekId: 'PRIVATE' } } };
+      old.append(f.wrap);
+      stale.append(old);
+    }
+    if (shape === '延迟就绪') {
+      f.item.children = [];
+      const query = f.root.querySelectorAll.bind(f.root);
+      f.root.querySelectorAll = sel => {
+        const result = query(sel);
+        if (sel.includes('button') && !f.item.children.length) queueMicrotask(() => f.item.append(f.accountBtn));
+        return result;
+      };
+    }
+    assert.match(await greet(f), /已提交账号权益确认/);
+    assert.deepEqual(actions(f), [1, 0, 1]);
+    assert.deepEqual(f.state.switches, []);
+  });
+}
+
+for (const shape of ['错人', '缺身份', '双面板', '相邻面板冲突', '隐藏详情', '未知选项', '选中冲突', '空壳外有冲突', '游离选中项', '错误按钮', '复读换人', '复读换按钮']) {
+  test('详情模式拒绝冲突且诊断脱敏：' + shape, async () => {
+    const f = fixture({ newAccountOnly: true, missingMode: ['错误按钮', '复读换按钮'].includes(shape), afterDetail() {
+      const info = f.root.__vue__.$props.geekInfo;
+      if (shape === '错人') info.encryptGeekId = 'PRIVATE';
+      if (shape === '缺身份') delete info.encryptGeekId;
+      if (shape === '双面板') {
+        const other = new f.El('PRIVATE', 'resume-simple-box');
+        other.__vue__ = f.root.__vue__;
+        f.side.append(other);
+      }
+      if (shape === '相邻面板冲突') {
+        const other = new f.El('PRIVATE', 'resume-right-side');
+        const otherWrap = new f.El('', 'change-chat-mode-wrap');
+        otherWrap.append(new f.El('使用畅聊卡进行沟通', 'chat-mode checked'));
+        other.append(otherWrap);
+        f.drawer.append(other);
+      }
+      if (shape === '游离选中项') {
+        f.popover.children = [];
+        f.item.append(new f.El('使用畅聊卡进行沟通', 'chat-mode checked'));
+      }
+      if (shape === '隐藏详情') f.side.style.visibility = 'hidden';
+      if (shape === '未知选项') f.modes[1].textContent = 'PRIVATE 张 工程师 https://invalid.test/';
+      if (shape === '选中冲突') f.popover.append(new f.El('PRIVATE', 'chat-mode checked'));
+      if (shape === '空壳外有冲突') {
+        f.item.children.unshift(new f.El('', 'change-chat-mode-wrap'));
+        f.modes[0].textContent = 'PRIVATE';
+      }
+      if (shape === '错误按钮') f.accountBtn.textContent = '立即沟通(30/200) PRIVATE';
+      if (shape.startsWith('复读')) {
+        Object.defineProperty(info, 'encryptGeekId', { configurable: true, get() {
+          queueMicrotask(() => {
+            Object.defineProperty(info, 'encryptGeekId', { value: shape === '复读换人' ? 'PRIVATE' : 'candidate-1', configurable: true });
+            if (shape === '复读换人') return;
+            f.item.children = [];
+            const other = new f.El(f.accountBtn.textContent, f.accountBtn.className);
+            other.tag = 'button';
+            f.item.append(other);
+          });
+          return 'candidate-1';
+        } });
+      }
+    } });
+    await rejectMode(f, 'account');
+    assert.deepEqual(f.state.switches, []);
+  });
+}
+
+for (const shape of ['成功', '二次错人', '悬停换人', '切卡禁用', '按下换选项', '按下异步换选项', '切后换人', '切后换节点', '切换不生效']) {
+  test('详情模式耗尽取消后重新绑定切卡：' + shape, async () => {
+    let opens = 0;
+    const f = fixture({ exhausted: true, modeFails: shape === '切换不生效', afterDetail() {
+      if (++opens === 2 && shape === '二次错人') f.root.__vue__.$props.geekInfo.encryptGeekId = 'PRIVATE';
+    }, afterModeChange() {
+      if (shape === '切后换人') f.root.__vue__.$props.geekInfo.encryptGeekId = 'PRIVATE';
+      if (shape === '切后换节点') replaceMode();
+    } });
+    const replaceMode = () => {
+      const other = new f.El(f.modes[1].textContent, f.modes[1].className);
+      other.click = f.modes[1].click;
+      f.popover.children.pop();
+      f.popover.append(other);
+    };
+    if (shape === '悬停换人') f.wrap.dispatchEvent = () => {
+      queueMicrotask(() => { f.root.__vue__.$props.geekInfo.encryptGeekId = 'PRIVATE'; });
+    };
+    if (shape === '切卡禁用') f.modes[1].disabled = true;
+    if (shape.startsWith('按下')) {
+      const dispatch = f.modes[1].dispatchEvent.bind(f.modes[1]);
+      f.modes[1].dispatchEvent = e => {
+        if (e.type !== 'mousedown') return dispatch(e);
+        if (shape === '按下异步换选项') queueMicrotask(replaceMode);
+        else replaceMode();
+      };
+    }
+    if (shape === '成功') {
+      f.modes[0].textContent = '使用VIP账号权益进行沟通';
+      assert.match(await greet(f), /已提交畅聊卡确认/);
+      assert.deepEqual(actions(f), [2, 1, 1]);
+    } else {
+      await rejectMode(f, 'card');
+    }
+    assert.equal(opens, 2);
+    assert.deepEqual(f.state.switches, ['成功', '切后换人', '切后换节点', '切换不生效'].includes(shape) ? ['card'] : []);
+  });
+}
+
 test('新版面板没有畅聊卡控件时，账号权益明确不足必须停止', async () => {
   const f = fixture({ newAccountOnly: true, missingMode: true, exhausted: true });
   await assert.rejects(greet(f), /无法切换开聊模式|无法识别/);
@@ -454,16 +702,14 @@ test('重复平台 ID 拒绝采集', async () => {
 for (const mode of ['ready', 'timeout', 'conflict', 'unknown']) {
   test('开聊控件先渲染外壳，再读取选中值：' + mode, async () => {
     const f = fixture();
-    const doc = f.topWindow.document;
-    const query = doc.querySelector;
+    const query = f.wrap.querySelectorAll.bind(f.wrap);
     let reads = 0;
-    doc.querySelector = sel => {
-      const wrap = query(sel);
-      if (!wrap || sel !== '.change-chat-mode-wrap') return wrap;
-      if (++reads === 1 || mode === 'timeout') return { querySelectorAll: () => [] };
-      if (mode === 'ready') return wrap;
+    f.wrap.querySelectorAll = sel => {
+      if (sel !== '.chat-mode') return query(sel);
+      if (++reads === 1 || mode === 'timeout') return [];
+      if (mode === 'ready') return query(sel);
       const checked = { className: 'chat-mode checked', textContent: '使用账号权益进行沟通' };
-      return { querySelectorAll: () => mode === 'conflict' ? [checked, checked] : [{ ...checked, textContent: '未知模式' }] };
+      return mode === 'conflict' ? [checked, checked] : [{ ...checked, textContent: '未知模式' }];
     };
     if (mode === 'ready') {
       await greet(f);
@@ -738,6 +984,7 @@ test('正式沟通先关闭 .dialog-lib-resume 详情抽屉，再点击卡片沟
     closeBtn.click = () => {
       events.push('close-drawer');
       drawerVisible = false;
+      f.state.detail = false;
     };
     drawer.querySelectorAll = sel => sel.includes('.boss-popup__close') ? [closeBtn] : [];
     const origNameClick = f.name.click;
@@ -824,6 +1071,7 @@ test('权益不足切卡重试时 openSearchPoolCardDetail 打开抽屉后报错
   closeBtn.click = () => {
     closeCalls++;
     drawerVisible = false;
+    f.state.detail = false;
   };
   drawer.querySelectorAll = sel => sel.includes('.boss-popup__close') ? [closeBtn] : [];
   let detailOpens = 0;
@@ -838,9 +1086,6 @@ test('权益不足切卡重试时 openSearchPoolCardDetail 打开抽屉后报错
   };
   const origDocAll = f.topWindow.document.querySelectorAll;
   f.topWindow.document.querySelectorAll = sel => sel === '.dialog-lib-resume' ? (drawerVisible ? [drawer] : []) : origDocAll(sel);
-  // 首次取消后模拟详情面板已卸载，迫使切卡路径重新调用 openSearchPoolCardDetail
-  const origAfterCancel = f.topWindow.document.querySelector;
-  f.topWindow.document.querySelector = sel => sel === '.change-chat-mode-wrap' && f.state.cancels >= 1 && detailOpens < 2 ? null : origAfterCancel(sel);
   await assert.rejects(greet(f), /快照|资料变化/);
   assert.equal(detailOpens, 2);
   assert.equal(drawerVisible, false);
