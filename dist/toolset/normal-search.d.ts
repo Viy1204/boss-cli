@@ -229,14 +229,10 @@ export type SearchPoolChatModeState = {
     /** selector = 旧版开聊模式下拉；account-button = 新版详情面板只有账号权益按钮 */
     source?: 'selector' | 'account-button';
 };
-export declare function readSearchPoolChatMode(page: Page): Promise<SearchPoolChatModeState>;
-/**
- * 验证详情面板开聊模式；须先打开候选人详情。
- * 已是该模式则原样返回，不重复点。返回切换后的状态。
- */
-export declare function ensureSearchPoolChatMode(page: Page, mode: 'account' | 'card'): Promise<SearchPoolChatModeState>;
-/** 既有入口；调用方必须先确认账号权益明确不足。 */
-export declare function ensureSearchPoolChatCardMode(page: Page): Promise<SearchPoolChatModeState>;
+export declare function readSearchPoolChatMode(page: Page, selection: SearchPoolSelection): Promise<SearchPoolChatModeState>;
+export declare function ensureSearchPoolChatMode(page: Page, mode: 'account' | 'card', selection: SearchPoolSelection): Promise<SearchPoolChatModeState>;
+/** 调用方必须先确认账号权益明确不足。 */
+export declare function ensureSearchPoolChatCardMode(page: Page, selection: SearchPoolSelection): Promise<SearchPoolChatModeState>;
 export declare function closeSearchPoolDetailPanel(page: Page, timeoutMs?: number): Promise<boolean>;
 /**
  * 账号权益弹层「使用VVIP账号沟通权益联系牛人」的确认按钮是「立即沟通」，
