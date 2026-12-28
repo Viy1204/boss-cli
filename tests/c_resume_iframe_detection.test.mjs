@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForCResumeIframeOrPaywall } from '../dist/common/boss_paywall_popup.js';
 import { cancelGreetCardDialog, confirmGreetCardDialog, flushStalledSearchPoolTransitions, readGreetCardDialog } from '../dist/common/boss_greet_card_dialog.js';
-import { countVisibleCResumeIframes } from '../dist/common/c_resume_capture.js';
+import { captureCResumeIframeToFile, countVisibleCResumeIframes } from '../dist/common/c_resume_capture.js';
 import { closeSearchPoolDetailPanel } from '../dist/toolset/normal-search.js';
 
 const executablePath = [
@@ -60,6 +62,37 @@ test('隔离浏览器中的搜索详情、确认层和遮挡', { skip: !executab
   const browser = await puppeteer.launch({ executablePath, headless: true, pipe: true });
   try {
     const page = await browser.newPage();
+    await t.test('短文本空壳保存诊断 PNG，零阈值只关闭密度检查', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'resume-density-'));
+      const key = 'BOSS_RESUME_BLANK_BYTES_PER_PIXEL';
+      const saved = process.env[key];
+      try {
+        for (const threshold of ['1', '0']) {
+          process.env[key] = threshold;
+          await page.setContent('<div class="dialog-lib-resume"><button class="close-btn" onclick="this.parentElement.remove()">关</button>' +
+            '<iframe src="about:blank#c-resume" width="600" height="400" srcdoc="<h1>虚构人选</h1><p>3年经验 本科 深圳</p>"></iframe></div>');
+          const path = join(dir, threshold + '.png');
+          const result = await captureCResumeIframeToFile(page, page.viewport(), path);
+          assert.equal(result.ok, threshold === '0', result.detail);
+          assert.equal(result.panelClosed, true);
+          if (threshold === '1') {
+            assert.equal(result.blankShell, true);
+            assert.ok(result.detail.includes('已保存供排查：' + path));
+          }
+          assert.equal((await readFile(path)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+        }
+        await page.setContent('<iframe src="about:blank#c-resume" width="600" height="40" srcdoc="<body style=margin:0></body>"></iframe>');
+        const missing = join(dir, 'not-ready.png');
+        const result = await captureCResumeIframeToFile(page, page.viewport(), missing);
+        assert.equal(result.ok, false);
+        assert.match(result.detail, /未就绪/);
+        assert.equal(existsSync(missing), false);
+      } finally {
+        if (saved === undefined) delete process.env[key];
+        else process.env[key] = saved;
+        await rm(dir, { recursive: true });
+      }
+    });
     const dialog = `<div class="dialog-wrap active"><div class="common-job-list-dialog boss-dialog__wrapper">
       <div class="job-list-dialog-main-ui"><h3>使用VVIP账号沟通权益联系牛人</h3>
       <ul class="select-list"><li class="active"><h3>测试岗位</h3></li></ul>

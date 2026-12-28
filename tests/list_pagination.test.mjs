@@ -1,3 +1,4 @@
+import { seeded } from './seeded.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -696,5 +697,18 @@ test('CLI list 参数校验拒绝非法组合并正确分发合法组合', async
       unread: true,
       opts: { mode: { kind: 'all' }, tab: '沟通中' },
     });
+  }
+});
+
+test('seed 0x077e97d 虚拟窗口精确截断、去重、保持首见顺序并复位', async () => {
+  const next = seeded(0x077e97d);
+  for (let i = 0; i < 32; i++) {
+    const count = 12 + next(85);
+    const limit = [count, count - 1, count + 1, 1 + next(count)][i % 4];
+    const f = listFixture({ allCount: count, windowSize: 12 + next(29) });
+    const result = await f.list.collectCandidateList(f.page, { kind: 'limit', limit });
+    assert.deepEqual(Array.from(result.items, r => r.name), makeRows(count).slice(0, limit).map(r => r.name));
+    assert.equal(result.stopReason, count > limit ? 'limit' : 'end');
+    assert.equal(f.scroller.scrollTop, 0);
   }
 });

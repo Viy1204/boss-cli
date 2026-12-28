@@ -21,7 +21,7 @@ export default function Hero() {
 
         <div className="flex flex-wrap gap-3 mb-12">
           <a
-            href="https://www.npmjs.com/package/@joohw/boss-cli"
+            href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork"
             target="_blank"
             rel="noopener noreferrer"
             className="px-6 py-2.5 bg-teal-500 hover:bg-teal-600 text-white font-semibold rounded-md text-sm transition-colors"
@@ -29,7 +29,7 @@ export default function Hero() {
             npm install
           </a>
           <a
-            href="https://github.com/joohw/boss-cli#readme"
+            href="https://github.com/Viy1204/boss-cli#readme"
             target="_blank"
             rel="noopener noreferrer"
             className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-md text-sm font-medium transition-colors"
@@ -43,14 +43,14 @@ export default function Hero() {
           <div className="space-y-2 font-mono text-sm">
             <div>
               <span className="text-slate-600 select-none">$ </span>
-              <span className="text-teal-400">npm install -g @joohw/boss-cli@latest</span>
+              <span className="text-teal-400">npm install -g @viyzhu/boss-cli-fork@latest</span>
             </div>
             <div>
               <span className="text-slate-600 select-none">$ </span>
               <span className="text-teal-400">boss help</span>
             </div>
           </div>
-          <p className="text-slate-600 text-xs mt-4">需要 Node.js 20+ 与本机 Chrome/Chromium</p>
+          <p className="text-slate-600 text-xs mt-4">需要 Node.js 22+ 与本机 Chrome/Chromium</p>
         </div>
       </div>
     </section>

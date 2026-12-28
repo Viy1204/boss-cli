@@ -83,6 +83,14 @@ jobs:
           }
           JS
           npm test
+      - name: Verify Git distribution matches the build
+        run: |
+          git diff --exit-code HEAD -- dist
+          changes="$(git ls-files --others --exclude-standard -- dist)"
+          if [[ -n "$changes" ]]; then
+            printf 'Run npm run build and commit dist before distributing from Git.\n%s\n' "$changes" >&2
+            exit 1
+          fi
       - name: Pack and install consumer
         run: |
           npm pack --json > pack-result.json

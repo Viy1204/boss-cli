@@ -50,11 +50,6 @@ export function isBossChatAiFormUrl(url: string): boolean {
   }
 }
 
-/**
- * Boss 已下线 `/web/chat/aiform`：直接 goto 会被重定向回 `/web/chat/index`，
- * 深搜搬到了 `/web/chat/search/ai`（内容在 `iframe[name=searchAiIframe]` → `/web/frame/search/ai`）。
- * 本模块尚未迁移到新页，这里把「等选择器超时」换成能看懂的说明，避免报 18000ms exceeded 误导排查。
- */
 function assertStillOnAiForm(page: Page): void {
   const url = page.url();
   if (!isBossChatAiFormUrl(url)) {
@@ -83,7 +78,6 @@ async function waitForAiFormReady(page: Page): Promise<void> {
       { timeout: 18_000 },
     );
   } catch (e) {
-    // 等待期间被重定向走是最常见的失败形态，优先给出这条更准确的解释
     assertStillOnAiForm(page);
     throw e;
   }
@@ -130,7 +124,6 @@ async function clickAddConditionInSection(page: Page, titleKeyword: string): Pro
   await sleepRandom(280, 520);
 }
 
-/** 等待指定区块内第 idx 行已出现在 DOM 中（岗位切换等可能导致列表晚于表单壳渲染）。 */
 async function waitForRequirementRowPresent(
   page: Page,
   titleKeyword: string,
@@ -139,9 +132,9 @@ async function waitForRequirementRowPresent(
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -152,18 +145,13 @@ async function waitForRequirementRowPresent(
         const items = list.querySelectorAll('.form-content-list-item');
         if (idx < 0 || idx >= items.length) return false;
         return !!items[idx].querySelector('.form-content-list-item-title');
-      },
-      { timeout: timeoutMs },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
     return true;
   } catch {
     return false;
   }
 }
 
-/** 深度搜索条件行：Boss 用 `.form-content-word` 展示文案（挂载很快，超时不宜过长）。 */
 async function waitForFormContentWordInRow(
   page: Page,
   titleKeyword: string,
@@ -172,9 +160,9 @@ async function waitForFormContentWordInRow(
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -185,11 +173,7 @@ async function waitForFormContentWordInRow(
         const items = list.querySelectorAll('.form-content-list-item');
         if (idx < 0 || idx >= items.length) return false;
         return !!items[idx].querySelector('.form-content-word');
-      },
-      { timeout: timeoutMs },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -200,16 +184,15 @@ function normFormText(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-/** 校验用：优先读 `.auto-resize-textarea-wrapper` 内 textarea/input，再读其它 input、最后 `.form-content-word`。 */
 async function readRowRequirementShownText(
   page: Page,
   titleKeyword: string,
   rowIndex: number,
 ): Promise<string> {
   return page.evaluate(
-    (kw: string, idx: number) => {
-      function norm(v: string) {
-        return (v ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -242,22 +225,18 @@ async function readRowRequirementShownText(
         row.querySelector('.form-content-list-item-title .form-content-word') ||
         row.querySelector('.form-content-word');
       return norm(word?.textContent ?? '');
-    },
-    titleKeyword,
-    rowIndex,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as Promise<string>;
 }
 
-/** 点击行内 `.form-content-list-item-content`，Boss 会在内部挂载 `.auto-resize-textarea-wrapper` + textarea。 */
 async function clickFormContentListItemContent(
   page: Page,
   titleKeyword: string,
   rowIndex: number,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number) => {
-      function norm(v: string) {
-        return (v ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -272,10 +251,7 @@ async function clickFormContentListItemContent(
       content.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
       content.click();
       return true;
-    },
-    titleKeyword,
-    rowIndex,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as Promise<boolean>;
 }
 
 async function waitForAutoResizeTextareaInRow(
@@ -286,9 +262,9 @@ async function waitForAutoResizeTextareaInRow(
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -305,11 +281,7 @@ async function waitForAutoResizeTextareaInRow(
           return true;
         }
         return false;
-      },
-      { timeout: timeoutMs },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -323,12 +295,12 @@ async function fillAutoResizeTextareaInRow(
   value: string,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number, v: string) => {
-      function norm(s: string) {
-        return (s ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
       }
-      function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, val: string): void {
-        const tracker = (el as unknown as { _valueTracker?: { setValue: (x: string) => void } })._valueTracker;
+      function setNativeValue(el, val) {
+        const tracker = (el)._valueTracker;
         if (tracker && typeof tracker.setValue === 'function') {
           tracker.setValue('');
         }
@@ -363,19 +335,14 @@ async function fillAutoResizeTextareaInRow(
       titleWrap?.classList.remove('error');
       el.blur();
       return true;
-    },
-    titleKeyword,
-    rowIndex,
-    value,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`) as Promise<boolean>;
 }
 
-/** 用视口坐标点击 `.form-content-word` 中心，确保焦点落在真实文案节点上（比 programatic focus 更稳）。 */
 async function clickFormContentWordCenter(page: Page, titleKeyword: string, rowIndex: number): Promise<boolean> {
   const pos = await page.evaluate(
-    (kw: string, idx: number) => {
-      function norm(v: string) {
-        return (v ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -393,10 +360,7 @@ async function clickFormContentWordCenter(page: Page, titleKeyword: string, rowI
       word.scrollIntoView({ block: 'center', inline: 'nearest' });
       const r = word.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    },
-    titleKeyword,
-    rowIndex,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as { x: number; y: number } | null;
   if (!pos || !(pos.x > 0 && pos.y > 0)) {
     return false;
   }
@@ -411,9 +375,9 @@ async function tryFillRowViaDomEvaluate(
   value: string,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number, v: string) => {
-      function norm(s: string) {
-        return (s ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -427,7 +391,7 @@ async function tryFillRowViaDomEvaluate(
       row.scrollIntoView({ block: 'center', inline: 'nearest' });
 
       const scope = row.querySelector('.form-content-list-item-content') ?? row;
-      function walkInput(root: Element | ShadowRoot): HTMLInputElement | HTMLTextAreaElement | null {
+      function walkInput(root) {
         const direct = root.querySelectorAll('input, textarea');
         for (let i = 0; i < direct.length; i++) {
           const el = direct[i];
@@ -446,7 +410,7 @@ async function tryFillRowViaDomEvaluate(
       }
       const inp = walkInput(scope);
       if (inp) {
-        const tracker = (inp as unknown as { _valueTracker?: { setValue: (x: string) => void } })._valueTracker;
+        const tracker = (inp)._valueTracker;
         if (tracker && typeof tracker.setValue === 'function') tracker.setValue('');
         const proto =
           inp instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -464,31 +428,19 @@ async function tryFillRowViaDomEvaluate(
       if (word instanceof HTMLElement) {
         word.focus();
         word.click();
-        try {
-          document.execCommand('selectAll', false);
-          document.execCommand('insertText', false, v);
-        } catch {
-          /* 由外层 CDP/键盘兜底 */
+        if (!document.execCommand('selectAll', false) || !document.execCommand('insertText', false, v)) {
+          throw new Error('深度搜索条件编辑失败');
         }
         return true;
       }
       return false;
-    },
-    titleKeyword,
-    rowIndex,
-    value,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`) as Promise<boolean>;
 }
 
-/** 必须与目标文案一致（规范化空白后）；不用 includes，避免整段终端/回显误匹配。 */
 function wordTextMatchesExpected(shown: string, expected: string): boolean {
   return normFormText(shown) === normFormText(expected);
 }
 
-/**
- * 直接改 DOM：文案在 `.form-content-list-item-title` > `.form-content-word` 内，无原生 input。
- * 同步写 inner 文本并向外层派发 input/change，并尝试去掉 error 态 class。
- */
 async function setFormContentWordDirect(
   page: Page,
   titleKeyword: string,
@@ -496,9 +448,9 @@ async function setFormContentWordDirect(
   value: string,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number, v: string) => {
-      function norm(s: string) {
-        return (s ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -526,7 +478,7 @@ async function setFormContentWordDirect(
       if (titleWrap instanceof HTMLElement) {
         titleWrap.classList.remove('error');
       }
-      function fire(el: Element): void {
+      function fire(el) {
         try {
           el.dispatchEvent(
             new InputEvent('input', { bubbles: true, composed: true, data: v, inputType: 'insertText' }),
@@ -541,17 +493,9 @@ async function setFormContentWordDirect(
         fire(titleWrap);
       }
       return true;
-    },
-    titleKeyword,
-    rowIndex,
-    value,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`) as Promise<boolean>;
 }
 
-/**
- * 在区块内按行下标写入一条条件（有内容则直接覆盖）。
- * Boss：先点 `.form-content-list-item-content`，再填 `.auto-resize-textarea-wrapper` 内 textarea；失败再改 word div / 键盘。
- */
 async function fillRowAtIndexInSection(
   page: Page,
   titleKeyword: string,
@@ -567,18 +511,18 @@ async function fillRowAtIndexInSection(
   let clickedIndex = rowIndex;
   if (!contentClicked) {
     clickedIndex = await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
-        function findFormSectionByTitle(keyword: string): HTMLElement | null {
+        function findFormSectionByTitle(keyword) {
           const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
           const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(keyword));
           const section = h3 ? h3.closest('.form-content') : null;
           if (!section?.querySelector('.form-content-list')) {
             return null;
           }
-          return section as HTMLElement;
+          return section;
         }
         const section = findFormSectionByTitle(kw);
         if (!section) return -1;
@@ -592,13 +536,10 @@ async function fillRowAtIndexInSection(
         titleEl.scrollIntoView({ block: 'center', inline: 'nearest' });
         titleEl.dispatchEvent(
           new MouseEvent('click', { bubbles: true, cancelable: true, view: window }),
-        );
+          );
         titleEl.click();
         return idx;
-      },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as number;
     if (clickedIndex < 0) {
       return false;
     }
@@ -621,13 +562,13 @@ async function fillRowAtIndexInSection(
   if (hasAutoResize) {
     await fillAutoResizeTextareaInRow(page, titleKeyword, clickedIndex, text);
     if (await tryVerify()) {
-      await page.keyboard.press('Tab').catch(() => {});
+      await page.keyboard.press('Tab');
       return true;
     }
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -641,14 +582,11 @@ async function fillRowAtIndexInSection(
           ta.focus();
           ta.click();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     await sleepRandom(50, 120);
     await fillAutoResizeTextareaInRow(page, titleKeyword, clickedIndex, text);
     if (await tryVerify()) {
-      await page.keyboard.press('Tab').catch(() => {});
+      await page.keyboard.press('Tab');
       return true;
     }
   }
@@ -656,9 +594,9 @@ async function fillRowAtIndexInSection(
   let hasWord = await waitForFormContentWordInRow(page, titleKeyword, clickedIndex, 2000);
   if (!hasWord) {
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -673,39 +611,35 @@ async function fillRowAtIndexInSection(
           titleEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
           titleEl.click();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     await sleepRandom(120, 240);
     hasWord = await waitForFormContentWordInRow(page, titleKeyword, clickedIndex, 1200);
   }
 
   if (await setFormContentWordDirect(page, titleKeyword, clickedIndex, text)) {
     if (await tryVerify()) {
-      await page.keyboard.press('Tab').catch(() => {});
+      await page.keyboard.press('Tab');
       return true;
     }
   }
 
   await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
+    `(() =>
+      new Promise      ((resolve) => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => resolve());
         });
-      }),
-  );
+      }))()`);
   if (await setFormContentWordDirect(page, titleKeyword, clickedIndex, text)) {
     if (await tryVerify()) {
-      await page.keyboard.press('Tab').catch(() => {});
+      await page.keyboard.press('Tab');
       return true;
     }
   }
 
   await tryFillRowViaDomEvaluate(page, titleKeyword, clickedIndex, text);
   if (await tryVerify()) {
-    await page.keyboard.press('Tab').catch(() => {});
+    await page.keyboard.press('Tab');
     return true;
   }
 
@@ -713,9 +647,9 @@ async function fillRowAtIndexInSection(
     await clickFormContentWordCenter(page, titleKeyword, clickedIndex);
     await sleepRandom(60, 120);
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -729,15 +663,12 @@ async function fillRowAtIndexInSection(
         if (word instanceof HTMLElement) {
           word.focus();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
   } else {
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -751,10 +682,7 @@ async function fillRowAtIndexInSection(
           titleEl.focus();
           titleEl.click();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     await sleepRandom(60, 100);
   }
 
@@ -774,9 +702,6 @@ async function fillRowAtIndexInSection(
   return false;
 }
 
-/**
- * 每条条件按顺序对应第 0、1、2… 行：有行则覆盖内容；行不够则点「添加条件」再填。
- */
 async function applyLinesToSection(page: Page, titleKeyword: string, lines: string[]): Promise<void> {
   let processed = 0;
   let nextRowIndex = 0;
@@ -842,7 +767,7 @@ async function ensureRequirementGroupRow(page: Page, titleKeyword: string, rowIn
     if (state.count > rowIndex) {
       return;
     }
-    await page.keyboard.press('Tab').catch(() => {});
+    await page.keyboard.press('Tab');
     await sleepRandom(80, 140);
     await page.mouse.click(state.x, state.y);
     try {
@@ -1255,7 +1180,6 @@ async function waitForAiFormJobDropdownReady(page: Page): Promise<void> {
 }
 
 async function waitForAiFormJobSearchResults(page: Page, keyword: string): Promise<void> {
-  // 关键词内联，不能走入参：字符串 pageFunction 收不到，判据恒为真、等待变空转。详见 AGENTS.md。
   await page.waitForFunction(
     `(() => {
       const kw = ${JSON.stringify(keyword)};
@@ -1365,7 +1289,6 @@ export async function selectAiFormJob(page: Page, keyword: string): Promise<stri
   return label;
 }
 
-/** 深度搜索页当前选中的岗位文案（无则「默认」） */
 export async function readAiFormSelectedJobLabel(page: Page): Promise<string> {
   return (await page.evaluate(`(() => {
     const t = (document.querySelector(".job-dropmenu-select .job-main-text")?.textContent ?? "")
@@ -1375,9 +1298,6 @@ export async function readAiFormSelectedJobLabel(page: Page): Promise<string> {
   })()`)) as string;
 }
 
-/**
- * 在深度搜索（aiform）主文档中按姓名打开在线简历预览（与 {@link clickGreetDeepSearch} 同一卡片集合，排除「继续沟通」）。
- */
 export async function openDeepSearchResumePreview(page: Page, target: string): Promise<boolean> {
   const raw = target.trim();
   const targetLiteral = JSON.stringify(raw);

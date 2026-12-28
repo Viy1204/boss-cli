@@ -35,6 +35,7 @@ function fixture(capture, ocrEnabled = false, ocrError) {
   const imports = {
     'node:path': { join },
     '../browser/index.js': {
+      sleepRandom: async () => {},
       withWindowVisible: async (_page, fn) => fn(),
       snapshotBossPageViewport: async () => null,
     },
@@ -68,7 +69,7 @@ function fixture(capture, ocrEnabled = false, ocrError) {
       return imports[specifier];
     },
   });
-  return { state, run: () => exports.runChatActionOnCurrentConversation(page, { action: 'resume' }) };
+  return { state, page, run: (action = 'resume') => exports.runChatActionOnCurrentConversation(page, { action }) };
 }
 
 test('在线简历截图警告必须传给调用者', async () => {
@@ -105,4 +106,21 @@ test('截图失败暴露实际原因且不继续 OCR', async () => {
   const f = fixture({ ok: false, detail: '在线简历 iframe 取不到 boundingBox。' }, true);
   await assert.rejects(f.run(), /取不到 boundingBox/);
   assert.equal(f.state.ocr, 0);
+});
+
+test('附件简历卡片脚本合并换行和制表符，保留字面反斜杠', async () => {
+  const { page, run } = fixture();
+  const normalized = [];
+  const title = { textContent: {
+    replace(pattern, value) {
+      const result = '附件简历\n\t  测试\\s'.replace(pattern, value);
+      normalized.push(result);
+      return result;
+    },
+  } };
+  const friend = { querySelector: () => title, querySelectorAll: () => [{ textContent: '同意', className: 'disabled' }] };
+  const document = { querySelectorAll: () => [{ querySelector: () => friend }] };
+  page.evaluate = script => vm.runInNewContext(script, { document });
+  assert.match(await run('agree-resume'), /已处理/);
+  assert.deepEqual(normalized, ['附件简历 测试\\s']);
 });

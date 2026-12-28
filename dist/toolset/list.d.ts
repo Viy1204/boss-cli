@@ -29,9 +29,7 @@ export type CollectedCandidateList = {
     hasMoreInScroller: boolean;
 };
 export declare function parseChatListTab(raw: string): ChatListTab | null;
-/** Boss 列表容器 `.user-list.b-scroll-stable` 使用 `overflow-y: hidden` 加自绘滚动条，因此用 `overflowY !== "visible"` 识别 */
 export declare const FIND_CHAT_LIST_SCROLLER_JS = "const findChatListScroller = (startEl) => {\n  const first = startEl || document.querySelector(\".geek-item-wrap\") || document.querySelector(\".geek-item\");\n  let node = first ? first.parentElement : null;\n  while (node) {\n    const overflowY = window.getComputedStyle(node).overflowY;\n    if (\n      overflowY !== \"visible\" &&\n      node.scrollHeight > node.clientHeight + 2 &&\n      node.clientHeight > 100\n    ) {\n      return node;\n    }\n    node = node.parentElement;\n  }\n  return null;\n};";
-/** 未读角标解析：数字优先且 >0；否则含「新」至少计 1 */
 export declare const UNREAD_BADGE_COUNT_JS = "const unreadCountFromBadgeText = (badgeText) => {\n  const text = badgeText.replace(/\\s+/g, \" \").trim();\n  const count = parseInt(text.replace(/\\D/g, \"\"), 10) || 0;\n  if (count > 0) return count;\n  return text.includes(\"\u65B0\") ? 1 : 0;\n};";
 export declare function ensureChatListReady(page: Page, filter?: 'all' | 'unread', tab?: ChatListTab): Promise<void>;
 export declare function collectCandidateList(page: Page, mode?: ListFetchMode): Promise<CollectedCandidateList>;

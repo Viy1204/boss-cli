@@ -26,7 +26,6 @@ export type RecommendCandidate = {
   hasHistoryChat: boolean;
   hasViewed: boolean;
 };
-/** 会话内记录：通过 greet 新出现的推荐卡片（以 geekId 识别） */
 const sessionGreetProducedGeekIds = new Set<string>();
 
 const RECOMMEND_CARD_ROOT_SELECTOR = '.candidate-card-wrap:not(.anonymous-geek-guide-card)';
@@ -278,7 +277,6 @@ async function waitForRecommendJobDropdownReady(frame: Frame): Promise<void> {
 }
 
 async function waitForRecommendJobSearchResults(frame: Frame, keyword: string): Promise<void> {
-  // 关键词内联，不能走入参：字符串 pageFunction 收不到，判据恒为真、等待变空转。详见 AGENTS.md。
   await frame.waitForFunction(
     `(() => {
       const kw = ${JSON.stringify(keyword)};
@@ -388,9 +386,6 @@ export async function ensureInRecommendPage(page: Page): Promise<Frame> {
   }
 }
 
-/**
- * 供 `preview` 使用：不导航；若当前主页面不在推荐页或未就绪推荐 iframe，直接抛错。
- */
 export async function assertRecommendPageReady(
   page: Page,
   actionName: string,

@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import { shouldBreakawayFromJob, toWindowsCommandLine } from '../dist/browser/cdp_browser.js';
 
-/** 跑一段代码，跑完把开关环境变量还原成原样。 */
 function withBreakawayEnv(value, fn) {
   const saved = process.env.BOSS_SPAWN_BREAKAWAY;
   try {

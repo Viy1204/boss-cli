@@ -4,8 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  # `gh release create vX.Y.Z` 建的 tag 是服务端 Releases API 建的，不发 push 事件，
-  # 所以只挂 push.tags 时手动建 Release 这条发版路径永远不会触发（实测：v0.6.8 / v0.7.0 零 run）。
   release:
     types: [published]
   workflow_dispatch:
@@ -27,7 +25,6 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
     with:
-      # PR 仍跑三平台（含 macos-15-intel）；发布门禁跳过 macOS 避免托管机池长期排队阻断发版。
       skip_macos: true
 
   publish:
@@ -46,8 +43,6 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           cache: 'npm'
 
-      # npm Trusted Publishing (OIDC) 需要较新的 npm CLI，无需 NPM_TOKEN；
-      # 需在 npmjs.com 包设置中将 Viy1204/boss-cli + tag-publish.yml 绑定为 Trusted Publisher。
       - name: Upgrade npm for OIDC trusted publishing
         run: npm install -g npm@latest
 
@@ -71,8 +66,6 @@ jobs:
             exit 1
           fi
 
-          # 预发布版（0.7.2-rc.1 之类）发到 `next`，不能顶掉 `latest`，
-          # 否则所有 `npm i -g` 的人都会被换成未验证的版本。
           if [[ "$target_version" == *-* ]]; then
             dist_tag="next"
           else
@@ -139,9 +132,6 @@ jobs:
           pkg="$(node -p "require('./package.json').name")"
           npm dist-tag add "${pkg}@${target}" "$dist_tag" --registry=https://registry.npmjs.org/
 
-      # 判据是 `npm publish` / `npm dist-tag add` 的退出码，不是 registry 元数据什么时候可读。
-      # registry 是最终一致的（首发或新包尤其慢），元数据没跟上不代表发布失败，
-      # 所以这里只在「本次真的执行过 publish」时把超时降级成 warning。
       - name: Verify npm dist-tag
         env:
           PUBLISHED_THIS_RUN: ${{ steps.npm_publish.outcome }}
@@ -152,7 +142,6 @@ jobs:
           pkg="$(node -p "require('./package.json').name")"
           encoded="${pkg//\//%2f}"
           for attempt in $(seq 1 12); do
-            # 绕开 CDN 缓存直读 packument，npm view 读到的可能是过期副本
             if doc="$(curl -fsSL -H 'Cache-Control: no-cache' "https://registry.npmjs.org/${encoded}")"; then
               tagged="$(printf '%s' "$doc" | jq -r --arg t "$dist_tag" '.["dist-tags"][$t] // ""')"
               known="$(printf '%s' "$doc" | jq -r --arg v "$target" '.versions | has($v)')"
@@ -176,8 +165,6 @@ jobs:
 
   release:
     needs: publish
-    # release 事件下 Release 已经存在（且可能带人写的说明），重跑 generate-notes 会把它覆盖掉，
-    # 所以这个 job 只服务「先推 tag」那条路径。
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:

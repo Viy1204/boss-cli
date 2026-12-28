@@ -10,7 +10,6 @@ export function parseChatListTab(raw) {
         : null;
 }
 const MAX_LIST_SCROLL_ROUNDS = 300;
-/** Boss 列表容器 `.user-list.b-scroll-stable` 使用 `overflow-y: hidden` 加自绘滚动条，因此用 `overflowY !== "visible"` 识别 */
 export const FIND_CHAT_LIST_SCROLLER_JS = `const findChatListScroller = (startEl) => {
   const first = startEl || document.querySelector(".geek-item-wrap") || document.querySelector(".geek-item");
   let node = first ? first.parentElement : null;
@@ -27,7 +26,6 @@ export const FIND_CHAT_LIST_SCROLLER_JS = `const findChatListScroller = (startEl
   }
   return null;
 };`;
-/** 未读角标解析：数字优先且 >0；否则含「新」至少计 1 */
 export const UNREAD_BADGE_COUNT_JS = `const unreadCountFromBadgeText = (badgeText) => {
   const text = badgeText.replace(/\\s+/g, " ").trim();
   const count = parseInt(text.replace(/\\D/g, ""), 10) || 0;
@@ -393,8 +391,6 @@ export async function runGetCandidateList(opts = {}) {
     const mode = opts.mode ?? { kind: 'window' };
     try {
         return await withBossSessionPage(async (page) => {
-            // 始终加载「全部」列表再在客户端按未读角标过滤：
-            // Boss v10718+ 改版后「未读」筛选 tab 点击失效/筛出空列表，不能依赖平台过滤。
             await ensureChatListReady(page, 'all', opts.tab);
             const collected = await collectCandidateList(page, mode);
             return formatCandidateListOutput(collected, opts);

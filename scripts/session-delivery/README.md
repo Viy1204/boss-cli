@@ -15,7 +15,7 @@
   - `index`：从 `001` 起的零填充序号
   - `timestamp`：建议 ISO 8601，文件名中可去掉 `:`（如 `20260312T190449443Z`）
   - `request_id`：本次请求唯一 ID（UUID 等）
-- 若缺少 `timestamp` 或 `request_id`：退化为 `[index].json`（如 `001.json`）
+- 仅有请求 ID 时使用 `[index]_[request_id].json`，无 ID 时使用 `[index].json`。
 
 ## 单个 JSON 核心字段
 
@@ -33,8 +33,8 @@
 
 ## 会话级约束（交付前自检）
 
-- 同一 session 内：**对话不少于五轮**。脚本默认将「一轮」计为 **一条 user 消息**（在**该次请求**的 `messages` 里统计）；若你的数据是「一条记录里带完整多轮上下文」，请改用 `--min-user-messages` 或拆分多条文件。
-- 模型以 **Claude Sonnet / Opus 4.6** 为主时，可用 `--model-pattern` 过滤文件名或元数据。
+- `validate` 默认按每个会话目录中的 JSON 文件计数，`--min-interactions` 默认为 5。`--min-user-messages` 额外检查最后一个 JSON 中的 user 消息数。
+- `export --model-pattern` 按记录的 model 字段过滤。
 
 ## 使用脚本整理
 
@@ -42,7 +42,7 @@
 # 从 JSON 数组文件导出（每元素为一条原始调用记录，需含或可解析出 session_id）
 node scripts/session-delivery/normalize.mjs export --input ./raw-logs.json --out ./out
 
-# 仅打包已有符合规范的目录
+# 校验已有目录
 node scripts/session-delivery/normalize.mjs validate --root ./out --min-interactions 5
 ```
 

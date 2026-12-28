@@ -1,16 +1,11 @@
 import { PROBE_LOGIN_POLL_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
-/** Boss 直聘首页 */
 export const BOSS_ZHIPIN_HOME = 'https://www.zhipin.com/';
-/** 默认落地页（杭州 SEO 首页）；CLI 等未配置环境变量时使用 */
 export const BOSS_DEFAULT_LANDING_URL = 'https://www.zhipin.com/hangzhou/?seoRefer=index';
-/** 沟通页（登录成功后的典型落地页之一） */
 export const BOSS_CHAT_INDEX_URL = 'https://www.zhipin.com/web/chat/index';
-/** 尚未有可用的浏览器会话时的提示文本（供工具抛错复用）。 */
 export function createWaitManualLoginRequiredText(action) {
     return `浏览器尚未初始化，无法${action}。请先运行 boss login 并在浏览器中完成登录。`;
 }
-/** 当前 URL 是否属于 Boss 直聘站点（hostname 含 `zhipin.com`）；`about:blank` / 空 / 非法视为否 */
 export function isBossZhipinSiteUrl(url) {
     if (!url || url === 'about:blank') {
         return false;
@@ -23,7 +18,6 @@ export function isBossZhipinSiteUrl(url) {
         return false;
     }
 }
-/** 当前 URL 是否为沟通页 `/web/chat/index`（允许带 query） */
 export function isBossChatIndexUrl(url) {
     try {
         const u = new URL(url);
@@ -37,11 +31,6 @@ export function isBossChatIndexUrl(url) {
         return false;
     }
 }
-/**
- * 是否已经位于 Boss 已登录主壳页（pathname 以 `/web/chat/` 开头）。
- * 当前已知主壳页：`/web/chat/index`、`/web/chat/recommend`、`/web/chat/aiform`、`/web/chat/job/list`。
- * 它们共享同一套侧栏 `.menu-list`，校验登录态时不必再额外跳回 `/web/chat/index`。
- */
 export function isBossChatShellUrl(url) {
     try {
         const u = new URL(url);
@@ -55,7 +44,6 @@ export function isBossChatShellUrl(url) {
         return false;
     }
 }
-/** 未登录时常见跳转：如 `https://www.zhipin.com/web/user/?ka=bticket` */
 export function isWebUserLoginUrl(url) {
     try {
         const u = new URL(url);
@@ -68,10 +56,6 @@ export function isWebUserLoginUrl(url) {
         return false;
     }
 }
-/**
- * 必须在页面里执行的探测脚本（纯字符串）。
- * `tsx`/esbuild 转译 `page.evaluate(() => { ... })` 时可能注入 `__name(...)`，序列化到浏览器后会报 `__name is not defined`。
- */
 const PROBE_LOGGED_IN_SIGNALS_SCRIPT = `(() => {
   function isNick(t) {
     const s = t.replace(/\\s+/g, " ").trim();
@@ -125,14 +109,6 @@ const PROBE_LOGGED_IN_SIGNALS_SCRIPT = `(() => {
 async function probeLoggedInSignals(page) {
     return (await page.evaluate(PROBE_LOGGED_IN_SIGNALS_SCRIPT));
 }
-/**
- * 根据当前页判断是否已登录（不导航）。
- *
- * **已登录（true）**：检测到顶栏昵称、或「退出登录」/logout 等信号。
- * 会短轮询等待 SPA 渲染，避免 `goto` 后立即读静态 HTML 误判。
- *
- * **未登录（false）**：`/web/user/` 登录流 URL、顶栏出现「我要登录」入口、且轮询结束仍无昵称/退出类信号。
- */
 export async function probeLoggedInFromPage(page) {
     const url = page.url();
     if (!url || url === 'about:blank') {
@@ -156,7 +132,6 @@ export async function probeLoggedInFromPage(page) {
     }
     return { loggedIn: false, url };
 }
-/** 沟通页且已登录（与 {@link probeLoggedInFromPage} 一致）。 */
 export async function probeBossChatIndexLoggedIn(page) {
     const url = page.url();
     if (!isBossChatIndexUrl(url)) {

@@ -1,49 +1,6 @@
 # Boss 反自动化检测：防御策略文档
 
-## 2026-07-16 baseline review
-
-- Captured snapshot: `docs/research/boss-online-js/2026-07-16`.
-- Boss index changed from `v10723` to `v10741`; Boss bundle changed from `v6232` to `v6237`; Zhipin sign changed from `v5310` to `v5312`.
-- `risk-detection.js` is byte-for-byte identical to the 2026-07-15 copy after normalizing the `v10723`/`v10741` path. The configured high-risk pattern counts are unchanged, so the existing `*zhipin-boss*risk-detection*` request block remains valid.
-- Zhipin sign `iframe-core.7fa9fa18.js` is unchanged after version-path normalization. The sign `vendors~app` and `app` files were rebundled with new names and hashes, but no new entry-page security host was introduced.
-- Shared Warlock, APM, MQTT, and browser-check assets kept their previous hashes. `src/common/boss_availability.ts` was updated to the new entry URLs and guarded hashes; no `boss_page_guards.ts` strategy change is required.
-
-## 2026-07-15 baseline review
-
-- Captured snapshot: `docs/research/boss-online-js/2026-07-15`.
-- Boss index changed from `v10718` to `v10723`; Boss bundle changed from `v6230` to `v6232`; Zhipin sign changed from `v5309` to `v5310`.
-- `risk-detection.js` is byte-for-byte identical after normalizing its version path, and all configured high-risk pattern counts are unchanged.
-- The sign vendor and iframe-core files are byte-for-byte unchanged. The sign app is byte-for-byte identical after normalizing its version and build hashes, so no new anti-debug or fingerprinting behavior was introduced.
-- Bundle chunk `270.js` only changes empty job-list initialization. It adds no strings or high-risk pattern hits; all other bundle chunks are unchanged.
-- Same-URL hash changes: 0. Existing version-independent request guards still cover the observed security scripts, report endpoints, and risk-navigation paths.
-- `src/common/boss_availability.ts` was updated to the new entry URLs and guarded hashes. No page-guard strategy change is required.
-
-## 2026-07-14 baseline review
-
-- Captured snapshot: `docs/research/boss-online-js/2026-07-14`.
-- Boss index changed from `v10687` to `v10718`; Boss bundle changed from `v6214` to `v6230`; Zhipin sign stayed `v5309`.
-- The change is a cosmetic webpack re-bundle of the boss-index scripts (module split + variable renames). `risk-detection.js` string literals are identical (591/591, differing only in its self-referential version URL) and all 10 regexes are unchanged; the risk-pattern category counts match the 2026-07-13 baseline exactly. No new anti-debug / fingerprinting was introduced.
-- Same-URL hash changes: 0 (all sign, warlock, patas, mqtt, browser-check scripts unchanged). Only version-bumped boss-index and boss-bundle entry scripts moved.
-- `src/common/boss_availability.ts` was updated with the new Boss index and bundle entry scripts plus guarded hashes.
-- `src/common/boss_page_guards.ts` request guards use version-independent wildcards and still cover the observed risk/security/report URLs in this snapshot.
-
-## 2026-07-13 baseline review
-
-- Captured snapshot: `docs/research/boss-online-js/2026-07-13`.
-- Boss index changed from `v10641` to `v10687`; Boss bundle changed from `v6202` to `v6214`; Zhipin sign stayed `v5309`.
-- Same-URL hash changes: 0. Risk pattern categories matched the 2026-07-09 baseline.
-- `src/common/boss_availability.ts` was updated with the new Boss index and bundle entry scripts plus guarded hashes.
-- Availability checks now resolve versioned entry scripts by stable script identity before hashing, so a version-directory or chunk-fingerprint change no longer disables the CLI by itself.
-- Runtime commands do not run the online availability check automatically; use it only for release review or manual diagnostics to avoid extra Boss entry-page requests during normal operation.
-- `src/common/boss_page_guards.ts` request guards still cover the observed risk/security/report URLs in this snapshot.
-
-## 2026-07-09 baseline review
-
-- Captured snapshot: `docs/research/boss-online-js/2026-07-09`.
-- Boss index changed from `v10609` to `v10641`; Boss bundle stayed `v6202`; Zhipin sign stayed `v5309`.
-- Same-URL hash changes: 0. Risk pattern categories matched the 2026-07-08 baseline.
-- `src/common/boss_availability.ts` was updated with the new Boss index entry scripts and guarded hashes.
-- `src/common/boss_page_guards.ts` request guards still cover the observed risk/security/report URLs in this snapshot.
+历次审查记录见 [按日期归档的分析](research/boss-online-js/)，当前核验版本见 [boss_availability.ts](../src/common/boss_availability.ts)。下文的平台观测限采样当时。
 
 ## 概述
 
@@ -52,7 +9,7 @@ Boss 直聘的前端安全体系由多个检测模块组成，在 CDP 控制的�
 1. **第一部分（§一）**：单独梳理 Boss 的**反调试 / 反 DevTools 行为**——这是当前最容易被用户手动触发、也是历史上踩坑最多的检测面。
 2. **第二部分（§二）**：按风险面从高到低梳理 Boss 前端的所有检测/上报模块，**主包**（最危险、是反调试和跳转触发的总入口）放在最前。
 
-后续章节描述当前已落地的三层防御措施、完整执行时序、未实现的补强策略、涉及修改的文件以及可调环境变量。
+后续章节描述当前已落地的三层防御措施、维护建议和可调环境变量。
 
 ---
 
@@ -592,49 +549,9 @@ recommend / chat 等命令的输出，对 agent / 脚本调用方零侵入）。
 
 ---
 
-## 四、完整执行时序
+启动与导航条件以[会话管理](browser-session.md)为准。
 
-每次命令执行时，`withBossSessionPage()` 按以下顺序建立防线：
-
-```text
-1. ensureBrowserSession()
-   → 连接/复用 Chrome 实例（固定端口 53470）
-
-2. page.bringToFront()
-   → 激活当前页
-
-3. page.evaluateOnNewDocument(伪装脚本)
-   → 注入浏览器指纹伪装 + 关闭/跳转阻止 + console 反调试对抗
-
-4. page.createCDPSession()
-   → 建立 CDP 会话
-
-5. Network.setCacheDisabled(true)
-   → 禁用 HTTP 缓存
-
-6. Fetch.enable(patterns)
-   → 注册安全脚本 / 上报 / 风控跳转三组 URL pattern 拦截规则
-
-7. Fetch.requestPaused listener
-   → 安全脚本/风险跳转立即 fail，上报请求返回 204
-
-8. page.goto(https://www.zhipin.com/web/chat/index)
-   → 强制导航，此时：
-     - 页面级伪装已在新文档脚本执行前注册（第二层）
-     - 安全模块的 <script> / wasm 请求被 CDP 拦截（第三层）
-     - 任何页面内触发的关闭/跳转被伪装脚本阻止（第二层）
-     - 缓存已禁用，不会出现 304 绕过（第三层）
-
-9. ensureMenuListStableAfterLoad()
-   → 等侧栏加载稳定
-
-10. callback(page)
-   → 执行具体命令逻辑（list / chat 等）
-```
-
----
-
-## 五、已落地策略与后续可行策略
+## 四、已落地策略与后续可行策略
 
 以下策略按优先级排序；除"已实现"外，均需要实测验证，避免引入新的指纹或破坏业务脚本。
 
@@ -766,24 +683,13 @@ BOSS_BROWSER_ALLOW_VERBOSE_CONSOLE=true
 
 ---
 
-## 六、涉及修改的文件
-
-| 文件 | 修改内容 |
-|------|---------|
-| `src/browser/cdp_browser.ts` | 固定远程调试端口 53470；移除 `--enable-automation`；`--js-flags=--noexpose_wasm` 改为**仅在 `BOSS_BROWSER_DISABLE_WASM=true` 时**附加 |
-| `src/common/boss_page_guards.ts` | 页面预注入脚本（prototype 入口 + 原生 toString 包装 + Location.href setter 拦截 + console 反调试对抗）；CDP `Fetch.enable` 安全脚本 / 风控跳转 / 上报多组拦截 |
-| `src/browser/browser_session.ts` | 在每次连接 / 选页后调用 `installBossBrowserPageGuards` / `installBossPageGuards` |
-
----
-
-## 七、可调环境变量
+## 五、可调环境变量
 
 | 变量 | 默认值 | 作用 |
 |------|--------|------|
 | `BOSS_BROWSER_DISABLE_WASM` | `false` | 设为 `true`/`1` 时附加 `--js-flags=--noexpose_wasm`，但会让 `WebAssembly` 全局缺失，本身就是强自动化指纹，仅特殊场景手动启用 |
 | `BOSS_BROWSER_DISABLE_JS` | `false` | 完全禁用页面 JavaScript（适配极端场景） |
 | `BOSS_BROWSER_HEADLESS` | `false` | 启用无头模式 |
-| `BOSS_CLI_NO_AGENT_OVERLAY` | `false` | 关闭顶部操作指示条 |
 | `BOSS_BROWSER_ALLOW_CONSOLE_CLEAR` | `false` | 允许页面调用 `console.clear()` 清空控制台 |
 | `BOSS_BROWSER_ALLOW_VERBOSE_CONSOLE` | `false` | 允许 `console.log` 等方法把对象原样交给 V8 inspector（恢复对象树展开 UX，但会重新被时间差 DevTools 探测命中） |
 | `BOSS_BROWSER_ALLOW_RISK_NAV` | `false` | 完全不拦截风控/验证页跳转，也不跳回沟通页。排查"页面持续刷新"时用它看 Boss 到底要求什么（多半是滑块验证）；人工过完验证再关掉 |

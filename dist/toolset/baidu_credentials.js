@@ -1,8 +1,5 @@
 import { getUserEnvPathForBaidu, writeBaiduCredentialsToUserEnv } from '../common/baidu_user_env.js';
 import { clearBaiduTokenCache } from '../ocr/baidu_ocr.js';
-/**
- * 隐藏命令：将百度 OCR 的 API Key / Secret 写入 ~/.boss-cli/.env，并更新当前进程环境变量。
- */
 export function implSetBaiduCredentials(apiKey, secretKey) {
     const ak = apiKey.trim();
     const sk = secretKey.trim();

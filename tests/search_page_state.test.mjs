@@ -35,7 +35,6 @@ test('指定岗位没有真正生效时必须拒绝，不能忽略等待失败',
   await assert.rejects(selectNormalSearchJob(fixture({ chosen: '动画师' }), '动画师'), /岗位|职位/);
 });
 
-
 test('tooltip浮层副本不应改变完整work和education语义资料', async () => {
   const company = { textContent: '完整公司名称' };
   const role = { textContent: '完整岗位名称' };
@@ -64,8 +63,6 @@ test('tooltip浮层副本不应改变完整work和education语义资料', async 
   assert.notEqual(changed[0].work[0], after[0].work[0]);
   assert.notEqual(changed[0].education, after[0].education);
 });
-
-
 
 function pageFixture({ job = '不限职位', keyword = '', city = '深圳', loading = false, hiddenLoaderParent = false } = {}) {
   const state = { job, keyword, city, loading, signature: '工程师', empty: false, noCards: false, idleCalls: 0, polled: [], pagePath: '/web/chat/search' };
@@ -169,7 +166,6 @@ test('仅异步资料变化不能代替精确结果响应', async () => {
   assert.equal(f.handlers.size, 0);
 });
 
-
 test('清空后仍有学历筛选时不能继续输出搜索结果', async () => {
   const document = { querySelector: selector => selector === '.degree-ui .degree-item.active' ? { textContent: '本科及以上' } : null,
     querySelectorAll: () => [],
@@ -213,7 +209,6 @@ test('进入主壳的非动画DOM等待在隐藏页面采用数值polling', asyn
   assert.deepEqual(seen, [100, 100]);
 });
 
-
 test('没有卡片且没有可见empty提示不能成功', async () => {
   const f = pageFixture(); f.state.noCards = true;
   await assert.rejects(settleNormalSearchFrame(f.page, {}, 'results'), /搜索/);
@@ -223,7 +218,6 @@ test('明确可见empty提示允许空搜索结果', async () => {
   const f = pageFixture(); f.state.noCards = true; f.state.empty = true;
   assert.equal(await settleNormalSearchFrame(f.page, {}, 'results'), f.frame);
 });
-
 
 test('从职位页进入搜索仅点击已观测侧栏，不goto重载主壳', async () => {
   const f = pageFixture(); f.state.pagePath = '/web/chat/job/list';
@@ -243,7 +237,6 @@ test('明确选岗请求的encryptJobId必须与最终结果jobId一致', async 
   assert.equal((await runKeywordSearch(f.page, f.frame, '动捕精修', { job: '资深动画师' })).frame, f.frame);
 });
 
-
 test('重复同岗位搜索每次先不限再选目标，绑定新请求而不沿用缓存ID', async () => {
   const f = pageFixture({ job: '资深动画师' });
   const choices = [];
@@ -262,7 +255,6 @@ test('重复同岗位搜索每次先不限再选目标，绑定新请求而不�
   assert.deepEqual(choices, ['不限职位', '资深动画师', '不限职位', '资深动画师']);
 });
 
-
 test('两次相同默认搜索仍各自触发并绑定新响应，允许ID列表不变', async () => {
   const f = pageFixture({ keyword: '动捕精修' });
   let requests = 0;
@@ -279,13 +271,11 @@ test('输入框已有同词但没有本次有效响应仍须拒绝', async () =>
   await assert.rejects(runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位' }), /绑定|响应/);
 });
 
-
 test('初始搜索form有控件但尚无卡片或empty时必须允许执行查询', async () => {
   const f = pageFixture(); f.state.noCards = true;
   assert.equal(await ensureInNormalSearchPage(f.page), f.frame);
   assert.equal(f.state.keyword, '');
 });
-
 
 test('合法初始form随后仍能触发绑定查询并进入结果阶段', async () => {
   const f = pageFixture(); f.state.noCards = true;
@@ -299,7 +289,6 @@ test('业务空结果不能把尚未查询的使用说明form当作结果已应�
   f.state.onEnter = () => emitResult(f, { count: 0 });
   await assert.rejects(runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位' }), /搜索/);
 });
-
 
 test('新搜索初始化失败后旧快照不能再通过沟通校验', async () => {
   const f = pageFixture({ keyword: '已有关键词' });
@@ -567,7 +556,6 @@ test('runKeywordSearch 校验 viewResume=1 与 exchangeResume=1，runNormalSearc
     });
   };
 
-  // 缺参数时拒绝
   f.state.onEnter = () => emitWithParams('');
   await assert.rejects(
     runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: true }),
@@ -578,9 +566,7 @@ test('runKeywordSearch 校验 viewResume=1 与 exchangeResume=1，runNormalSearc
     runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeColleagueExchange: true }),
     /响应|绑定|参数/,
   );
-  // 齐全时通过并回显
   f.state.onEnter = () => emitWithParams('&viewResume=1&exchangeResume=1');
-  // Note: selectNormalSearchExclusions uses HTMLElement instanceof check, so use El-compatible instances in vm
   f.doc.querySelector = sel => {
     if (sel === 'label[ka="search_change_view_resume"]') return viewLabel;
     if (sel === 'label[ka="search_change_exchange_resume"]') return exchangeLabel;
@@ -663,7 +649,6 @@ test('runKeywordSearch 未要求排除时拒绝 viewResume=1；runNormalSearch �
     });
   };
 
-  // 未要求排除时，拒绝 viewResume=1 / exchangeResume=1
   f.state.onEnter = () => emitWithParams('&viewResume=1');
   await assert.rejects(
     runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: false }),
@@ -674,14 +659,12 @@ test('runKeywordSearch 未要求排除时拒绝 viewResume=1；runNormalSearch �
     runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeColleagueExchange: false }),
     /响应|绑定/,
   );
-  // 显式为 0 或省略时允许
   f.state.onEnter = () => emitWithParams('&viewResume=0&exchangeResume=0');
   assert.equal(
     (await runKeywordSearch(f.page, f.frame, '动捕精修', { job: '不限职位', excludeViewed: false, excludeColleagueExchange: false })).frame,
     f.frame,
   );
 
-  // runNormalSearch 采集快照前若要求的复选框取消勾选，必须拒绝创建快照
   f.state.onEnter = () => emitWithParams('&viewResume=1');
   const origEval = f.frame.evaluate;
   f.frame.evaluate = async script => {
@@ -706,7 +689,6 @@ test('runKeywordSearch 未要求排除时拒绝 viewResume=1；runNormalSearch �
   );
   assert.equal(f.window.__bossCliSearchSnapshot, undefined);
 
-  // runNormalSearch 未要求的复选框被意外勾选，也必须拒绝创建快照
   viewInput.checked = false;
   exchangeInput.checked = false;
   f.state.onEnter = () => emitWithParams('');

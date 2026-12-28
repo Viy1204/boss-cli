@@ -1,4 +1,3 @@
-/** 业务实现聚合出口：impl* 供 CLI 与其它模块调用 */
 import { runLogin } from './login.js';
 import {
   CHAT_LIST_TABS,

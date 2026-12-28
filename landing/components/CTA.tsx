@@ -11,15 +11,15 @@ export default function CTA() {
           </p>
           <div className="flex flex-wrap gap-3">
             <a
-              href="https://www.npmjs.com/package/@joohw/boss-cli"
+              href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork"
               target="_blank"
               rel="noopener noreferrer"
               className="px-6 py-2.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-semibold rounded-md transition-colors"
             >
-              npm install -g @joohw/boss-cli@latest
+              npm install -g @viyzhu/boss-cli-fork@latest
             </a>
             <a
-              href="https://github.com/joohw/boss-cli"
+              href="https://github.com/Viy1204/boss-cli"
               target="_blank"
               rel="noopener noreferrer"
               className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-sm font-medium rounded-md transition-colors"

@@ -24,7 +24,6 @@ export function getPackageMeta(): { name: string; version: string } {
   return { name, version };
 }
 
-/** 比较 semver x.y.z（忽略预发布标签，仅比较主版本段） */
 export function compareSemver(a: string, b: string): number {
   const core = (s: string) => s.split('-')[0] ?? '';
   const pa = core(a).split('.').map((x) => parseInt(x, 10));

@@ -8,7 +8,6 @@ const HEADLESS_UA =
 const HEADFUL_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
 
-/** 跑一段代码，跑完把两个环境变量还原成原样。 */
 function withEnv(vars, fn) {
   const names = ['BOSS_BROWSER_HEADLESS', 'RECRUIT_BROWSER_HIDDEN'];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
@@ -71,11 +70,9 @@ test('probeRemoteHeadless 按 /json/version 的 UA 判模式', async (t) => {
   serve({ 'User-Agent': HEADFUL_UA });
   assert.equal(await probeRemoteHeadless(1), false);
 
-  // 没有 UA 字段：判不出来，不能瞎猜
   serve({});
   assert.equal(await probeRemoteHeadless(1), null);
 
-  // 端口没人应答 / 非 200：视为没有实例在跑
   serve({}, false);
   assert.equal(await probeRemoteHeadless(1), null);
 

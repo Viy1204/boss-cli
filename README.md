@@ -7,7 +7,7 @@
 
 boss-cli 通过 Puppeteer 和 CDP 驱动本机浏览器，操作 BOSS 直聘招聘端。你可以读取聊天列表、候选人摘要、推荐和搜索结果，收藏人选留待跟进，按需保存在线简历截图，也可以向已确认的候选人发送消息或打招呼。它输出纯文本，不内置对话式 Agent，也不提供 JSON 输出参数。
 
-当前源码版本为 **0.8.8**。本版新增收藏、列出收藏与取消收藏，并修正预览提示及 OCR 失败时的截图路径输出，详见 [CHANGELOG.md](./CHANGELOG.md) 和 [0.8.8 正式版](https://github.com/Viy1204/boss-cli/releases/tag/v0.8.8)。本 fork 同时维护搜索条件与结果校验、搜索池候选人定位、浏览器跨命令复用、验证页循环中止和简历截图等行为。平台页面、账号权限和额度仍决定命令能否执行。
+源码版本见 [package.json](./package.json)，发布记录见 [CHANGELOG.md](./CHANGELOG.md)。平台页面、账号权限和额度决定命令能否执行。
 
 ## 和招聘工具链的关系
 
@@ -157,7 +157,7 @@ boss preview '张**' --index 2
 
 ### 5. 收藏人选并留待跟进
 
-0.8.8 起支持收藏、列出收藏与取消收藏。先运行带关键词的 `boss search` 或 `boss recommend`，核对输出中的人选。下面以刚读列表的第 2 人为例。
+先运行带关键词的 `boss search` 或 `boss recommend`，核对输出中的人选。下面以刚读列表的第 2 人为例。
 
 ```bash
 boss favorite --index 2
@@ -191,12 +191,12 @@ boss shutdown
 
 | 命令 | 行为与前提 |
 | --- | --- |
-| `boss list [--unread]` | 读取全部或未读聊天列表 |
+| `boss list [--unread] [--all \| --limit <数量>] [--tab <全部\|新招呼\|沟通中\|已约面>]` | 默认读取「全部」首屏。`--all` 与 `--limit` 互斥，扩展读取后再筛选未读。跨页或其他分类的编号不能直接用于 `chat`，须重新核对当前窗口与姓名 |
 | `boss chat <姓名> [--strict]` | 打开已有会话，默认包含匹配，`--strict` 精确匹配；输出摘要和当前已加载消息 |
 | `boss chat [姓名] --index <序号> [--unread] [--strict]` | 按聊天列表序号打开会话，提供姓名时同时校验姓名 |
 | `boss recommend [岗位关键字]` | 进入推荐页，可按岗位关键字切岗，读取推荐列表 |
 | `boss search [关键词] [筛选参数]` | 进入搜索页，显式提供关键词才查询并输出本轮结果 |
-| `boss preview <姓名>` / `boss preview [姓名] --index <序号>` | 推荐页按姓名或序号定位，搜索池另须原序号和 `--snapshot-ref <引用>`，预览在线简历并保存截图，消耗平台查看额度 |
+| `boss preview <姓名>` / `boss preview [姓名] --index <序号>` | 推荐页按姓名或序号定位，搜索池使用 `boss preview [姓名] --index <序号> --snapshot-ref <引用>`，预览在线简历并保存截图，消耗平台查看额度 |
 | `boss action resume` | 在当前候选人会话打开在线简历并保存截图，受平台权限与额度限制 |
 | `boss action history` | 在当前候选人会话读取“同事沟通”和“我的沟通”记录 |
 | `boss favorite --list` | 进入互动页并刷新「收藏牛人」，读取平台当前已加载收藏列表，创建独立序号快照 |
@@ -243,7 +243,7 @@ boss greet --index N --snapshot-ref REF
 - 快照绑定平台候选人标识、原卡片对象、除活跃文案外的完整资料和列表顺序。允许列表末尾追加新卡片和平台移除其他已沟通卡片，但存活卡片换序、目标卡片移出、身份重复、资料变化、DOM 全量重建或过期后会停止，须重新搜索。该标识不承诺跨平台或永久稳定。
 - 关键词和 `--index` 同时提供时，必须指向同一张卡片。
 - 正式执行优先使用账号权益（兼容 VVIP/VIP/通用标题），会先关闭 `.dialog-lib-resume` 详情抽屉再点击卡片沟通按钮，并在确认前自动取消勾选默认开聊职位。仅在弹层明确显示权益不足且确认不可用时，才切换并验证畅聊卡模式。切换开聊模式会影响后续平台操作。
-- `--dry-run` 仅支持搜索池，会点击沟通入口，仅在确认层和取消按钮均可唯一核实时点一次取消，确认弹层消失后才通过。取消不可用、弹层不明或等待超时均以失败退出，不点最终确认，也不修改持久开聊模式。推荐页不支持此参数。入口点击后若没有弹层，须人工核对平台状态，不能保证没有直接发送。
+- `--dry-run` 仅支持搜索池。检测到单在线职位、默认职位记忆或已在沟通等直发风险时提前停止。通过检查后会点击沟通入口，仅在确认层和取消按钮均可唯一核实时点一次取消，确认弹层消失后才通过。取消不可用、弹层不明或等待超时均以失败退出，不点最终确认，也不修改持久开聊模式。推荐页不支持此参数。入口点击后若没有弹层，须人工核对平台状态，不能保证没有直接发送。
 - 提交确认不可撤回。命令退出成功或弹层关闭，只能说明已提交确认，不证明已发送或实际扣费。核对平台会话和额度后再登记结果，结果不明时不要自动补发。
 
 ### 会话与版本管理
@@ -300,7 +300,7 @@ CLI 会核对本次关键词、岗位响应和当前卡片的候选人标识顺�
 
 ## 配置与本地数据
 
-可将配置放在 `~/.boss-cli/.env`，每行写一个 `KEY=VALUE`。程序也读取当前工作目录的 `.env`。不要把含密钥或候选人数据的文件提交到仓库。
+可将配置放在 `~/.boss-cli/.env`，每行写一个 `KEY=VALUE`。入口依次加载用户和工作目录的 `.env`，已有环境变量优先，同名键先加载的值优先。不要把含密钥或候选人数据的文件提交到仓库。
 
 | 配置 | 用途 |
 | --- | --- |
@@ -363,43 +363,19 @@ boss search "TypeScript" --city 深圳
 git clone https://github.com/Viy1204/boss-cli.git
 ```
 
-进入仓库目录。
-
 ```bash
 cd boss-cli
-```
-
-安装依赖。
-
-```bash
 npm ci
-```
-
-编译 TypeScript。
-
-```bash
-npm run build
-```
-
-检查本地 CLI 的帮助输出。
-
-```bash
-node dist/cli/index.js --help
-```
-
-运行测试。
-
-```bash
 npm test
 ```
 
-`npm run build` 编译到 `dist/`，`npm test` 先构建再运行 `tests/*.test.mjs`。`npm run dev` 构建后进入开发交互模式，输入 `exit` 或 `quit` 退出。
+`npm test` 会构建到已跟踪的 `dist/`，使用已有 TypeScript 开发依赖执行注释检查 `node scripts/check-comments.mjs` 和 `tests/*.test.mjs`（含命令文档契约与固定种子回归）。CI 构建后会检查分发目录，请连同源码提交全部变更及新增产物。需离线隔离时请使用 [verify](./.claude/skills/verify/SKILL.md)，在临时副本构建并检查网络与浏览器记录。`npm run dev` 构建后进入开发交互模式，输入 `exit` 或 `quit` 退出。
 
 协作约定见 [AGENTS.md](./AGENTS.md)，页面与命令位置要求见 [docs/boss-url-map.md](./docs/boss-url-map.md)。
 
 发布工作流是 [.github/workflows/tag-publish.yml](./.github/workflows/tag-publish.yml)，支持推送 `v*` 标签、发布 GitHub Release 和手动触发。它从 `package.json` 读取包名，发布本 fork 的 npm 包；预发布版本使用 `next`，正式版本使用 `latest`。先推送标签可由工作流生成 Release。
 
-npm 发布依赖仓库 Secret `NPM_TOKEN`。缺少该 Secret 时，工作流会打印 `NPM_TOKEN secret is missing; skipping publish.` 并跳过 npm 发布；已有同版本也跳过发布。工作流成功不代表 npm 一定产生了新版本，维护者须检查发布步骤和 dist-tag。
+npm 发布使用 OIDC Trusted Publishing，须在 npm 绑定本仓库与 `tag-publish.yml`。已有版本会跳过重复发布，仍须核对 dist-tag。
 
 ## 许可与反馈
 

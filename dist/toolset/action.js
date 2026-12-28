@@ -18,9 +18,6 @@ function ensureInCandidateChat(page, actionLabel) {
         }
     })();
 }
-/**
- * 在聊天页右侧操作区执行「不合适」：该入口依赖 hover 后才响应真实点击，先派发 hover 再点一次。
- */
 async function markCandidateNotFitWithoutReason(page) {
     await ensureInCandidateChat(page, '不合适');
     const hovered = (await page.evaluate(`(() => {
@@ -72,7 +69,6 @@ async function markCandidateNotFitWithoutReason(page) {
     await sleepRandom(320, 780);
     return '已点击「不合适」。';
 }
-/** 在聊天页右侧操作区点击「换微信」。 */
 async function runExchangeWechat(page) {
     await ensureInCandidateChat(page, '换微信');
     const availability = (await page.evaluate(`(() => {
@@ -159,10 +155,6 @@ async function runExchangeWechat(page) {
     await sleepRandom(320, 780);
     return '已点击「换微信」并在弹窗中确认。';
 }
-/**
- * 在聊天页左侧工具栏点击「求简历」，并在确认弹窗中点「确定」。
- * 平台规则：双方需各至少发送一条消息后该入口才可点；否则按钮为禁用态。
- */
 export async function runRequestAttachmentResume(page) {
     await ensureInCandidateChat(page, '求简历');
     const availability = (await page.evaluate(`(() => {
@@ -249,9 +241,6 @@ export async function runRequestAttachmentResume(page) {
     await sleepRandom(320, 780);
     return '已点击「求简历」并在弹窗中确认（将发送默认话术「方便发一份你的简历过来吗？」）。';
 }
-/**
- * 在聊天页通过「更多 -> 备注」更新候选人备注，并点击确认保存。
- */
 async function updateCandidateRemark(page, remarkText) {
     const nextRemark = remarkText.trim();
     if (!nextRemark) {
@@ -327,11 +316,6 @@ async function updateCandidateRemark(page, remarkText) {
     await sleepRandom(120, 260);
     await page.type(textareaSel, nextRemark, { delay: 24 });
     await sleepRandom(200, 360);
-    /**
-     * ⚠️ 选择器和期望值必须**内联**：字符串形式的 pageFunction 收不到入参，
-     * 求值结果是个函数对象（真值），下面那句「备注输入未生效」的校验就永远不会触发。
-     * 详见 AGENTS.md。
-     */
     const filledOk = (await page.evaluate(`(() => {
       const el = document.querySelector(${JSON.stringify(textareaSel)});
       if (!(el instanceof HTMLTextAreaElement)) return false;
@@ -369,56 +353,47 @@ async function updateCandidateRemark(page, remarkText) {
     await sleepRandom(220, 580);
     return `已更新备注: ${nextRemark}`;
 }
-/**
- * 对方「附件简历」确认卡片上点击「同意」。
- * 对应按钮 disabled 时视为已处理。
- */
 async function runIncomingResumeCardAction(page, which) {
     await ensureInCandidateChat(page, '附件简历处理');
     await sleepRandom(200, 550);
-    const result = (await page.evaluate((w) => {
-        function norm(v) {
-            return (v ?? "").replace(/\\s+/g, " ").trim();
+    const result = (await page.evaluate(`((w) => {
+    function norm(v) {
+      return (v ?? "").replace(/\\s+/g, " ").trim();
+    }
+    function isDisabledBtn(el) {
+      const cls = el.className ?? "";
+      if (/disabled|forbid|ban/i.test(cls)) return true;
+      if (el.getAttribute("disabled") !== null) return true;
+      const st = window.getComputedStyle(el);
+      return st.pointerEvents === "none" || Number(st.opacity) < 0.35;
+    }
+    function matchesLabel(t, mode) {
+      if (mode === "agree") {
+        return t === "同意" || t.indexOf("同意") === 0;
+      }
+      return t === "拒绝" || t.indexOf("拒绝") === 0;
+    }
+    const items = Array.from(document.querySelectorAll(".chat-message-list .message-item"));
+    for (let i = items.length - 1; i >= 0; i--) {
+      const friend = items[i].querySelector(".item-friend");
+      if (!friend) continue;
+      const title = norm(friend.querySelector(".message-card-top-title")?.textContent);
+      if (!title || title.indexOf("附件简历") === -1) continue;
+      const buttons = friend.querySelectorAll(".message-card-buttons .card-btn");
+      for (let j = 0; j < buttons.length; j++) {
+        const btn = buttons[j];
+        const t = norm(btn.textContent);
+        if (!matchesLabel(t, w)) continue;
+        if (isDisabledBtn(btn)) {
+          return { kind: "already_handled", which: w };
         }
-        function isDisabledBtn(el) {
-            const cls = el.className ?? "";
-            if (/disabled|forbid|ban/i.test(cls))
-                return true;
-            if (el.getAttribute("disabled") !== null)
-                return true;
-            const st = window.getComputedStyle(el);
-            return st.pointerEvents === "none" || Number(st.opacity) < 0.35;
-        }
-        function matchesLabel(t, mode) {
-            if (mode === "agree") {
-                return t === "同意" || t.indexOf("同意") === 0;
-            }
-            return t === "拒绝" || t.indexOf("拒绝") === 0;
-        }
-        const items = Array.from(document.querySelectorAll(".chat-message-list .message-item"));
-        for (let i = items.length - 1; i >= 0; i--) {
-            const friend = items[i].querySelector(".item-friend");
-            if (!friend)
-                continue;
-            const title = norm(friend.querySelector(".message-card-top-title")?.textContent);
-            if (!title || title.indexOf("附件简历") === -1)
-                continue;
-            const buttons = friend.querySelectorAll(".message-card-buttons .card-btn");
-            for (let j = 0; j < buttons.length; j++) {
-                const btn = buttons[j];
-                const t = norm(btn.textContent);
-                if (!matchesLabel(t, w))
-                    continue;
-                if (isDisabledBtn(btn)) {
-                    return { kind: "already_handled", which: w };
-                }
-                btn.scrollIntoView({ block: "center", inline: "nearest" });
-                btn.click();
-                return { kind: "clicked", which: w };
-            }
-        }
-        return { kind: "not_found", which: w };
-    }, which));
+        (btn).scrollIntoView({ block: "center", inline: "nearest" });
+        (btn).click();
+        return { kind: "clicked", which: w };
+      }
+    }
+    return { kind: "not_found", which: w };
+  })(${JSON.stringify(which)})`));
     if (result.kind === 'not_found') {
         throw new Error('未找到待处理的「对方发送附件简历」确认卡片（标题需含「附件简历」）。');
     }
@@ -440,14 +415,8 @@ async function getCandidateLabelForResumeShot(page) {
   })()`));
     return name || 'candidate';
 }
-/**
- * 点击「在线简历」，对 `iframe` 元素整框截图（含视口外部分，见 `captureBeyondViewport`）。
- * 不依赖 `contentFrame()`，与内页是否 canvas / 跨域无关。
- *
- * 进入前记录视口（`snapshotBossPageViewport`，见 {@link captureCResumeIframeToFile}）。
- */
 async function captureOnlineResumeScreenshot(page, candidateLabel) {
-    // 在线简历是 canvas，窗口最小化时不绘帧，整段流程都得在窗口可见时跑。
+    // 最小化时 canvas 可能停止绘制，截图前需恢复渲染。
     return withWindowVisible(page, () => captureOnlineResumeScreenshotVisible(page, candidateLabel));
 }
 async function captureOnlineResumeScreenshotVisible(page, candidateLabel) {

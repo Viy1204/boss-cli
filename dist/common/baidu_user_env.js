@@ -1,7 +1,3 @@
-/**
- * 将百度 OCR 凭证写入用户级 ~/.boss-cli/.env（与 cli 入口加载顺序一致）。
- * 使用 BOSS_BAIDU_*，避免与项目内通用 API_KEY 混淆。
- */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_HOME } from '../config.js';

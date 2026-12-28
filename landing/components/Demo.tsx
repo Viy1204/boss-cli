@@ -5,8 +5,8 @@ const examples = [
     title: '登录账号',
     lines: [
       { prompt: true, text: 'boss login' },
-      { prompt: false, text: '打开浏览器，等待登录...' },
-      { prompt: false, text: '认证成功', highlight: true },
+      { prompt: false, text: '已打开登录页' },
+      { prompt: false, text: '请在浏览器中完成验证', highlight: true },
     ]
   },
   {
@@ -29,9 +29,9 @@ const examples = [
     title: '发送消息 & 操作候选人',
     lines: [
       { prompt: true, text: 'boss send --text "您好，请问方便发一下简历吗？"' },
-      { prompt: false, text: '消息已发送', highlight: true },
+      { prompt: false, text: '已提交发送（未确认送达）', highlight: true },
       { prompt: true, text: 'boss action resume' },
-      { prompt: false, text: '已请求简历', highlight: true },
+      { prompt: false, text: '已保存在线简历截图', highlight: true },
     ]
   }
 ]

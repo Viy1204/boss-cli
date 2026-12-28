@@ -18,7 +18,7 @@ export default function Navbar() {
 
         <div className="flex items-center gap-4">
           <a
-            href="https://github.com/joohw/boss-cli"
+            href="https://github.com/Viy1204/boss-cli"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub"
@@ -30,7 +30,7 @@ export default function Navbar() {
             </svg>
           </a>
           <a
-            href="https://www.npmjs.com/package/@joohw/boss-cli"
+            href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork"
             target="_blank"
             rel="noopener noreferrer"
             className="px-4 py-1.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-semibold rounded-md transition-colors"

@@ -3,7 +3,7 @@
 const features = [
   {
     title: '候选人列表管理',
-    description: '一键读取 Boss直聘全部聊天列表，支持筛选未读消息，快速掌握所有候选人动态。'
+    description: '默认读取首屏，支持按未读筛选或用 --all 滚动读取当前分类。'
   },
   {
     title: '智能会话操作',
@@ -18,8 +18,8 @@ const features = [
     description: '读取职位列表、抓取职位详情并缓存为 Markdown，轻松管理开放/待开放/已关闭职位。'
   },
   {
-    title: '深度搜索与推荐',
-    description: '触发深度搜索「立即匹配」，读取推荐候选人列表，对目标人才一键打招呼。'
+    title: '常规搜索与推荐',
+    description: '按关键词搜索、读取推荐列表。深度搜索暂不可用。'
   },
   {
     title: 'AI Agent 集成',

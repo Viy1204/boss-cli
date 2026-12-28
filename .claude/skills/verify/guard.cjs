@@ -80,7 +80,7 @@ module.exports = function guard(home) {
       if (!same(args[0], file) || args.length !== 5 || !options.windowsVerbatimArguments) deny('npm shell');
       const command = args.slice(1).join(' ');
       if (!['/d /s /c tsc', '/d /s /c tsc --noEmitOnError --pretty false',
-        '/d /s /c npm run build && node --test tests/*.test.mjs'].includes(command)) deny('npm command');
+        '/d /s /c npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs'].includes(command)) deny('npm command');
     } else if (runner && same(file, process.execPath)) {
       const flags = args.slice(1, -1);
       if (!same(args[0], file) || options.windowsVerbatimArguments ||

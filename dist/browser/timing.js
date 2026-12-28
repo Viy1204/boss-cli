@@ -1,5 +1,4 @@
 import { randomInt } from 'node:crypto';
-/** 固定休眠（支持 AbortSignal，与原先 auth.sleep 行为一致） */
 export function sleep(ms, signal) {
     return new Promise((resolve, reject) => {
         if (signal?.aborted) {
@@ -17,7 +16,6 @@ export function sleep(ms, signal) {
         signal?.addEventListener('abort', onAbort, { once: true });
     });
 }
-/** 含两端在内的随机整数（使用 crypto.randomInt） */
 export function randomIntInclusive(min, max) {
     if (max < min) {
         const t = min;
@@ -26,7 +24,6 @@ export function randomIntInclusive(min, max) {
     }
     return randomInt(min, max + 1);
 }
-/** 在 [minMs, maxMs] 内随机等待 */
 export async function sleepRandom(minMs, maxMs, signal) {
     const ms = randomIntInclusive(minMs, maxMs);
     return sleep(ms, signal);

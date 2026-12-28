@@ -16,7 +16,6 @@ export declare const CARD_DIALOG_CONFIRM_PATTERN: RegExp;
 export type GreetCardDialogState = {
     present: boolean;
     title: string;
-    /** 弹层内可选职位；`active` 为当前选中项 */
     jobs: Array<{
         index: number;
         name: string;
@@ -24,18 +23,14 @@ export type GreetCardDialogState = {
         active: boolean;
     }>;
     activeJob: string;
-    /** 确认按钮文案，形如「搜索畅聊卡(3/13)」 */
     confirmLabel: string;
     cancelLabel: string;
-    /** 当前可见弹层全文，用于明确的权益不足提示。 */
     text: string;
     confirmDisabled: boolean;
-    /** 是否勾选了「本次搜索下，再次沟通时将默认以该职位开聊」。 */
     jobDefaultChecked?: boolean;
 };
 export declare function isKnownGreetCardDialog(state: GreetCardDialogState): boolean;
 export declare function readGreetCardDialog(page: Page): Promise<GreetCardDialogState>;
-/** 轮询等待弹层出现并渲染完；超时返回最后一次读到的状态。 */
 export declare function waitForGreetCardDialog(page: Page, timeoutMs: number): Promise<GreetCardDialogState>;
 export type SearchPoolOverlayDiagnostic = {
     scope: 'top' | 'frame';
@@ -88,13 +83,8 @@ export declare function waitForSearchPoolPostClickOutcome(page: Page, timeoutMs:
     redactions?: string[];
 }): Promise<SearchPoolPostClickOutcome>;
 export declare function closeSearchPoolOverlay(page: Page, overlay: SearchPoolOverlayDiagnostic): Promise<boolean>;
-/** 仅在关键字唯一匹配时选择职位。 */
 export declare function selectGreetCardDialogJob(page: Page, keyword: string): Promise<string>;
 export declare function cancelGreetCardDialog(page: Page, timeoutMs?: number, expected?: GreetCardDialogState): Promise<boolean>;
-/**
- * 点确认按钮（`button.boss-btn-primary`，文案「搜索畅聊卡(N/M)」）真正发出招呼。
- * ⚠️ 不可逆：会消耗一张搜索畅聊卡。仅在调用方已明确要发起沟通时调用。
- */
 export declare function confirmGreetCardDialog(page: Page, expected?: GreetCardDialogState, searchSelection?: SearchPoolSelection): Promise<boolean>;
 export declare function renderGreetCardDialog(state: GreetCardDialogState): string;
 //# sourceMappingURL=boss_greet_card_dialog.d.ts.map

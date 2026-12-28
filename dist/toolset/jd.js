@@ -1,3 +1,4 @@
+import { isFrameNavigationError } from '../browser/frame_navigation.js';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { sleepRandom } from '../browser/index.js';
@@ -256,7 +257,7 @@ async function readJobDetailFromFrame(frame) {
     })()`));
     return detail;
 }
-async function waitForJobDetailReady(page, timeoutMs) {
+export async function waitForJobDetailReady(page, timeoutMs) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
         for (const frame of page.frames()) {
@@ -266,8 +267,9 @@ async function waitForJobDetailReady(page, timeoutMs) {
                     return detail;
                 }
             }
-            catch {
-                // ignore detached/cross-origin frame read errors
+            catch (error) {
+                if (!isFrameNavigationError(error, frame))
+                    throw error;
             }
         }
         await sleepRandom(260, 520);
