@@ -9,11 +9,11 @@ const faqs = [
   },
   {
     q: '如何安装？',
-    a: '确保已安装 Node.js 20+ 和本机 Chrome/Chromium，然后运行 npm install -g @joohw/boss-cli@latest。安装完成后执行 boss help 查看所有命令。'
+    a: '确保已安装 Node.js 22+ 和本机 Chrome/Chromium，然后运行 npm install -g @viyzhu/boss-cli-fork@latest。安装完成后执行 boss help 查看所有命令。'
   },
   {
     q: '数据安全吗？',
-    a: '代码完全开源可审查。所有数据仅存储在本地 ~/.boss-cli/.cache/ 目录，不会上传到任何第三方服务器。CLI 直接连接本机浏览器，无中间层。'
+    a: '代码完全开源可审查。浏览器访问招聘平台，更新检查访问 npm。截图默认保存在本地，开启 OCR 后会提交给百度。'
   },
   {
     q: '可以集成到 AI Agent 中吗？',
@@ -39,7 +39,7 @@ export default function FAQ() {
         <p className="text-slate-400 mb-12">
           更多问题可在{' '}
           <a
-            href="https://github.com/joohw/boss-cli/issues"
+            href="https://github.com/Viy1204/boss-cli/issues"
             target="_blank"
             rel="noopener noreferrer"
             className="text-teal-400 hover:text-teal-300 transition-colors"

@@ -109,7 +109,7 @@ function guard() {
 function main() {
   const [, , mode, modules = 'node_modules', browser = join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe')] = process.argv;
   assert.ok(['doctor', 'run'].includes(mode), 'use doctor|run [node_modules] [browser.exe]');
-  assert.ok(process.platform === 'win32' && Number(process.versions.node.split('.')[0]) >= 24);
+  assert.ok(process.platform === 'win32' && /^(?:22\.(?:2[2-9]|[3-9]\d)|24\.\d+)\./.test(process.versions.node));
   const repo = local('.');
   const deps = local(modules);
   const chrome = local(browser);
@@ -184,7 +184,8 @@ function main() {
     record('rejected shadowed skipped count and truncated summary, preserved ETIMEDOUT with EBUSY');
 
     fs.copyFileSync(input(repo, '.claude/skills/verify/route.test.mjs'), join(work, 'route.test.mjs'));
-    for (const file of ['package.json', 'tsconfig.json']) stage(repo, work, file);
+    for (const file of ['package.json', 'tsconfig.json', 'README.md', 'AGENTS.md', 'docs/boss-url-map.md',
+      'docs/resume-command-verification.md', '.claude/skills/verify/SKILL.md', '.github/workflows/ci.yml', '.github/workflows/tag-publish.yml']) stage(repo, work, file);
     const source = /\.(?:[cm]?ts|tsx|json)$/i;
     stage(repo, work, 'src', source);
     stage(repo, work, 'tests', /\.mjs$/i);
@@ -252,7 +253,9 @@ function main() {
     assert.match(restored, /actions preview-2,close,contact-2,cancel/);
     const core = run('core', ['--test', funding, 'tests/preview_cli.test.mjs', 'tests/c_resume_iframe_detection.test.mjs'], 0, true);
     for (const name of ['缺引用和跨行', '重复取消按钮时零点击', '遮挡取消按钮时零点击', '完成关闭', '仍超时失败']) assert.ok(core.includes(name), name);
-    run('full', [npm, 'test'], 0, true);
+    const full = run('full', [npm, 'test'], 0, true);
+    assert.match(full, /^(?:# )?BOSS_DOCS_PASS\r?$/m);
+    record('BOSS_DOCS_PASS');
     const logs = fs.globSync('*.netlog', { cwd: work });
     assert.equal(logs.length, checked);
     assert.equal(fs.globSync('*.netlog.closed', { cwd: work }).length, checked);

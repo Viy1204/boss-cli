@@ -8,7 +8,7 @@ date: 2026-05-22
 
 ## 前置条件
 
-1. 已安装 boss-cli：`npm install -g @joohw/boss-cli`
+1. 已安装 boss-cli：`npm install -g @viyzhu/boss-cli-fork`
 2. 已完成 Boss直聘账号登录（CLI 登录流程）
 3. 明确消息模板与目标候选人范围（避免误发）
 
@@ -17,9 +17,9 @@ date: 2026-05-22
 1. **列出或筛选候选人** — 使用 CLI 提供的列表/筛选能力获取目标集合。
 2. **构造消息内容** — 支持模板化文案；注意 Boss直聘平台规范，避免 spam。
 3. **批量发送** — 通过命令参数或脚本循环调用发送能力。
-4. **记录结果** — 将成功/失败写入日志，便于 HR 复盘。
+4. **记录结果** — 分别记录提交、核实送达及失败状态，便于 HR 复盘。
 
-具体命令以当前版本 README 为准，见 [GitHub 文档](https://github.com/joohw/boss-cli#readme)。
+具体命令以当前版本 README 为准，见 [GitHub 文档](https://github.com/Viy1204/boss-cli#readme)。
 
 ## 与 AI Agent 配合
 
@@ -32,10 +32,10 @@ boss-cli 适合作为 Agent 的「手」：
 ## 注意事项
 
 - 遵守 Boss直聘用户协议与频率限制
-- 批量操作前先用少量候选人试跑
+- 先用虚构数据离线验证，真实发送前逐人核对授权和当前会话
 - 敏感数据不要提交到公开仓库
 
 ## 相关阅读
 
 - [boss-cli 入门](/blog/boss-cli-hr-automation-intro)
-- [GitHub Issues](https://github.com/joohw/boss-cli/issues) — 反馈与功能建议
+- [GitHub Issues](https://github.com/Viy1204/boss-cli/issues) — 反馈与功能建议

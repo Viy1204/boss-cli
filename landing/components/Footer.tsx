@@ -14,10 +14,10 @@ export default function Footer() {
 
         <div className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
           <a href="/blog" className="text-slate-400 hover:text-white transition-colors">博客</a>
-          <a href="https://github.com/joohw/boss-cli" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">GitHub</a>
-          <a href="https://www.npmjs.com/package/@joohw/boss-cli" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">NPM</a>
-          <a href="https://github.com/joohw/boss-cli/issues" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">Issues</a>
-          <a href="https://github.com/joohw/boss-cli/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">许可证</a>
+          <a href="https://github.com/Viy1204/boss-cli" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">GitHub</a>
+          <a href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">NPM</a>
+          <a href="https://github.com/Viy1204/boss-cli/issues" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">Issues</a>
+          <a href="https://github.com/Viy1204/boss-cli/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">许可证</a>
         </div>
       </div>
     </footer>

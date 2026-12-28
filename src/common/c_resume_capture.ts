@@ -322,9 +322,7 @@ export async function captureCResumeIframeToFile(
       return { ok: false, detail: '页面上已没有可见的在线简历 iframe。', visibleIframes };
     }
 
-    await iframe.evaluate(`((el) => {
-      el.scrollIntoView({ block: "start", inline: "nearest" });
-    })`);
+    await iframe.scrollIntoView();
 
     const box = await iframe.boundingBox();
     if (!box) {

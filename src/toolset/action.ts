@@ -439,18 +439,18 @@ async function runIncomingResumeCardAction(page: Page, which: IncomingCardBtn): 
   await ensureInCandidateChat(page, '附件简历处理');
   await sleepRandom(200, 550);
 
-  const result = (await page.evaluate((w: 'agree' | 'refuse') => {
-    function norm(v: string | null | undefined) {
-      return (v ?? "").replace(/\\s+/g, " ").trim();
+  const result = (await page.evaluate(`((w) => {
+    function norm(v) {
+      return (v ?? "").replace(/\\\\s+/g, " ").trim();
     }
-    function isDisabledBtn(el: Element) {
+    function isDisabledBtn(el) {
       const cls = el.className ?? "";
       if (/disabled|forbid|ban/i.test(cls)) return true;
       if (el.getAttribute("disabled") !== null) return true;
       const st = window.getComputedStyle(el);
       return st.pointerEvents === "none" || Number(st.opacity) < 0.35;
     }
-    function matchesLabel(t: string, mode: string) {
+    function matchesLabel(t, mode) {
       if (mode === "agree") {
         return t === "同意" || t.indexOf("同意") === 0;
       }
@@ -470,13 +470,13 @@ async function runIncomingResumeCardAction(page: Page, which: IncomingCardBtn): 
         if (isDisabledBtn(btn)) {
           return { kind: "already_handled", which: w };
         }
-        (btn as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
-        (btn as HTMLElement).click();
+        (btn).scrollIntoView({ block: "center", inline: "nearest" });
+        (btn).click();
         return { kind: "clicked", which: w };
       }
     }
     return { kind: "not_found", which: w };
-  }, which)) as
+  })(${JSON.stringify(which)})`)) as
     | { kind: 'clicked'; which: IncomingCardBtn }
     | { kind: 'already_handled'; which: IncomingCardBtn }
     | { kind: 'not_found'; which: IncomingCardBtn };

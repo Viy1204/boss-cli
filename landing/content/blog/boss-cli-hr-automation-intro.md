@@ -12,7 +12,7 @@ boss-cli 是专为 Boss直聘设计的开源命令行工具：
 
 - 基于 **CDP（Chrome DevTools Protocol）** 驱动浏览器，贴近真实用户操作
 - 封装候选人列表、会话、筛选等常见动作
-- 支持脚本化与 Agent 调用，一行命令完成批量任务
+- 支持脚本化与 Agent 调用，由调用方逐人核对并执行
 - 开源（GPL-3.0），可自托管、可审计
 
 ## 典型场景
@@ -26,7 +26,7 @@ boss-cli 是专为 Boss直聘设计的开源命令行工具：
 ## 安装
 
 ```bash
-npm install -g @joohw/boss-cli
+npm install -g @viyzhu/boss-cli-fork
 ```
 
 首次使用需完成 Boss直聘登录（CLI 会引导浏览器登录流程）。
@@ -34,5 +34,5 @@ npm install -g @joohw/boss-cli
 ## 下一步
 
 - 阅读 [批量发送候选人消息](/blog/batch-message-candidates-with-boss-cli)
-- 查看 [GitHub 文档](https://github.com/joohw/boss-cli#readme)
+- 查看 [GitHub 文档](https://github.com/Viy1204/boss-cli#readme)
 - 首页 [功能介绍](/#features)

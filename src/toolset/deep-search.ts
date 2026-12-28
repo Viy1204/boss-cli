@@ -139,9 +139,9 @@ async function waitForRequirementRowPresent(
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -152,11 +152,7 @@ async function waitForRequirementRowPresent(
         const items = list.querySelectorAll('.form-content-list-item');
         if (idx < 0 || idx >= items.length) return false;
         return !!items[idx].querySelector('.form-content-list-item-title');
-      },
-      { timeout: timeoutMs },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -172,9 +168,9 @@ async function waitForFormContentWordInRow(
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -185,11 +181,7 @@ async function waitForFormContentWordInRow(
         const items = list.querySelectorAll('.form-content-list-item');
         if (idx < 0 || idx >= items.length) return false;
         return !!items[idx].querySelector('.form-content-word');
-      },
-      { timeout: timeoutMs },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -207,9 +199,9 @@ async function readRowRequirementShownText(
   rowIndex: number,
 ): Promise<string> {
   return page.evaluate(
-    (kw: string, idx: number) => {
-      function norm(v: string) {
-        return (v ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -242,10 +234,7 @@ async function readRowRequirementShownText(
         row.querySelector('.form-content-list-item-title .form-content-word') ||
         row.querySelector('.form-content-word');
       return norm(word?.textContent ?? '');
-    },
-    titleKeyword,
-    rowIndex,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as Promise<string>;
 }
 
 /** 点击行内 `.form-content-list-item-content`，Boss 会在内部挂载 `.auto-resize-textarea-wrapper` + textarea。 */
@@ -255,9 +244,9 @@ async function clickFormContentListItemContent(
   rowIndex: number,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number) => {
-      function norm(v: string) {
-        return (v ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -272,10 +261,7 @@ async function clickFormContentListItemContent(
       content.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
       content.click();
       return true;
-    },
-    titleKeyword,
-    rowIndex,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as Promise<boolean>;
 }
 
 async function waitForAutoResizeTextareaInRow(
@@ -286,9 +272,9 @@ async function waitForAutoResizeTextareaInRow(
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -305,11 +291,7 @@ async function waitForAutoResizeTextareaInRow(
           return true;
         }
         return false;
-      },
-      { timeout: timeoutMs },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -323,12 +305,12 @@ async function fillAutoResizeTextareaInRow(
   value: string,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number, v: string) => {
-      function norm(s: string) {
-        return (s ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
       }
-      function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, val: string): void {
-        const tracker = (el as unknown as { _valueTracker?: { setValue: (x: string) => void } })._valueTracker;
+      function setNativeValue(el, val) {
+        const tracker = (el)._valueTracker;
         if (tracker && typeof tracker.setValue === 'function') {
           tracker.setValue('');
         }
@@ -363,19 +345,15 @@ async function fillAutoResizeTextareaInRow(
       titleWrap?.classList.remove('error');
       el.blur();
       return true;
-    },
-    titleKeyword,
-    rowIndex,
-    value,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`) as Promise<boolean>;
 }
 
 /** 用视口坐标点击 `.form-content-word` 中心，确保焦点落在真实文案节点上（比 programatic focus 更稳）。 */
 async function clickFormContentWordCenter(page: Page, titleKeyword: string, rowIndex: number): Promise<boolean> {
   const pos = await page.evaluate(
-    (kw: string, idx: number) => {
-      function norm(v: string) {
-        return (v ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -393,10 +371,7 @@ async function clickFormContentWordCenter(page: Page, titleKeyword: string, rowI
       word.scrollIntoView({ block: 'center', inline: 'nearest' });
       const r = word.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    },
-    titleKeyword,
-    rowIndex,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as { x: number; y: number } | null;
   if (!pos || !(pos.x > 0 && pos.y > 0)) {
     return false;
   }
@@ -411,9 +386,9 @@ async function tryFillRowViaDomEvaluate(
   value: string,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number, v: string) => {
-      function norm(s: string) {
-        return (s ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -427,7 +402,7 @@ async function tryFillRowViaDomEvaluate(
       row.scrollIntoView({ block: 'center', inline: 'nearest' });
 
       const scope = row.querySelector('.form-content-list-item-content') ?? row;
-      function walkInput(root: Element | ShadowRoot): HTMLInputElement | HTMLTextAreaElement | null {
+      function walkInput(root) {
         const direct = root.querySelectorAll('input, textarea');
         for (let i = 0; i < direct.length; i++) {
           const el = direct[i];
@@ -446,7 +421,7 @@ async function tryFillRowViaDomEvaluate(
       }
       const inp = walkInput(scope);
       if (inp) {
-        const tracker = (inp as unknown as { _valueTracker?: { setValue: (x: string) => void } })._valueTracker;
+        const tracker = (inp)._valueTracker;
         if (tracker && typeof tracker.setValue === 'function') tracker.setValue('');
         const proto =
           inp instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -473,11 +448,7 @@ async function tryFillRowViaDomEvaluate(
         return true;
       }
       return false;
-    },
-    titleKeyword,
-    rowIndex,
-    value,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`) as Promise<boolean>;
 }
 
 /** 必须与目标文案一致（规范化空白后）；不用 includes，避免整段终端/回显误匹配。 */
@@ -496,9 +467,9 @@ async function setFormContentWordDirect(
   value: string,
 ): Promise<boolean> {
   return page.evaluate(
-    (kw: string, idx: number, v: string) => {
-      function norm(s: string) {
-        return (s ?? '').replace(/\s+/g, ' ').trim();
+    `((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
       }
       const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
       const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -526,11 +497,11 @@ async function setFormContentWordDirect(
       if (titleWrap instanceof HTMLElement) {
         titleWrap.classList.remove('error');
       }
-      function fire(el: Element): void {
+      function fire(el) {
         try {
           el.dispatchEvent(
             new InputEvent('input', { bubbles: true, composed: true, data: v, inputType: 'insertText' }),
-          );
+);
         } catch {
           el.dispatchEvent(new Event('input', { bubbles: true }));
         }
@@ -541,11 +512,7 @@ async function setFormContentWordDirect(
         fire(titleWrap);
       }
       return true;
-    },
-    titleKeyword,
-    rowIndex,
-    value,
-  );
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`) as Promise<boolean>;
 }
 
 /**
@@ -567,18 +534,18 @@ async function fillRowAtIndexInSection(
   let clickedIndex = rowIndex;
   if (!contentClicked) {
     clickedIndex = await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
-        function findFormSectionByTitle(keyword: string): HTMLElement | null {
+        function findFormSectionByTitle(keyword) {
           const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
           const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(keyword));
           const section = h3 ? h3.closest('.form-content') : null;
           if (!section?.querySelector('.form-content-list')) {
             return null;
           }
-          return section as HTMLElement;
+          return section;
         }
         const section = findFormSectionByTitle(kw);
         if (!section) return -1;
@@ -592,13 +559,10 @@ async function fillRowAtIndexInSection(
         titleEl.scrollIntoView({ block: 'center', inline: 'nearest' });
         titleEl.dispatchEvent(
           new MouseEvent('click', { bubbles: true, cancelable: true, view: window }),
-        );
+);
         titleEl.click();
         return idx;
-      },
-      titleKeyword,
-      rowIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`) as number;
     if (clickedIndex < 0) {
       return false;
     }
@@ -625,9 +589,9 @@ async function fillRowAtIndexInSection(
       return true;
     }
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -641,10 +605,7 @@ async function fillRowAtIndexInSection(
           ta.focus();
           ta.click();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     await sleepRandom(50, 120);
     await fillAutoResizeTextareaInRow(page, titleKeyword, clickedIndex, text);
     if (await tryVerify()) {
@@ -656,9 +617,9 @@ async function fillRowAtIndexInSection(
   let hasWord = await waitForFormContentWordInRow(page, titleKeyword, clickedIndex, 2000);
   if (!hasWord) {
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -673,10 +634,7 @@ async function fillRowAtIndexInSection(
           titleEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
           titleEl.click();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     await sleepRandom(120, 240);
     hasWord = await waitForFormContentWordInRow(page, titleKeyword, clickedIndex, 1200);
   }
@@ -689,13 +647,12 @@ async function fillRowAtIndexInSection(
   }
 
   await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
+    `(() =>
+      new Promise      ((resolve) => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => resolve());
         });
-      }),
-  );
+      }))()`);
   if (await setFormContentWordDirect(page, titleKeyword, clickedIndex, text)) {
     if (await tryVerify()) {
       await page.keyboard.press('Tab').catch(() => {});
@@ -713,9 +670,9 @@ async function fillRowAtIndexInSection(
     await clickFormContentWordCenter(page, titleKeyword, clickedIndex);
     await sleepRandom(60, 120);
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -729,15 +686,12 @@ async function fillRowAtIndexInSection(
         if (word instanceof HTMLElement) {
           word.focus();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
   } else {
     await page.evaluate(
-      (kw: string, idx: number) => {
-        function norm(v: string) {
-          return (v ?? '').replace(/\s+/g, ' ').trim();
+      `((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
         const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
         const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
@@ -751,10 +705,7 @@ async function fillRowAtIndexInSection(
           titleEl.focus();
           titleEl.click();
         }
-      },
-      titleKeyword,
-      clickedIndex,
-    );
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     await sleepRandom(60, 100);
   }
 
