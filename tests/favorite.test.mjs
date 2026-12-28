@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import puppeteer, { TimeoutError } from 'puppeteer-core';
 import ts from 'typescript';
+import * as navigation from '../dist/browser/frame_navigation.js';
 import * as dialog from '../dist/common/boss_greet_card_dialog.js';
 
 const executablePath = [
@@ -42,7 +43,7 @@ const cardsApi = await loadSource('toolset/recommend.ts', {
 });
 
 const captureApi = await loadSource('common/c_resume_capture.ts', {
-  'node:fs/promises': {}, '../browser/human_delay.js': {},
+  'node:fs/promises': {}, '../browser/human_delay.js': {}, '../browser/frame_navigation.js': navigation,
   '../browser/timing.js': { sleepRandom: async () => {} }, '../browser/viewport_temp.js': {},
 });
 

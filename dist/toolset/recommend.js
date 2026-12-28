@@ -4,7 +4,6 @@ import { JOB_SEARCH_ACTION_GAP_MS, JOB_SELECT_ACTION_GAP_MS, RESUME_PREVIEW_OPEN
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { ensurePage } from '../common/ensure_page.js';
 const BOSS_CHAT_RECOMMEND_URL = 'https://www.zhipin.com/web/chat/recommend';
-/** 会话内记录：通过 greet 新出现的推荐卡片（以 geekId 识别） */
 const sessionGreetProducedGeekIds = new Set();
 const RECOMMEND_CARD_ROOT_SELECTOR = '.candidate-card-wrap:not(.anonymous-geek-guide-card)';
 const RECOMMEND_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
@@ -225,7 +224,6 @@ async function waitForRecommendJobDropdownReady(frame) {
     })()`, { timeout: 8_000, polling: 100 });
 }
 async function waitForRecommendJobSearchResults(frame, keyword) {
-    // 关键词内联，不能走入参：字符串 pageFunction 收不到，判据恒为真、等待变空转。详见 AGENTS.md。
     await frame.waitForFunction(`(() => {
       const kw = ${JSON.stringify(keyword)};
       const norm = (v) => (v ?? "").replace(/\\s+/g, "").trim().toLowerCase();
@@ -324,9 +322,6 @@ export async function ensureInRecommendPage(page) {
         throw new Error(`recommend 初始化超时（阶段：${stage}；当前页面：${page.url()}）。${error.message}\n请先在浏览器中确认登录和验证状态，再显式执行 boss reload；主壳刷新成功后重新执行原 boss recommend 命令。`, { cause: error });
     }
 }
-/**
- * 供 `preview` 使用：不导航；若当前主页面不在推荐页或未就绪推荐 iframe，直接抛错。
- */
 export async function assertRecommendPageReady(page, actionName) {
     if (!isBossChatRecommendUrl(page.url())) {
         throw new Error(`当前不在推荐列表页（/web/chat/recommend），无法${actionName}。`);

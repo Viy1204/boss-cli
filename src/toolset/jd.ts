@@ -1,3 +1,4 @@
+import { isFrameNavigationError } from '../browser/frame_navigation.js';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { sleepRandom } from '../browser/index.js';
@@ -346,7 +347,7 @@ export async function waitForJobDetailReady(page: Page, timeoutMs: number): Prom
           return detail;
         }
       } catch (error) {
-        if (!frame.detached) throw error;
+        if (!isFrameNavigationError(error, frame)) throw error;
       }
     }
     await sleepRandom(260, 520);

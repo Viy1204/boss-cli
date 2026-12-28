@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-module.exports = function probe(source, summary, finish, hygieneResult, failureContext) {
+module.exports = function probe(source, summary, finish, hygieneResult, failureContext, sandboxImePid) {
   const work = 'C:\\fake';
   const executable = 'C:\\fake\\Edge.exe';
   const env = {
@@ -63,6 +63,11 @@ module.exports = function probe(source, summary, finish, hygieneResult, failureC
     const log = failure + '\n' + '✔ unrelated\n'.repeat(500);
     assert.equal(failureContext('full', 1, log).split('\n')[0], 'full exit=1 ' + failure);
   }
+  assert.equal(sandboxImePid('SGTool_52308.log'), 52308);
+  for (const name of ['SGTool_FlashDLL_52308.log', 'SGTool_0.log', 'SGTool_001.log', 'SGTool_123.log.old']) {
+    assert.equal(sandboxImePid(name), null);
+  }
+  assert.throws(() => sandboxImePid('SGTool_4294967296.log'), /invalid sandbox IME pid/);
   const marker = 'BOSS_COMMENTS_PASS 3/4 comments 5/6 lines 7 files';
   const docs = '# BOSS_DOCS_PASS\n';
   assert.equal(hygieneResult(docs + marker, 7), marker);

@@ -421,7 +421,7 @@ async function runIncomingResumeCardAction(page: Page, which: IncomingCardBtn): 
 
   const result = (await page.evaluate(`((w) => {
     function norm(v) {
-      return (v ?? "").replace(/\\\\s+/g, " ").trim();
+      return (v ?? "").replace(/\\s+/g, " ").trim();
     }
     function isDisabledBtn(el) {
       const cls = el.className ?? "";

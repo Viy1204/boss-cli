@@ -75,6 +75,14 @@ function summary(stdout, expected) {
   return counts.slice(2);
 }
 
+function sandboxImePid(name) {
+  const match = /^SGTool_([1-9]\d*)\.log$/.exec(name);
+  if (!match) return null;
+  const pid = Number(match[1]);
+  assert.ok(Number.isSafeInteger(pid) && pid <= 0xffffffff, 'invalid sandbox IME pid');
+  return pid;
+}
+
 function failureContext(label, status, out) {
   const failures = out.split(/\r?\n/).filter(line => /^(?:✖ |not ok )/.test(line));
   return label + ' exit=' + status + ' ' + failures.join(' | ') + '\n' + out.slice(-2500);
@@ -197,7 +205,7 @@ function main() {
   let primary;
   try {
     record('isolated USERPROFILE/AppData/{Local,Roaming} ready, CDP port sentinel=1');
-    const blocked = require('./probe.cjs')(read(input(repo, '.claude/skills/verify/guard.cjs')), summary, finish, hygieneResult, failureContext);
+    const blocked = require('./probe.cjs')(read(input(repo, '.claude/skills/verify/guard.cjs')), summary, finish, hygieneResult, failureContext, sandboxImePid);
     record('memory sentinels blocked ' + blocked + '/' + blocked + ' process/environment/browser/network violations');
     record('rejected shadowed skipped count and truncated summary, preserved ETIMEDOUT with EBUSY');
 
@@ -324,8 +332,8 @@ function main() {
     }
     // 输入法可能随无头浏览器启动并持有沙箱日志。只关闭本次浏览器直接创建且日志时间吻合的实例。
     for (const file of fs.globSync('test-*/AppData/LocalLow/SogouPY/LOG/APP/SGTool_*.log', { cwd: work })) {
-      const pid = Number(basename(file).match(/^SGTool_(\d+)\.log$/)?.[1]);
-      assert.ok(Number.isSafeInteger(pid) && pid > 0);
+      const pid = sandboxImePid(basename(file));
+      if (pid === null) continue;
       const folder = file.split(sep)[0];
       const cleanup = spawnSync(join(SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
         ['-NoProfile', '-NonInteractive', '-Command', `

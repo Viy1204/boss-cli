@@ -7,7 +7,6 @@ import { getBossPageRiskState, installBossPageGuards } from './boss_page_guards.
 import { withBossSessionLock } from './boss_session_lock.js';
 export { getBossPageRiskState };
 const SHOULD_DISABLE_JS = process.env.BOSS_BROWSER_DISABLE_JS === 'true' || process.env.BOSS_BROWSER_DISABLE_JS === '1';
-/** Boss 为 SPA：`load` 后侧栏可能尚未挂载，需单独等待 `.menu-list` 出现 */
 const MENU_LIST_MOUNT_TIMEOUT_MS = 30_000;
 async function pickExistingPage(browser) {
     const pages = (await browser.pages()).filter((p) => !p.isClosed());
@@ -53,23 +52,12 @@ async function readMenuListSnapshot(page) {
     return { exists: true, signature: entries.join("|") };
   })()`));
 }
-/**
- * 先按 URL 判断：不在 Boss 已登录主壳页（`/web/chat/*`）时跳到沟通页 `/web/chat/index`，
- * 再交由 {@link ensureMenuListMountedAfterLoad} 查 `.menu-list`。
- * 已经在 `/web/chat/recommend`、`/web/chat/aiform` 等主壳子页时直接跳过 goto，
- * 避免触发"先回到聊天页再切回业务页"的额外跳转。
- */
-/** 页面守卫熔断（风控页反弹 / 自刷新循环）导致的中止，与普通页面异常区分开。 */
 export class BossPageRiskError extends Error {
     constructor(message) {
         super(message);
         this.name = 'BossPageRiskError';
     }
 }
-/**
- * 熔断后立刻停下：继续自动操作既拿不到正确页面，也会让风控进一步升级。
- * 错误信息直接给出人工处置动作。
- */
 export function assertNoPageRisk(page) {
     const risk = getBossPageRiskState(page);
     if (!risk)
@@ -104,11 +92,6 @@ export async function ensureMenuListMountedAfterLoad(page) {
         throw new Error('检测到 .menu-list 但菜单内容为空，当前页面状态异常。');
     }
 }
-/**
- * 在已连接浏览器、且当前页为 Boss 主壳（含侧栏 `.menu-list`）的前提下执行回调。
- * 默认会先按 URL 确保落在 `/web/chat/*` 主壳页（已在主壳子页则保留原路径，否则跳回沟通页 `/web/chat/index`），
- * 再校验侧栏；需要严格使用当前页面的命令可通过 options 关闭这些预检查。
- */
 export async function withBossSessionPage(callback, options = {}) {
     const shouldEnsureChatShell = options.ensureChatShell !== false;
     const shouldEnsureMenuList = options.ensureMenuList !== false;
@@ -148,7 +131,6 @@ export async function withBossSessionPage(callback, options = {}) {
                         await ensureMenuListMountedAfterLoad(page);
                     }
                     catch (e) {
-                        // 主壳加载不出来时，风控熔断信息比「未出现侧栏」更能定位问题。
                         assertNoPageRisk(page);
                         throw e;
                     }
@@ -157,12 +139,10 @@ export async function withBossSessionPage(callback, options = {}) {
             }
             catch (e) {
                 lastErr = e;
-                // 守卫熔断时，把「上下文被销毁」这类次生错误换成风控原因，并且不再重试。
                 if (page && !(e instanceof BossPageRiskError)) {
                     assertNoPageRisk(page);
                 }
                 if (attempt < maxAttempts - 1 && isContextDestroyed(e)) {
-                    // Boss 页面偶发跳转/重渲染会销毁执行上下文；短暂等待并重试一次即可。
                     await sleepRandom(CONTEXT_DESTROY_RETRY_MS.min, CONTEXT_DESTROY_RETRY_MS.max);
                     continue;
                 }

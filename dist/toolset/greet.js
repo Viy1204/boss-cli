@@ -5,10 +5,8 @@ import { withBossSessionPage } from '../common/boss_session_page.js';
 import { clickGreetDeepSearch, ensureInDeepSearchPage, isBossChatAiFormUrl, readDeepSearchGeekList, renderGeekListSection, selectAiFormJob, } from './deep-search.js';
 import { clickGreet, assertRecommendPageReady, markGreetProduced, readRecommendList, renderRecommendList, selectRecommendJob, } from './recommend.js';
 import { greetSearchPoolOnPage, isBossChatSearchUrl } from './normal-search.js';
-/** 打招呼前临时拉高父页视口，使 iframe 内更多卡片进入 DOM（与 recommend 列表读取已解耦）。 */
 const RECOMMEND_GREET_EXPAND_HEIGHT_PX = 3000;
 const RECOMMEND_GREET_EXPAND_SETTLE_MS = { min: 600, max: 1400 };
-/** 操作完成后等待并关闭延迟出现的提示弹层（如「当前职位尚未开放」）。 */
 const GREET_MODAL_CLEANUP_WAIT_MAX_MS = 4000;
 async function assertNoGreetPaywallPopup(page) {
     if (await waitForBossPaywallPopup(page, GREET_PAYWALL_WAIT_MAX_MS)) {
@@ -26,7 +24,7 @@ async function cleanupGreetModalIfPresent(page) {
 export async function runRecommendGreet(options) {
     const t = options.candidateTarget.trim();
     if (!t && options.index === undefined) {
-        throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号>。');
+        throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号> --snapshot-ref <引用>。');
     }
     try {
         return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });

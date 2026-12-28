@@ -1,4 +1,5 @@
 import type { Browser, CDPSession, Page, Target } from 'puppeteer-core';
+import { isFrameNavigationError } from '../browser/frame_navigation.js';
 import { BOSS_CHAT_INDEX_URL } from './auth.js';
 
 const SHOULD_ALLOW_CONSOLE_CLEAR =
@@ -89,6 +90,7 @@ function logToPageConsole(cdp: CDPSession, message: string): void {
       returnByValue: true,
     })
     .catch((error) => {
+      if (isFrameNavigationError(error)) return;
       console.error('[boss-cli] CDP 诊断写入失败', error instanceof Error ? error.name : 'unknown');
     });
 }
@@ -347,6 +349,8 @@ function buildPageGuardScript(): string {
 }
 
 const browsersWithTargetGuard = new WeakSet<Browser>();
+const pendingGuards = new WeakMap<Page, Promise<void>>();
+const pagesWithPreload = new WeakSet<Page>();
 const pagesWithInitGuard = new WeakSet<Page>();
 const pagesWithNavigationGuard = new WeakSet<Page>();
 const pagesWithRequestGuard = new WeakSet<Page>();
@@ -394,7 +398,10 @@ function tripPageRisk(page: Page, state: BossPageRiskState): void {
 async function ensurePageInitGuard(page: Page): Promise<void> {
   if (pagesWithInitGuard.has(page)) return;
   const script = buildPageGuardScript();
-  await page.evaluateOnNewDocument(script);
+  if (!pagesWithPreload.has(page)) {
+    await page.evaluateOnNewDocument(script);
+    pagesWithPreload.add(page);
+  }
   // evaluateOnNewDocument 不覆盖已经加载的文档。
   await page.evaluate(script);
   pagesWithInitGuard.add(page);
@@ -525,7 +532,7 @@ function tripIfAlreadyOnRiskPage(page: Page): void {
   });
 }
 
-export async function installBossPageGuards(page: Page): Promise<void> {
+async function installPageGuards(page: Page): Promise<void> {
   if (page.isClosed()) return;
   await ensurePageInitGuard(page);
   ensurePageNavigationGuard(page);
@@ -533,14 +540,35 @@ export async function installBossPageGuards(page: Page): Promise<void> {
   tripIfAlreadyOnRiskPage(page);
 }
 
+export async function installBossPageGuards(page: Page): Promise<void> {
+  const pending = pendingGuards.get(page);
+  if (pending) return pending;
+  const installing = installPageGuards(page);
+  pendingGuards.set(page, installing);
+  try {
+    await installing;
+  } finally {
+    pendingGuards.delete(page);
+  }
+}
+
+async function installBackgroundPageGuards(page: Page): Promise<void> {
+  try {
+    await installBossPageGuards(page);
+  } catch (error) {
+    if (!pagesWithPreload.has(page) || pagesWithInitGuard.has(page) || !isFrameNavigationError(error)) throw error;
+    console.error('[boss-cli] 其他标签页正在导航，当前文档上下文已销毁，新文档守卫已注册。');
+  }
+}
+
 async function installTargetPageGuards(target: Target): Promise<void> {
   if (target.type() !== 'page') return;
   const page = await target.page();
   if (!page || page.isClosed()) return;
-  await installBossPageGuards(page);
+  await installBackgroundPageGuards(page);
 }
 
-export async function installBossBrowserPageGuards(browser: Browser): Promise<void> {
+export async function installBossBrowserPageGuards(browser: Browser, active?: Page): Promise<void> {
   if (!browsersWithTargetGuard.has(browser)) {
     browser.on('targetcreated', (target) => {
       void installTargetPageGuards(target).catch((e) => {
@@ -551,8 +579,8 @@ export async function installBossBrowserPageGuards(browser: Browser): Promise<vo
     browsersWithTargetGuard.add(browser);
   }
 
-  const pages = (await browser.pages()).filter((p) => !p.isClosed());
-  for (const page of pages) {
-    await installBossPageGuards(page);
+  if (active) await installBossPageGuards(active);
+  for (const page of await browser.pages()) {
+    if (page !== active && !page.isClosed()) await installBackgroundPageGuards(page);
   }
 }

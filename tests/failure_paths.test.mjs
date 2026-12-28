@@ -35,9 +35,13 @@ const fail = () => { throw failure; };
 
 test('当前文档守卫安装失败不登记为成功', async () => {
   let attempts = 0;
-  const page = { isClosed: () => false, evaluateOnNewDocument: () => attempts++, evaluate: async () => fail() };
+  let injections = 0;
+  const page = {
+    isClosed: () => false, evaluateOnNewDocument: () => attempts++,
+    evaluate() { injections++; fail(); },
+  };
   for (let i = 0; i < 2; i++) await assert.rejects(installBossPageGuards(page), failure);
-  assert.equal(attempts, 2);
+  assert.deepEqual([attempts, injections], [1, 2]);
 });
 
 test('活动 frame 读取失败不能视为无弹层、已关闭或缺少职位', async () => {
@@ -63,7 +67,7 @@ test('简历尺寸读取中断仍释放本轮已选和未读的句柄', async ()
 });
 
 test('简历没有内容、上下文丢失和真实正文三种状态不可混同', async () => {
-  for (const state of [null, 'shell', 'content', failure]) {
+  for (const state of [null, 'not-ready', 'shell', 'content', failure]) {
     let disposed = 0;
     const handle = {
       boundingBox: () => ({ width: 900, height: 900 }), dispose: () => disposed++,
@@ -72,15 +76,73 @@ test('简历没有内容、上下文丢失和真实正文三种状态不可混�
     const page = { frames: () => [{ $$: () => [handle] }] };
     const ready = waitForVisibleCResumeIframeReady(page, 30);
     if (state === failure) await assert.rejects(ready, failure);
-    else assert.equal(await ready, state === 'content');
+    else assert.equal(await ready, state === 'content' || state === 'shell');
     assert.ok(disposed > 0);
   }
+});
+
+const navigationErrors = [
+  'Execution context was destroyed, most likely because of a navigation.',
+  'Protocol error (Runtime.callFunctionOn): Cannot find context with specified id',
+  'Attempted to use detached Frame 42',
+];
+
+for (const message of navigationErrors) {
+  test('导航中的子 frame 不阻断其他 frame 或下一轮 ' + message, async () => {
+    const navigate = () => { throw new Error(message); };
+    const moving = { detached: false, evaluate: navigate, $$: navigate };
+    const detail = { jobName: '虚构岗位' };
+    const frames = () => [moving, { evaluate: () => detail }];
+    assert.equal(await waitForJobDetailReady({ frames }, 500), detail);
+    assert.equal(await closeBossModalIfPresent({ frames }), true);
+    assert.equal(await frameHasVisibleCResumeIframe(moving), false);
+    let reads = 0, disposed = 0;
+    const child = { detached: false, evaluate: () => ++reads === 1 ? navigate() : 'content' };
+    const handle = {
+      contentFrame: () => child, boundingBox: () => ({ width: 800, height: 900 }),
+      dispose: () => disposed++,
+    };
+    const page = { frames: () => [moving, { $$: () => [handle] }] };
+    assert.equal(await waitForVisibleCResumeIframeReady(page, 1500), true);
+    assert.deepEqual([reads, disposed], [2, 2]);
+  });
+}
+
+test('导航销毁时丢弃同一 frame 的旧句柄，关闭状态未知时不得报成功', async () => {
+  const navigate = () => { throw new Error(navigationErrors[0]); };
+  let disposed = 0;
+  const handles = [() => ({ width: 600, height: 400 }), navigate].map(boundingBox => ({
+    boundingBox, dispose: () => disposed++,
+  }));
+  const frame = { detached: false, $$: () => handles };
+  const page = { frames: () => [frame] };
+  assert.equal(await countVisibleCResumeIframes(page), 0);
+  assert.equal(disposed, 2);
+  frame.$$ = navigate;
+  assert.equal(await closeCResumePanel(page), false);
+  frame.detached = true;
+  assert.equal(await closeCResumePanel(page), true);
+});
+
+test('持续导航等待超时，不能沿用已销毁文档的空壳状态', async () => {
+  const navigate = () => { throw new Error(navigationErrors[0]); };
+  const frame = { evaluate: navigate };
+  const handle = { contentFrame: () => frame, boundingBox: () => ({ width: 600, height: 400 }), dispose() {} };
+  let attempts = 0;
+  frame.$$ = () => [handle];
+  frame.evaluate = () => ++attempts === 1 ? 'shell' : navigate();
+  const page = { frames: () => [frame] };
+  assert.equal(await waitForVisibleCResumeIframeReady(page, 550), false);
+  assert.ok(attempts >= 2);
+  await assert.rejects(waitForJobDetailReady(page, 100), /等待职位详情表单超时/);
+  assert.equal(await closeBossModalIfPresent(page), false);
 });
 
 test('侧栏遮挡或导航失败不直跳或重复点击', async () => {
   const clicks = [];
   class HTMLElement {
     getAttribute() { return this.href; }
+    querySelector() { return null; }
     scrollIntoView() {}
     getBoundingClientRect() { return { left: 0, top: 0, width: 80, height: 60 }; }
     contains(hit) { return this === hit; }
@@ -99,6 +161,38 @@ test('侧栏遮挡或导航失败不直跳或重复点击', async () => {
   link.href = '/web/chat/job/list';
   await assert.rejects(clickBossSidebarMenuToPath(page, '职位管理', '/web/chat/job/list'), failure);
   assert.deepEqual(clicks, [[40, 30]]);
+});
+
+test('侧栏按同源归一化路径选中唯一链接，忽略畸形及脚本地址', async () => {
+  const { clickBossSidebarMenuToPath: navigate } = isolated('common/boss_sidebar_nav', {
+    '../browser/index.js': { SIDEBAR_NAV_AFTER_CLICK_MS: { min: 0, max: 0 }, sleepRandom() {} },
+  });
+  class HTMLElement {
+    constructor(href) { this.href = href; this.textContent = '职位管理'; }
+    getAttribute() { return this.href; }
+    querySelector() { return null; }
+    scrollIntoView() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 80, height: 60 }; }
+    contains(hit) { return hit === this; }
+  }
+  const links = ['http://[bad', 'jAvAsCrIpT:void(0)', ' javascript:alert(1)', 'https://elsewhere.invalid/'].map(href => new HTMLElement(href));
+  const location = new URL('https://example.invalid/base');
+  const document = { querySelectorAll: () => links, elementFromPoint: () => links.at(-1) };
+  const clicked = [];
+  const page = {
+    evaluate: code => vm.runInNewContext(code, { URL, location, document, HTMLElement }),
+    mouse: { click: () => clicked.push(links.at(-1).href) },
+    waitForFunction: code => assert.equal(vm.runInNewContext(code, { location }), true),
+  };
+  await assert.rejects(navigate(page, '职位管理', '/'), /唯一/);
+  for (const [href, dest] of [['/web/chat/job/list/?ka=menu', '/web/chat/job/list'], ['/web/chat/job/list', '/web/chat/job/list/'], ['/', '/']]) {
+    links.push(new HTMLElement(href));
+    location.href = new URL(href, location);
+    await navigate(page, '职位管理', dest);
+    assert.equal(clicked.at(-1), href);
+    links.pop();
+  }
+  assert.equal(clicked.length, 3);
 });
 
 test('占用标记写入失败阻止执行，释放只接受已经删除', () => {

@@ -2,7 +2,6 @@ export declare function getPackageMeta(): {
     name: string;
     version: string;
 };
-/** 比较 semver x.y.z（忽略预发布标签，仅比较主版本段） */
 export declare function compareSemver(a: string, b: string): number;
 export type PackageUpdateCheckResult = {
     checked: boolean;

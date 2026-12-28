@@ -1,6 +1,3 @@
-/**
- * 浏览器：CDP 连接与会话（统一出口）。
- */
 export * from './timing.js';
 export * from './human_delay.js';
 export { resumeHeight, setTempHeight, snapshotBossPageViewport, type BossViewportSnapshot, } from './viewport_temp.js';

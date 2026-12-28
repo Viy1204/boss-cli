@@ -21,7 +21,8 @@ function checkDocs(load) {
   assert.doesNotMatch(readme, /当前源码版本为|NPM_TOKEN/);
   assert.match(readme, /OIDC Trusted Publishing/);
   assert.match(load('.github/workflows/tag-publish.yml'), /^  id-token: write$/m);
-  assert.match(load('.github/workflows/ci.yml'), /^          npm test$/m);
+  const ci = load('.github/workflows/ci.yml');
+  assert.match(ci, /^          npm test$[\s\S]*git diff --exit-code HEAD -- dist\s+changes="\$\(git ls-files --others --exclude-standard -- dist\)"[\s\S]*if \[\[ -n "\$changes" \]\]; then[\s\S]*exit 1/m);
   assert.equal(pkg.scripts.test, 'npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs');
   assert.match(load('AGENTS.md'), /tests\/breakaway_fallback\.test\.mjs/);
   assert.match(verify, /verify\.cjs doctor \$deps[\s\S]*verify\.cjs run \$deps/);
@@ -59,6 +60,23 @@ function checkDocs(load) {
 
 function checkScripts(program) {
   const checker = program.getTypeChecker();
+  function resolveScript(expr, source) {
+    const seen = new Set();
+    while (ts.isIdentifier(expr) || ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) {
+      if (!ts.isIdentifier(expr)) {
+        expr = expr.expression;
+        continue;
+      }
+      const decl = checker.getSymbolAtLocation(expr)?.valueDeclaration;
+      if (!decl || seen.has(decl) || decl.getSourceFile() !== source || !ts.isVariableDeclaration(decl) ||
+          !ts.isIdentifier(decl.name) || !ts.isVariableDeclarationList(decl.parent) ||
+          !(decl.parent.flags & ts.NodeFlags.Const) || !decl.initializer) break;
+      seen.add(decl);
+      expr = decl.initializer;
+    }
+    return expr;
+  }
+
   for (const source of program.getSourceFiles()) {
     if (source.isDeclarationFile) continue;
     function visit(node) {
@@ -68,8 +86,9 @@ function checkScripts(program) {
           ts.isElementAccessExpression(callee) ? callee.argumentExpression.text : undefined;
         if (method === 'evaluate' || method === 'waitForFunction') {
           const label = source.fileName + ':' + (source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-          const [arg] = node.arguments;
-          assert.ok(arg && (checker.getTypeAtLocation(arg).flags & ts.TypeFlags.StringLike), label + ' requires string');
+          const [input] = node.arguments;
+          assert.ok(input && (checker.getTypeAtLocation(input).flags & ts.TypeFlags.StringLike), label + ' requires string');
+          const arg = resolveScript(input, source);
           assert.ok(node.arguments.length <= (method === 'evaluate' ? 1 : 2), label + ' dropped argument');
           if (ts.isStringLiteralLike(arg) || ts.isTemplateExpression(arg)) {
             const script = ts.isTemplateExpression(arg)
@@ -103,6 +122,8 @@ for (const [file, target] of [
   ['src/common/boss_greet_card_dialog.ts', '15 * 60 * 1000'],
   ['.claude/skills/verify/SKILL.md', '试跑会点沟通入口'],
   ['.github/workflows/ci.yml', 'npm test'],
+  ['.github/workflows/ci.yml', 'git diff --exit-code HEAD -- dist'],
+  ['.github/workflows/ci.yml', 'git ls-files --others --exclude-standard -- dist'],
   ['.claude/skills/verify/SKILL.md', 'BOSS_COMMENTS_PASS'],
   ['src/toolset/greet.ts', '--snapshot-ref <引用>'],
 ]) {
@@ -113,11 +134,24 @@ for (const [file, target] of [
   });
 }
 
-for (const call of ["evaluate('1', 2)", "waitForFunction('true', {}, 1)", 'evaluate(() => 1)', "evaluate('() => true')"]) {
-  test('拒绝无效 Puppeteer 调用 ' + call, () => {
-    const host = ts.createCompilerHost({});
-    host.getSourceFile = file => ts.createSourceFile(file, 'page.' + call, ts.ScriptTarget.Latest, true);
-    const program = ts.createProgram(['probe.ts'], { noLib: true, types: [] }, host);
-    assert.throws(() => checkScripts(program), /requires string|dropped argument|uncalled script/);
+function checkFixture(code) {
+  const host = ts.createCompilerHost({});
+  host.getSourceFile = file => ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  checkScripts(ts.createProgram(['probe.ts'], { noLib: true, types: [] }, host));
+}
+
+for (const code of [
+  "page.evaluate('1', 2)", "page.waitForFunction('true', {}, 1)", 'page.evaluate(() => 1)', "page.evaluate('() => true')",
+  "const s = '() => true'; page.evaluate(s);",
+  "const s = '((el) => { el.scrollIntoView(); })'; iframe.evaluate(s);",
+  "const s = 'function () {return true}'; const alias = s; page.waitForFunction(alias, {});",
+  "const s = 'true'; {const s = '() => 1' as const; page.evaluate(s);}",
+]) {
+  test('拒绝无效 Puppeteer 调用 ' + code, () => {
+    assert.throws(() => checkFixture(code), /requires string|dropped argument|uncalled script/);
   });
 }
+
+test('局部同名常量按各自作用域检查', () => {
+  checkFixture("const s = '() => true'; {const s = '(() => true)()'; page.waitForFunction(s);}");
+});

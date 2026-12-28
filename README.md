@@ -369,7 +369,7 @@ npm ci
 npm test
 ```
 
-`npm test` 会构建到已跟踪的 `dist/`，执行零依赖注释检查 `node scripts/check-comments.mjs` 和 `tests/*.test.mjs`（含命令文档契约与固定种子回归）。需离线隔离时请使用 [verify](./.claude/skills/verify/SKILL.md)，在临时副本构建并检查网络与浏览器记录。`npm run dev` 构建后进入开发交互模式，输入 `exit` 或 `quit` 退出。
+`npm test` 会构建到已跟踪的 `dist/`，使用已有 TypeScript 开发依赖执行注释检查 `node scripts/check-comments.mjs` 和 `tests/*.test.mjs`（含命令文档契约与固定种子回归）。CI 构建后会检查分发目录，请连同源码提交全部变更及新增产物。需离线隔离时请使用 [verify](./.claude/skills/verify/SKILL.md)，在临时副本构建并检查网络与浏览器记录。`npm run dev` 构建后进入开发交互模式，输入 `exit` 或 `quit` 退出。
 
 协作约定见 [AGENTS.md](./AGENTS.md)，页面与命令位置要求见 [docs/boss-url-map.md](./docs/boss-url-map.md)。
 

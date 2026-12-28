@@ -1,3 +1,4 @@
+import { isFrameNavigationError } from '../browser/frame_navigation.js';
 import { writeFile } from 'node:fs/promises';
 import type { ElementHandle, Frame, Page } from 'puppeteer-core';
 import { ONLINE_RESUME_IFRAME_SETTLE_MS } from '../browser/human_delay.js';
@@ -61,7 +62,7 @@ export async function frameHasVisibleCResumeIframe(frame: Frame): Promise<boolea
   try {
     return (await frame.evaluate(VISIBLE_C_RESUME_IN_FRAME_SCRIPT)) as boolean;
   } catch (error) {
-    if (!frame.detached) throw error;
+    if (!isFrameNavigationError(error, frame)) throw error;
     return false;
   }
 }
@@ -94,16 +95,21 @@ const FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT = `(() => {
 
 export async function closeCResumePanel(page: Page): Promise<boolean> {
   for (let round = 0; round < 5; round++) {
-    if ((await countVisibleCResumeIframes(page)) === 0) {
-      return true;
+    const { count, interrupted } = await visibleResumeState(page);
+    if (!count) {
+      if (!interrupted) return true;
+      await sleepRandom(100, 180);
+      continue;
     }
+    let navigating = false;
     let clickedAny = false;
     for (const frame of page.frames()) {
       try {
         const clicked = (await frame.evaluate(CLOSE_C_RESUME_PANEL_SCRIPT)) as boolean;
         clickedAny = clickedAny || clicked;
       } catch (error) {
-        if (!frame.detached) throw error;
+        if (!isFrameNavigationError(error, frame)) throw error;
+        navigating = true;
       }
     }
     if (!clickedAny) {
@@ -113,10 +119,11 @@ export async function closeCResumePanel(page: Page): Promise<boolean> {
           const flushed = (await frame.evaluate(FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT)) as boolean;
           flushedAny = flushedAny || flushed;
         } catch (error) {
-          if (!frame.detached) throw error;
+          if (!isFrameNavigationError(error, frame)) throw error;
+          navigating = true;
         }
       }
-      if (!flushedAny) {
+      if (!flushedAny && !navigating) {
         break;
       }
       await sleepRandom(150, 300);
@@ -127,49 +134,54 @@ export async function closeCResumePanel(page: Page): Promise<boolean> {
       try {
         await frame.evaluate(FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT);
       } catch (error) {
-        if (!frame.detached) throw error;
+        if (!isFrameNavigationError(error, frame)) throw error;
       }
     }
   }
-  return (await countVisibleCResumeIframes(page)) === 0;
+  const final = await visibleResumeState(page);
+  return final.count === 0 && !final.interrupted;
 }
 
-async function collectVisibleCResumeIframeHandles(page: Page): Promise<ElementHandle<Element>[]> {
+async function collectVisibleCResumeIframeHandles(page: Page) {
+  let interrupted = false;
   const found: ElementHandle<Element>[] = [];
   const pending = new Set<ElementHandle<Element>>();
   try {
     for (const frame of page.frames()) {
-      let handles: ElementHandle<Element>[];
+      const start = found.length;
       try {
-        handles = await frame.$$(C_RESUME_IFRAME_SELECTOR);
+        const handles = await frame.$$(C_RESUME_IFRAME_SELECTOR);
+        for (const handle of handles) pending.add(handle);
+        for (const handle of handles) {
+          const box = await handle.boundingBox();
+          if (box && box.width > 8 && box.height > 8) found.push(handle);
+        }
       } catch (error) {
-        if (!frame.detached) throw error;
-        continue;
-      }
-      for (const handle of handles) pending.add(handle);
-      for (const handle of handles) {
-        const box = await handle.boundingBox();
-        if (box && box.width > 8 && box.height > 8) found.push(handle);
+        if (!isFrameNavigationError(error, frame)) throw error;
+        found.length = start;
+        if (!frame.detached) interrupted = true;
       }
     }
     for (const handle of found) pending.delete(handle);
-    return found;
+    return { handles: found, interrupted };
   } finally {
     await Promise.all(Array.from(pending, handle => handle.dispose()));
   }
 }
 
+async function visibleResumeState(page: Page) {
+  const { handles, interrupted } = await collectVisibleCResumeIframeHandles(page);
+  await Promise.all(handles.map(handle => handle.dispose()));
+  return { count: handles.length, interrupted };
+}
+
 export async function countVisibleCResumeIframes(page: Page): Promise<number> {
-  const handles = await collectVisibleCResumeIframeHandles(page);
-  for (const handle of handles) {
-    await handle.dispose();
-  }
-  return handles.length;
+  return (await visibleResumeState(page)).count;
 }
 
 // 残留旧面板排在前面，新打开的 iframe 排在最后。
 export async function findVisibleCResumeIframeHandle(page: Page): Promise<ElementHandle<Element> | null> {
-  const handles = await collectVisibleCResumeIframeHandles(page);
+  const { handles } = await collectVisibleCResumeIframeHandles(page);
   const newest = handles.pop() ?? null;
   for (const handle of handles) {
     await handle.dispose();
@@ -182,7 +194,7 @@ const C_RESUME_READY_STATE_SCRIPT = `(() => {
   const doc = document.documentElement;
   const readyStateOk = document.readyState === "complete" || document.readyState === "interactive";
   const contentHeight = Math.max(body?.scrollHeight || 0, doc?.scrollHeight || 0);
-  if (!readyStateOk || contentHeight <= 100) return "not-ready";
+  if (!body || !readyStateOk || contentHeight <= 100) return "not-ready";
   var paintedArea = 0;
   var nodes = document.querySelectorAll("canvas, img");
   for (var i = 0; i < nodes.length; i++) {
@@ -200,25 +212,28 @@ export async function waitForVisibleCResumeIframeReady(
   timeoutMs = 6_000,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
+  let shell = false;
   while (Date.now() < deadline) {
+    shell = false;
     const iframe = await findVisibleCResumeIframeHandle(page);
-    if (!iframe) {
-      await sleepRandom(100, 180);
-      continue;
-    }
-    try {
-      const box = await iframe.boundingBox();
-      const contentFrame = await iframe.contentFrame();
-      if (box && box.width > 8 && box.height > 8 && contentFrame) {
-        const state = await contentFrame.evaluate(C_RESUME_READY_STATE_SCRIPT);
-        if (state === 'content') return true;
+    if (iframe) {
+      let child: Frame | null = null;
+      try {
+        child = await iframe.contentFrame();
+        if (child) {
+          const state = await child.evaluate(C_RESUME_READY_STATE_SCRIPT);
+          if (state === 'content') return true;
+          shell = state === 'shell';
+        }
+      } catch (error) {
+        if (!isFrameNavigationError(error, child ?? iframe.frame)) throw error;
+      } finally {
+        await iframe.dispose();
       }
-    } finally {
-      await iframe.dispose();
     }
     await sleepRandom(100, 180);
   }
-  return false;
+  return shell;
 }
 
 const DEFAULT_BLANK_BYTES_PER_PIXEL = 0.015;

@@ -3,6 +3,12 @@ import test from 'node:test';
 import { checkSource, scan } from '../scripts/check-comments.mjs';
 
 const cases = [
+  ['JSX tag block', 'tsx', 'export const C = () => <div /* hidden */ id="x">hi</div>;', ['/* hidden */']],
+  ['JSX tag line', 'tsx', 'export const C = () => <div // hidden\n id="x">hi</div>;', ['// hidden']],
+  ['JSX tag directive', 'tsx', 'const C = () => <input /* @ts-ignore */ type="text" />;', ['/* @ts-ignore */']],
+  ['function expression division', 'ts', 'const y = function() {} / 1 + 1 /* hidden */ / 2;', ['/* hidden */']],
+  ['shell substitution', 'sh', 'echo "$(\n# hidden\necho hi\n)"', ['# hidden']],
+  ['nested substitution', 'bash', 'echo "# outer $(echo "# inner $(\n# hidden\necho hi)")"', ['# hidden']],
   ['quoted URL', 'ts', "const u = 'https://test.invalid/*x*/'; // yes", ['// yes']],
   ['escape', 'js', 'const x = "a\\"//"; /*ok*/', ['/*ok*/']],
   ['nested template', 'mjs', '`// ${ `/* ${1 /*x*/} */` }` //y', ['/*x*/', '//y']],
@@ -36,6 +42,36 @@ for (const [name, ext, source, expected] of cases) {
   });
 }
 
+for (const [ext, code] of [
+  ['tsx', 'export const f = <T extends string>(x: T) => <span>{x}</span>;'],
+  ['tsx', 'const f = <T,>(x: T) => <span>{x}</span>;'],
+  ['ts', 'interface I { a: number; }\n/[/*]/.test("x");'],
+  ['ts', 'function f(): void {}\n/[/*]/.test("x");'],
+  ['js', 'try {} catch {}\n/[/*]/.test("x");'],
+]) {
+  test('legal ' + code, () => {
+    assert.deepEqual(checkSource('probe.' + ext, code), { count: 0, lines: 0 });
+  });
+}
+
+const workflow = '.github/workflows/ci.yml';
+for (const input of [
+  '- run: |\n  # hidden\n  echo hi',
+  '- run: |\n    # hidden\n    echo hi',
+  'run: |2\n  # hidden\n  echo hi',
+  'run: |-2\n  # hidden\n  echo hi',
+  '  - run: |2-\n      # hidden\n      echo hi',
+  'run: "echo hi # hidden"',
+  "run: 'echo hi # hidden'",
+  'run: "echo \\"# literal\\" # hidden"',
+  "run: 'echo ''# literal'' # hidden'",
+]) {
+  test('workflow ' + input, () => {
+    assert.deepEqual(scan(workflow, input).map(c => input.slice(c.start, c.end)), ['# hidden']);
+    assert.throws(() => checkSource(workflow, input), /unapproved/);
+  });
+}
+
 test('workflow shell comments keep physical offsets after blank lines', () => {
   const source = '    run: |\n      echo "#literal"\n\n      #actual\n    env: {}';
   assert.deepEqual(scan('.github/workflows/test.yml', source).map(c => source.slice(c.start, c.end)), ['#actual']);
@@ -64,5 +100,5 @@ test('decision cannot move, multiply, or grow', () => {
 });
 
 for (const raw of ['/* never closed', '"unterminated', '`template ${1']) {
-  test('fail closed ' + raw, () => assert.throws(() => scan('a.ts', raw), /Missing|Unterminated/));
+  test('fail closed ' + raw, () => assert.throws(() => scan('a.ts', raw), /Invalid syntax|Unterminated/));
 }

@@ -1,3 +1,4 @@
+import { isFrameNavigationError } from '../browser/frame_navigation.js';
 import type { Page } from 'puppeteer-core';
 import { C_RESUME_IFRAME_SELECTOR } from './c_resume_capture.js';
 import { sleepRandom } from '../browser/timing.js';
@@ -55,7 +56,7 @@ export async function closeBossModalIfPresent(page: Page): Promise<boolean> {
         return true;
       }
     } catch (error) {
-      if (!frame.detached) throw error;
+      if (!isFrameNavigationError(error, frame)) throw error;
     }
   }
   return false;

@@ -1,20 +1,5 @@
 import { sleepRandom } from '../browser/timing.js';
 import { OVERLAY_CLOSE_SELECTOR, OVERLAY_EXCLUDED_SELECTOR, OVERLAY_ROOT_SELECTOR, OVERLAY_TITLE_SELECTORS, VIP_PAYWALL_TEXT_PATTERN_SOURCE, VIP_PAYWALL_UI_SELECTOR, } from './boss_paywall_popup.js';
-/**
- * 搜索池（/web/chat/search）点「畅聊卡 N/M」后弹出的确认弹层。
- *
- * 实测形态（2026-08-07，Boss 现网）：
- * - 渲染在**顶层 document**（不在 `iframe[name=searchFrame]` 里），根节点 `.common-job-list-dialog`
- *   （完整 class：`boss-popup__wrapper boss-dialog boss-dialog__wrapper common-job-list-dialog`），
- *   内层 `.job-list-dialog-main-ui`，外层还有个 `.dialog-wrap.active`。
- * - 标题「选择该牛人开聊职位」，副标题「畅聊卡可用于全部在线职位开聊，请放心激活」。
- * - 职位候选是 `.select-list li`，当前选中项带 `.active`；`boss search --job` 选过的岗位会被预选中。
- * - 底部两个按钮：`button.boss-btn-outline`（文案「取消」）与
- *   `button.boss-btn-primary`（文案「搜索畅聊卡(3/13)」——**不再是旧版的「沟通/确定」**，
- *   0.6.0 补丁里 `/沟通|确定/` 的正则因此匹配不到，是搜索池打招呼失效的直接原因之一）。
- *
- * 点「取消」后弹层消失、卡片按钮文案不变，不消耗畅聊卡额度。
- */
 const DIALOG_ROOT_SELECTOR = '.common-job-list-dialog, .job-list-dialog-main-ui';
 export const TOAST_ROOT_SELECTOR = '.boss-toast, .toast-con, .bzl-toast, .el-message, .ui-toast, [role="alert"]';
 const DIALOG_WAIT_POLL_MS = { min: 220, max: 420 };
@@ -294,14 +279,9 @@ const READ_DIALOG_SCRIPT = `(() => {
 export async function readGreetCardDialog(page) {
     return (await page.evaluate(READ_DIALOG_SCRIPT));
 }
-/**
- * 弹层容器会先挂上、职位列表与按钮再异步渲染（实测有 1s 量级的空窗）。
- * 只判 `present` 会读到半成品（jobs 为空、按钮读不到，连「取消」都点不着），所以要等内容齐。
- */
 function isDialogReady(state) {
     return state.present && state.confirmLabel.length > 0 && (state.jobs.length > 0 || state.confirmDisabled);
 }
-/** 轮询等待弹层出现并渲染完；超时返回最后一次读到的状态。 */
 export async function waitForGreetCardDialog(page, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     let last = await readGreetCardDialog(page);
@@ -728,14 +708,11 @@ export async function closeSearchPoolOverlay(page, overlay) {
     }
     return closed;
 }
-/** 仅在关键字唯一匹配时选择职位。 */
 export async function selectGreetCardDialogJob(page, keyword) {
     const kw = keyword.trim();
     if (!kw) {
         return (await readGreetCardDialog(page)).activeJob;
     }
-    // 注意：page.evaluate 传字符串时是「求值表达式」，额外参数会被忽略，
-    // 所以关键字必须内联成字面量，不能靠 evaluate 的 args 传进去。
     const kwLiteral = JSON.stringify(kw);
     const picked = (await page.evaluate(`(() => {
     const kw = ${kwLiteral};
@@ -818,10 +795,6 @@ export async function cancelGreetCardDialog(page, timeoutMs = 5_000, expected) {
     }
     return true;
 }
-/**
- * 点确认按钮（`button.boss-btn-primary`，文案「搜索畅聊卡(N/M)」）真正发出招呼。
- * ⚠️ 不可逆：会消耗一张搜索畅聊卡。仅在调用方已明确要发起沟通时调用。
- */
 export async function confirmGreetCardDialog(page, expected, searchSelection) {
     const clicked = (await page.evaluate(`(async () => {
     const validateSelection = () => { ${searchSelection ? validatedSearchSelectionScript(searchSelection, '最终确认') : ''} };

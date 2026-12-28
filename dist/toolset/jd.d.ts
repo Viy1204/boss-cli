@@ -34,8 +34,25 @@ type JobListContext = {
     frameUrl: string;
     mainState: JobReadState;
 };
+type JobDetail = {
+    pageTitle: string;
+    pageUrl: string;
+    company: string;
+    recruitmentType: string;
+    jobName: string;
+    description: string;
+    overseas: string;
+    jobCategory: string;
+    experience: string;
+    education: string;
+    salaryRange: string;
+    salaryMonths: string;
+    keywords: string;
+    workLocation: string;
+};
 export declare function readJobsFromFrame(frame: Frame): Promise<JobReadResult>;
 export declare function waitForJobRowsReady(page: Page, timeoutMs: number): Promise<JobListContext>;
+export declare function waitForJobDetailReady(page: Page, timeoutMs: number): Promise<JobDetail>;
 export declare function runListOpenPositions(deps?: ListOpenPositionsDeps): Promise<string>;
 export {};
 //# sourceMappingURL=jd.d.ts.map

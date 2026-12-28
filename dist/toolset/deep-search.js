@@ -15,11 +15,6 @@ export function isBossChatAiFormUrl(url) {
         return false;
     }
 }
-/**
- * Boss 已下线 `/web/chat/aiform`：直接 goto 会被重定向回 `/web/chat/index`，
- * 深搜搬到了 `/web/chat/search/ai`（内容在 `iframe[name=searchAiIframe]` → `/web/frame/search/ai`）。
- * 本模块尚未迁移到新页，这里把「等选择器超时」换成能看懂的说明，避免报 18000ms exceeded 误导排查。
- */
 function assertStillOnAiForm(page) {
     const url = page.url();
     if (!isBossChatAiFormUrl(url)) {
@@ -43,7 +38,6 @@ async function waitForAiFormReady(page) {
     })()`, { timeout: 18_000 });
     }
     catch (e) {
-        // 等待期间被重定向走是最常见的失败形态，优先给出这条更准确的解释
         assertStillOnAiForm(page);
         throw e;
     }
@@ -86,52 +80,44 @@ async function clickAddConditionInSection(page, titleKeyword) {
     }
     await sleepRandom(280, 520);
 }
-/** 等待指定区块内第 idx 行已出现在 DOM 中（岗位切换等可能导致列表晚于表单壳渲染）。 */
 async function waitForRequirementRowPresent(page, titleKeyword, rowIndex, timeoutMs = 5000) {
     try {
-        await page.waitForFunction((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return false;
-            const list = section.querySelector('.form-content-list');
-            if (!list)
-                return false;
-            const items = list.querySelectorAll('.form-content-list-item');
-            if (idx < 0 || idx >= items.length)
-                return false;
-            return !!items[idx].querySelector('.form-content-list-item-title');
-        }, { timeout: timeoutMs }, titleKeyword, rowIndex);
+        await page.waitForFunction(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return false;
+        const list = section.querySelector('.form-content-list');
+        if (!list) return false;
+        const items = list.querySelectorAll('.form-content-list-item');
+        if (idx < 0 || idx >= items.length) return false;
+        return !!items[idx].querySelector('.form-content-list-item-title');
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
         return true;
     }
     catch {
         return false;
     }
 }
-/** 深度搜索条件行：Boss 用 `.form-content-word` 展示文案（挂载很快，超时不宜过长）。 */
 async function waitForFormContentWordInRow(page, titleKeyword, rowIndex, timeoutMs = 1000) {
     try {
-        await page.waitForFunction((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return false;
-            const list = section.querySelector('.form-content-list');
-            if (!list)
-                return false;
-            const items = list.querySelectorAll('.form-content-list-item');
-            if (idx < 0 || idx >= items.length)
-                return false;
-            return !!items[idx].querySelector('.form-content-word');
-        }, { timeout: timeoutMs }, titleKeyword, rowIndex);
+        await page.waitForFunction(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return false;
+        const list = section.querySelector('.form-content-list');
+        if (!list) return false;
+        const items = list.querySelectorAll('.form-content-list-item');
+        if (idx < 0 || idx >= items.length) return false;
+        return !!items[idx].querySelector('.form-content-word');
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
         return true;
     }
     catch {
@@ -141,97 +127,86 @@ async function waitForFormContentWordInRow(page, titleKeyword, rowIndex, timeout
 function normFormText(s) {
     return s.replace(/\s+/g, ' ').trim();
 }
-/** 校验用：优先读 `.auto-resize-textarea-wrapper` 内 textarea/input，再读其它 input、最后 `.form-content-word`。 */
 async function readRowRequirementShownText(page, titleKeyword, rowIndex) {
-    return page.evaluate((kw, idx) => {
-        function norm(v) {
-            return (v ?? '').replace(/\s+/g, ' ').trim();
+    return page.evaluate(`((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
+      }
+      const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+      const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+      const section = h3 ? h3.closest('.form-content') : null;
+      if (!section) return '';
+      const list = section.querySelector('.form-content-list');
+      if (!list) return '';
+      const items = list.querySelectorAll('.form-content-list-item');
+      if (idx < 0 || idx >= items.length) return '';
+      const row = items[idx];
+      const wrap = row.querySelector('.auto-resize-textarea-wrapper');
+      if (wrap) {
+        const ta = wrap.querySelector('textarea, input');
+        if (ta instanceof HTMLTextAreaElement) {
+          return norm(ta.value);
         }
-        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-        const section = h3 ? h3.closest('.form-content') : null;
-        if (!section)
-            return '';
-        const list = section.querySelector('.form-content-list');
-        if (!list)
-            return '';
-        const items = list.querySelectorAll('.form-content-list-item');
-        if (idx < 0 || idx >= items.length)
-            return '';
-        const row = items[idx];
-        const wrap = row.querySelector('.auto-resize-textarea-wrapper');
-        if (wrap) {
-            const ta = wrap.querySelector('textarea, input');
-            if (ta instanceof HTMLTextAreaElement) {
-                return norm(ta.value);
-            }
-            if (ta instanceof HTMLInputElement && ta.type !== 'hidden') {
-                return norm(ta.value);
-            }
+        if (ta instanceof HTMLInputElement && ta.type !== 'hidden') {
+          return norm(ta.value);
         }
-        const scope = row.querySelector('.form-content-list-item-content') ?? row;
-        const inp = scope.querySelector('input, textarea');
-        if (inp instanceof HTMLInputElement && inp.type !== 'hidden') {
-            return norm(inp.value);
-        }
-        if (inp instanceof HTMLTextAreaElement) {
-            return norm(inp.value);
-        }
-        const word = row.querySelector('.form-content-list-item-title .form-content-word') ||
-            row.querySelector('.form-content-word');
-        return norm(word?.textContent ?? '');
-    }, titleKeyword, rowIndex);
+      }
+      const scope = row.querySelector('.form-content-list-item-content') ?? row;
+      const inp = scope.querySelector('input, textarea');
+      if (inp instanceof HTMLInputElement && inp.type !== 'hidden') {
+        return norm(inp.value);
+      }
+      if (inp instanceof HTMLTextAreaElement) {
+        return norm(inp.value);
+      }
+      const word =
+        row.querySelector('.form-content-list-item-title .form-content-word') ||
+        row.querySelector('.form-content-word');
+      return norm(word?.textContent ?? '');
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`);
 }
-/** 点击行内 `.form-content-list-item-content`，Boss 会在内部挂载 `.auto-resize-textarea-wrapper` + textarea。 */
 async function clickFormContentListItemContent(page, titleKeyword, rowIndex) {
-    return page.evaluate((kw, idx) => {
-        function norm(v) {
-            return (v ?? '').replace(/\s+/g, ' ').trim();
-        }
-        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-        const section = h3 ? h3.closest('.form-content') : null;
-        if (!section)
-            return false;
-        const items = section.querySelectorAll('.form-content-list .form-content-list-item');
-        if (idx < 0 || idx >= items.length)
-            return false;
-        const row = items[idx];
-        const content = row.querySelector('.form-content-list-item-content');
-        if (!(content instanceof HTMLElement))
-            return false;
-        content.scrollIntoView({ block: 'center', inline: 'nearest' });
-        content.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-        content.click();
-        return true;
-    }, titleKeyword, rowIndex);
+    return page.evaluate(`((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
+      }
+      const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+      const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+      const section = h3 ? h3.closest('.form-content') : null;
+      if (!section) return false;
+      const items = section.querySelectorAll('.form-content-list .form-content-list-item');
+      if (idx < 0 || idx >= items.length) return false;
+      const row = items[idx];
+      const content = row.querySelector('.form-content-list-item-content');
+      if (!(content instanceof HTMLElement)) return false;
+      content.scrollIntoView({ block: 'center', inline: 'nearest' });
+      content.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      content.click();
+      return true;
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`);
 }
 async function waitForAutoResizeTextareaInRow(page, titleKeyword, rowIndex, timeoutMs = 1800) {
     try {
-        await page.waitForFunction((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return false;
-            const items = section.querySelectorAll('.form-content-list .form-content-list-item');
-            if (idx < 0 || idx >= items.length)
-                return false;
-            const row = items[idx];
-            const wrap = row.querySelector('.auto-resize-textarea-wrapper');
-            if (!wrap)
-                return false;
-            const ta = wrap.querySelector('textarea, input');
-            if (ta instanceof HTMLTextAreaElement)
-                return true;
-            if (ta instanceof HTMLInputElement && ta.type !== 'hidden' && ta.type !== 'button' && ta.type !== 'submit') {
-                return true;
-            }
-            return false;
-        }, { timeout: timeoutMs }, titleKeyword, rowIndex);
+        await page.waitForFunction(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return false;
+        const items = section.querySelectorAll('.form-content-list .form-content-list-item');
+        if (idx < 0 || idx >= items.length) return false;
+        const row = items[idx];
+        const wrap = row.querySelector('.auto-resize-textarea-wrapper');
+        if (!wrap) return false;
+        const ta = wrap.querySelector('textarea, input');
+        if (ta instanceof HTMLTextAreaElement) return true;
+        if (ta instanceof HTMLInputElement && ta.type !== 'hidden' && ta.type !== 'button' && ta.type !== 'submit') {
+          return true;
+        }
+        return false;
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`, { timeout: timeoutMs });
         return true;
     }
     catch {
@@ -239,78 +214,70 @@ async function waitForAutoResizeTextareaInRow(page, titleKeyword, rowIndex, time
     }
 }
 async function fillAutoResizeTextareaInRow(page, titleKeyword, rowIndex, value) {
-    return page.evaluate((kw, idx, v) => {
-        function norm(s) {
-            return (s ?? '').replace(/\s+/g, ' ').trim();
+    return page.evaluate(`((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
+      }
+      function setNativeValue(el, val) {
+        const tracker = (el)._valueTracker;
+        if (tracker && typeof tracker.setValue === 'function') {
+          tracker.setValue('');
         }
-        function setNativeValue(el, val) {
-            const tracker = el._valueTracker;
-            if (tracker && typeof tracker.setValue === 'function') {
-                tracker.setValue('');
-            }
-            const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-            const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-            if (desc?.set) {
-                desc.set.call(el, val);
-            }
-            else {
-                el.value = val;
-            }
+        const proto =
+          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc?.set) {
+          desc.set.call(el, val);
+        } else {
+          el.value = val;
         }
-        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-        const section = h3 ? h3.closest('.form-content') : null;
-        if (!section)
-            return false;
-        const items = section.querySelectorAll('.form-content-list .form-content-list-item');
-        if (idx < 0 || idx >= items.length)
-            return false;
-        const row = items[idx];
-        const wrap = row.querySelector('.auto-resize-textarea-wrapper');
-        if (!wrap)
-            return false;
-        const el = wrap.querySelector('textarea, input');
-        if (!(el instanceof HTMLTextAreaElement) && !(el instanceof HTMLInputElement))
-            return false;
-        if (el instanceof HTMLInputElement && (el.type === 'hidden' || el.type === 'button' || el.type === 'submit')) {
-            return false;
-        }
-        el.focus();
-        setNativeValue(el, v);
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: v }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        const titleWrap = row.querySelector('.form-content-list-item-title');
-        titleWrap?.classList.remove('error');
-        el.blur();
-        return true;
-    }, titleKeyword, rowIndex, value);
+      }
+      const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+      const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+      const section = h3 ? h3.closest('.form-content') : null;
+      if (!section) return false;
+      const items = section.querySelectorAll('.form-content-list .form-content-list-item');
+      if (idx < 0 || idx >= items.length) return false;
+      const row = items[idx];
+      const wrap = row.querySelector('.auto-resize-textarea-wrapper');
+      if (!wrap) return false;
+      const el = wrap.querySelector('textarea, input');
+      if (!(el instanceof HTMLTextAreaElement) && !(el instanceof HTMLInputElement)) return false;
+      if (el instanceof HTMLInputElement && (el.type === 'hidden' || el.type === 'button' || el.type === 'submit')) {
+        return false;
+      }
+      el.focus();
+      setNativeValue(el, v);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: v }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      const titleWrap = row.querySelector('.form-content-list-item-title');
+      titleWrap?.classList.remove('error');
+      el.blur();
+      return true;
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`);
 }
-/** 用视口坐标点击 `.form-content-word` 中心，确保焦点落在真实文案节点上（比 programatic focus 更稳）。 */
 async function clickFormContentWordCenter(page, titleKeyword, rowIndex) {
-    const pos = await page.evaluate((kw, idx) => {
-        function norm(v) {
-            return (v ?? '').replace(/\s+/g, ' ').trim();
-        }
-        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-        const section = h3 ? h3.closest('.form-content') : null;
-        if (!section)
-            return null;
-        const list = section.querySelector('.form-content-list');
-        if (!list)
-            return null;
-        const items = list.querySelectorAll('.form-content-list-item');
-        if (idx < 0 || idx >= items.length)
-            return null;
-        const row = items[idx];
-        const word = row.querySelector('.form-content-list-item-title .form-content-word') ||
-            row.querySelector('.form-content-word');
-        if (!(word instanceof HTMLElement))
-            return null;
-        word.scrollIntoView({ block: 'center', inline: 'nearest' });
-        const r = word.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    }, titleKeyword, rowIndex);
+    const pos = await page.evaluate(`((kw, idx) => {
+      function norm(v) {
+        return (v ?? '').replace(/\\s+/g, ' ').trim();
+      }
+      const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+      const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+      const section = h3 ? h3.closest('.form-content') : null;
+      if (!section) return null;
+      const list = section.querySelector('.form-content-list');
+      if (!list) return null;
+      const items = list.querySelectorAll('.form-content-list-item');
+      if (idx < 0 || idx >= items.length) return null;
+      const row = items[idx];
+      const word =
+        row.querySelector('.form-content-list-item-title .form-content-word') ||
+        row.querySelector('.form-content-word');
+      if (!(word instanceof HTMLElement)) return null;
+      word.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const r = word.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`);
     if (!pos || !(pos.x > 0 && pos.y > 0)) {
         return false;
     }
@@ -318,137 +285,118 @@ async function clickFormContentWordCenter(page, titleKeyword, rowIndex) {
     return true;
 }
 async function tryFillRowViaDomEvaluate(page, titleKeyword, rowIndex, value) {
-    return page.evaluate((kw, idx, v) => {
-        function norm(s) {
-            return (s ?? '').replace(/\s+/g, ' ').trim();
+    return page.evaluate(`((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
+      }
+      const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+      const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+      const section = h3 ? h3.closest('.form-content') : null;
+      if (!section) return false;
+      const list = section.querySelector('.form-content-list');
+      if (!list) return false;
+      const items = list.querySelectorAll('.form-content-list-item');
+      const row = items[idx];
+      if (!row) return false;
+      row.scrollIntoView({ block: 'center', inline: 'nearest' });
+
+      const scope = row.querySelector('.form-content-list-item-content') ?? row;
+      function walkInput(root) {
+        const direct = root.querySelectorAll('input, textarea');
+        for (let i = 0; i < direct.length; i++) {
+          const el = direct[i];
+          if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+            if (el.type === 'hidden' || el.type === 'submit' || el.type === 'button') continue;
+            return el;
+          }
         }
-        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-        const section = h3 ? h3.closest('.form-content') : null;
-        if (!section)
-            return false;
-        const list = section.querySelector('.form-content-list');
-        if (!list)
-            return false;
-        const items = list.querySelectorAll('.form-content-list-item');
-        const row = items[idx];
-        if (!row)
-            return false;
-        row.scrollIntoView({ block: 'center', inline: 'nearest' });
-        const scope = row.querySelector('.form-content-list-item-content') ?? row;
-        function walkInput(root) {
-            const direct = root.querySelectorAll('input, textarea');
-            for (let i = 0; i < direct.length; i++) {
-                const el = direct[i];
-                if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-                    if (el.type === 'hidden' || el.type === 'submit' || el.type === 'button')
-                        continue;
-                    return el;
-                }
-            }
-            for (const el of Array.from(root.querySelectorAll('*'))) {
-                if (el.shadowRoot) {
-                    const f = walkInput(el.shadowRoot);
-                    if (f)
-                        return f;
-                }
-            }
-            return null;
+        for (const el of Array.from(root.querySelectorAll('*'))) {
+          if (el.shadowRoot) {
+            const f = walkInput(el.shadowRoot);
+            if (f) return f;
+          }
         }
-        const inp = walkInput(scope);
-        if (inp) {
-            const tracker = inp._valueTracker;
-            if (tracker && typeof tracker.setValue === 'function')
-                tracker.setValue('');
-            const proto = inp instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-            const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-            if (desc?.set)
-                desc.set.call(inp, v);
-            else
-                inp.value = v;
-            inp.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: v }));
-            inp.dispatchEvent(new Event('change', { bubbles: true }));
-            return true;
+        return null;
+      }
+      const inp = walkInput(scope);
+      if (inp) {
+        const tracker = (inp)._valueTracker;
+        if (tracker && typeof tracker.setValue === 'function') tracker.setValue('');
+        const proto =
+          inp instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc?.set) desc.set.call(inp, v);
+        else inp.value = v;
+        inp.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: v }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+
+      const word =
+        row.querySelector('.form-content-list-item-title .form-content-word') ||
+        row.querySelector('.form-content-word');
+      if (word instanceof HTMLElement) {
+        word.focus();
+        word.click();
+        if (!document.execCommand('selectAll', false) || !document.execCommand('insertText', false, v)) {
+          throw new Error('深度搜索条件编辑失败');
         }
-        const word = row.querySelector('.form-content-list-item-title .form-content-word') ||
-            row.querySelector('.form-content-word');
-        if (word instanceof HTMLElement) {
-            word.focus();
-            word.click();
-            try {
-                document.execCommand('selectAll', false);
-                document.execCommand('insertText', false, v);
-            }
-            catch {
-                /* 由外层 CDP/键盘兜底 */
-            }
-            return true;
-        }
-        return false;
-    }, titleKeyword, rowIndex, value);
+        return true;
+      }
+      return false;
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`);
 }
-/** 必须与目标文案一致（规范化空白后）；不用 includes，避免整段终端/回显误匹配。 */
 function wordTextMatchesExpected(shown, expected) {
     return normFormText(shown) === normFormText(expected);
 }
-/**
- * 直接改 DOM：文案在 `.form-content-list-item-title` > `.form-content-word` 内，无原生 input。
- * 同步写 inner 文本并向外层派发 input/change，并尝试去掉 error 态 class。
- */
 async function setFormContentWordDirect(page, titleKeyword, rowIndex, value) {
-    return page.evaluate((kw, idx, v) => {
-        function norm(s) {
-            return (s ?? '').replace(/\s+/g, ' ').trim();
-        }
-        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-        const section = h3 ? h3.closest('.form-content') : null;
-        if (!section)
-            return false;
-        const list = section.querySelector('.form-content-list');
-        if (!list)
-            return false;
-        const items = list.querySelectorAll('.form-content-list-item');
-        if (idx < 0 || idx >= items.length)
-            return false;
-        const row = items[idx];
-        const titleWrap = row.querySelector('.form-content-list-item-title');
-        let word = row.querySelector('.form-content-list-item-title .form-content-word') ||
-            row.querySelector('.form-content-word');
-        if (!(word instanceof HTMLElement)) {
-            if (titleWrap instanceof HTMLElement) {
-                word = document.createElement('div');
-                word.className = 'form-content-word';
-                titleWrap.appendChild(word);
-            }
-            else {
-                return false;
-            }
-        }
-        word.textContent = v;
+    return page.evaluate(`((kw, idx, v) => {
+      function norm(s) {
+        return (s ?? '').replace(/\\s+/g, ' ').trim();
+      }
+      const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+      const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+      const section = h3 ? h3.closest('.form-content') : null;
+      if (!section) return false;
+      const list = section.querySelector('.form-content-list');
+      if (!list) return false;
+      const items = list.querySelectorAll('.form-content-list-item');
+      if (idx < 0 || idx >= items.length) return false;
+      const row = items[idx];
+      const titleWrap = row.querySelector('.form-content-list-item-title');
+      let word =
+        row.querySelector('.form-content-list-item-title .form-content-word') ||
+        row.querySelector('.form-content-word');
+      if (!(word instanceof HTMLElement)) {
         if (titleWrap instanceof HTMLElement) {
-            titleWrap.classList.remove('error');
+          word = document.createElement('div');
+          word.className = 'form-content-word';
+          titleWrap.appendChild(word);
+        } else {
+          return false;
         }
-        function fire(el) {
-            try {
-                el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: v, inputType: 'insertText' }));
-            }
-            catch {
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-            el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      word.textContent = v;
+      if (titleWrap instanceof HTMLElement) {
+        titleWrap.classList.remove('error');
+      }
+      function fire(el) {
+        try {
+          el.dispatchEvent(
+            new InputEvent('input', { bubbles: true, composed: true, data: v, inputType: 'insertText' }),
+          );
+        } catch {
+          el.dispatchEvent(new Event('input', { bubbles: true }));
         }
-        fire(word);
-        if (titleWrap instanceof HTMLElement) {
-            fire(titleWrap);
-        }
-        return true;
-    }, titleKeyword, rowIndex, value);
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      fire(word);
+      if (titleWrap instanceof HTMLElement) {
+        fire(titleWrap);
+      }
+      return true;
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`);
 }
-/**
- * 在区块内按行下标写入一条条件（有内容则直接覆盖）。
- * Boss：先点 `.form-content-list-item-content`，再填 `.auto-resize-textarea-wrapper` 内 textarea；失败再改 word div / 键盘。
- */
 async function fillRowAtIndexInSection(page, titleKeyword, rowIndex, text) {
     const rowPresent = await waitForRequirementRowPresent(page, titleKeyword, rowIndex);
     if (!rowPresent) {
@@ -457,37 +405,35 @@ async function fillRowAtIndexInSection(page, titleKeyword, rowIndex, text) {
     const contentClicked = await clickFormContentListItemContent(page, titleKeyword, rowIndex);
     let clickedIndex = rowIndex;
     if (!contentClicked) {
-        clickedIndex = await page.evaluate((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            function findFormSectionByTitle(keyword) {
-                const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-                const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(keyword));
-                const section = h3 ? h3.closest('.form-content') : null;
-                if (!section?.querySelector('.form-content-list')) {
-                    return null;
-                }
-                return section;
-            }
-            const section = findFormSectionByTitle(kw);
-            if (!section)
-                return -1;
-            const list = section.querySelector('.form-content-list');
-            if (!list)
-                return -1;
-            const items = list.querySelectorAll('.form-content-list-item');
-            if (idx < 0 || idx >= items.length)
-                return -1;
-            const row = items[idx];
-            const titleEl = row.querySelector('.form-content-list-item-title');
-            if (!(titleEl instanceof HTMLElement))
-                return -1;
-            titleEl.scrollIntoView({ block: 'center', inline: 'nearest' });
-            titleEl.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-            titleEl.click();
-            return idx;
-        }, titleKeyword, rowIndex);
+        clickedIndex = await page.evaluate(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        function findFormSectionByTitle(keyword) {
+          const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+          const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(keyword));
+          const section = h3 ? h3.closest('.form-content') : null;
+          if (!section?.querySelector('.form-content-list')) {
+            return null;
+          }
+          return section;
+        }
+        const section = findFormSectionByTitle(kw);
+        if (!section) return -1;
+        const list = section.querySelector('.form-content-list');
+        if (!list) return -1;
+        const items = list.querySelectorAll('.form-content-list-item');
+        if (idx < 0 || idx >= items.length) return -1;
+        const row = items[idx];
+        const titleEl = row.querySelector('.form-content-list-item-title');
+        if (!(titleEl instanceof HTMLElement)) return -1;
+        titleEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+        titleEl.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, view: window }),
+          );
+        titleEl.click();
+        return idx;
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`);
         if (clickedIndex < 0) {
             return false;
         }
@@ -507,121 +453,118 @@ async function fillRowAtIndexInSection(page, titleKeyword, rowIndex, text) {
     if (hasAutoResize) {
         await fillAutoResizeTextareaInRow(page, titleKeyword, clickedIndex, text);
         if (await tryVerify()) {
-            await page.keyboard.press('Tab').catch(() => { });
+            await page.keyboard.press('Tab');
             return true;
         }
-        await page.evaluate((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return;
-            const items = section.querySelectorAll('.form-content-list .form-content-list-item');
-            const row = items[idx];
-            const wrap = row?.querySelector('.auto-resize-textarea-wrapper');
-            const ta = wrap?.querySelector('textarea, input');
-            if (ta instanceof HTMLElement) {
-                ta.focus();
-                ta.click();
-            }
-        }, titleKeyword, clickedIndex);
+        await page.evaluate(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return;
+        const items = section.querySelectorAll('.form-content-list .form-content-list-item');
+        const row = items[idx];
+        const wrap = row?.querySelector('.auto-resize-textarea-wrapper');
+        const ta = wrap?.querySelector('textarea, input');
+        if (ta instanceof HTMLElement) {
+          ta.focus();
+          ta.click();
+        }
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
         await sleepRandom(50, 120);
         await fillAutoResizeTextareaInRow(page, titleKeyword, clickedIndex, text);
         if (await tryVerify()) {
-            await page.keyboard.press('Tab').catch(() => { });
+            await page.keyboard.press('Tab');
             return true;
         }
     }
     let hasWord = await waitForFormContentWordInRow(page, titleKeyword, clickedIndex, 2000);
     if (!hasWord) {
-        await page.evaluate((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return;
-            const list = section.querySelector('.form-content-list');
-            if (!list)
-                return;
-            const items = list.querySelectorAll('.form-content-list-item');
-            const row = items[idx];
-            const titleEl = row?.querySelector('.form-content-list-item-title');
-            if (titleEl instanceof HTMLElement) {
-                titleEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-                titleEl.click();
-            }
-        }, titleKeyword, clickedIndex);
+        await page.evaluate(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return;
+        const list = section.querySelector('.form-content-list');
+        if (!list) return;
+        const items = list.querySelectorAll('.form-content-list-item');
+        const row = items[idx];
+        const titleEl = row?.querySelector('.form-content-list-item-title');
+        if (titleEl instanceof HTMLElement) {
+          titleEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+          titleEl.click();
+        }
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
         await sleepRandom(120, 240);
         hasWord = await waitForFormContentWordInRow(page, titleKeyword, clickedIndex, 1200);
     }
     if (await setFormContentWordDirect(page, titleKeyword, clickedIndex, text)) {
         if (await tryVerify()) {
-            await page.keyboard.press('Tab').catch(() => { });
+            await page.keyboard.press('Tab');
             return true;
         }
     }
-    await page.evaluate(() => new Promise((resolve) => {
+    await page.evaluate(`(() =>
+      new Promise      ((resolve) => {
         requestAnimationFrame(() => {
-            requestAnimationFrame(() => resolve());
+          requestAnimationFrame(() => resolve());
         });
-    }));
+      }))()`);
     if (await setFormContentWordDirect(page, titleKeyword, clickedIndex, text)) {
         if (await tryVerify()) {
-            await page.keyboard.press('Tab').catch(() => { });
+            await page.keyboard.press('Tab');
             return true;
         }
     }
     await tryFillRowViaDomEvaluate(page, titleKeyword, clickedIndex, text);
     if (await tryVerify()) {
-        await page.keyboard.press('Tab').catch(() => { });
+        await page.keyboard.press('Tab');
         return true;
     }
     if (hasWord) {
         await clickFormContentWordCenter(page, titleKeyword, clickedIndex);
         await sleepRandom(60, 120);
-        await page.evaluate((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return;
-            const items = section.querySelectorAll('.form-content-list .form-content-list-item');
-            const row = items[idx];
-            const word = row?.querySelector('.form-content-list-item-title .form-content-word') ||
-                row?.querySelector('.form-content-word');
-            if (word instanceof HTMLElement) {
-                word.focus();
-            }
-        }, titleKeyword, clickedIndex);
+        await page.evaluate(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return;
+        const items = section.querySelectorAll('.form-content-list .form-content-list-item');
+        const row = items[idx];
+        const word =
+          row?.querySelector('.form-content-list-item-title .form-content-word') ||
+          row?.querySelector('.form-content-word');
+        if (word instanceof HTMLElement) {
+          word.focus();
+        }
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
     }
     else {
-        await page.evaluate((kw, idx) => {
-            function norm(v) {
-                return (v ?? '').replace(/\s+/g, ' ').trim();
-            }
-            const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
-            const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
-            const section = h3 ? h3.closest('.form-content') : null;
-            if (!section)
-                return;
-            const items = section.querySelectorAll('.form-content-list .form-content-list-item');
-            const row = items[idx];
-            const titleEl = row?.querySelector('.form-content-list-item-title');
-            if (titleEl instanceof HTMLElement) {
-                titleEl.scrollIntoView({ block: 'center', inline: 'nearest' });
-                titleEl.focus();
-                titleEl.click();
-            }
-        }, titleKeyword, clickedIndex);
+        await page.evaluate(`((kw, idx) => {
+        function norm(v) {
+          return (v ?? '').replace(/\\s+/g, ' ').trim();
+        }
+        const h3s = Array.from(document.querySelectorAll('.form-content .form-content-title-h3'));
+        const h3 = h3s.find((el) => norm(el.textContent ?? '').includes(kw));
+        const section = h3 ? h3.closest('.form-content') : null;
+        if (!section) return;
+        const items = section.querySelectorAll('.form-content-list .form-content-list-item');
+        const row = items[idx];
+        const titleEl = row?.querySelector('.form-content-list-item-title');
+        if (titleEl instanceof HTMLElement) {
+          titleEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+          titleEl.focus();
+          titleEl.click();
+        }
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(clickedIndex)})`);
         await sleepRandom(60, 100);
     }
     const selectAllMod = selectAllModifierKey();
@@ -637,9 +580,6 @@ async function fillRowAtIndexInSection(page, titleKeyword, rowIndex, text) {
     }
     return false;
 }
-/**
- * 每条条件按顺序对应第 0、1、2… 行：有行则覆盖内容；行不够则点「添加条件」再填。
- */
 async function applyLinesToSection(page, titleKeyword, lines) {
     let processed = 0;
     let nextRowIndex = 0;
@@ -702,7 +642,7 @@ async function ensureRequirementGroupRow(page, titleKeyword, rowIndex) {
         if (state.count > rowIndex) {
             return;
         }
-        await page.keyboard.press('Tab').catch(() => { });
+        await page.keyboard.press('Tab');
         await sleepRandom(80, 140);
         await page.mouse.click(state.x, state.y);
         try {
@@ -1083,7 +1023,6 @@ async function waitForAiFormJobDropdownReady(page) {
     })()`, { timeout: 8_000 });
 }
 async function waitForAiFormJobSearchResults(page, keyword) {
-    // 关键词内联，不能走入参：字符串 pageFunction 收不到，判据恒为真、等待变空转。详见 AGENTS.md。
     await page.waitForFunction(`(() => {
       const kw = ${JSON.stringify(keyword)};
       const norm = (v) => (v ?? "").replace(/\\s+/g, "").trim().toLowerCase();
@@ -1181,7 +1120,6 @@ export async function selectAiFormJob(page, keyword) {
     await waitForAiFormJobSelected(page, label);
     return label;
 }
-/** 深度搜索页当前选中的岗位文案（无则「默认」） */
 export async function readAiFormSelectedJobLabel(page) {
     return (await page.evaluate(`(() => {
     const t = (document.querySelector(".job-dropmenu-select .job-main-text")?.textContent ?? "")
@@ -1190,9 +1128,6 @@ export async function readAiFormSelectedJobLabel(page) {
     return t.length > 0 ? t : "默认";
   })()`));
 }
-/**
- * 在深度搜索（aiform）主文档中按姓名打开在线简历预览（与 {@link clickGreetDeepSearch} 同一卡片集合，排除「继续沟通」）。
- */
 export async function openDeepSearchResumePreview(page, target) {
     const raw = target.trim();
     const targetLiteral = JSON.stringify(raw);

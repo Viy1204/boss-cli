@@ -1,7 +1,3 @@
-/**
- * CLI：子命令直接调用 toolset 中的 impl*。
- * 仅在 npm run dev 下无参数进入交互模式，逐行解析与 `boss <argv...>` 相同的命令。
- */
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { closeRemoteBrowser, detachBrowserSession, probeRemoteHeadless, REMOTE_DEBUGGING_PORT, resolveHeadlessFromEnv, } from '../browser/index.js';
@@ -15,10 +11,6 @@ class CliError extends Error {
         this.name = 'CliError';
     }
 }
-/**
- * 默认有头；`BOSS_BROWSER_HEADLESS` 显式覆盖，否则跟随共读的 `RECRUIT_BROWSER_HIDDEN`。
- * 与 `connectBrowser` 用的 `resolveHeadlessFromEnv` 同一套优先级（默认翻回有头的原因见那里）。
- */
 function shouldRunHeadless() {
     return resolveHeadlessFromEnv();
 }
@@ -29,20 +21,15 @@ function configureHeadlessForCommand(cmd) {
     }
     process.env.BOSS_BROWSER_HEADLESS = shouldRunHeadless() ? 'true' : 'false';
 }
-/**
- * 一次性命令结束后：detach CDP，不关浏览器窗口。
- * 交互模式在循环内不调用；退出 REPL 时在 `runInteractiveLoop` 的 finally 里单独 detach（避免 Node 退出时拖死 Chrome）。
- */
 async function cleanupAfterCommand(_cmd, nonInteractive) {
     if (!nonInteractive) {
         return;
     }
-    await detachBrowserSession().catch(() => { });
+    await detachBrowserSession();
 }
 function die(msg) {
     throw new CliError(msg);
 }
-/** `readline.question` 在 Ctrl+C 时会抛出 AbortError，视为正常结束而非业务错误 */
 export function isReadlineAbortError(e) {
     if (e === null || typeof e !== 'object') {
         return false;
@@ -50,7 +37,6 @@ export function isReadlineAbortError(e) {
     const err = e;
     return err.name === 'AbortError' || err.code === 'ABORT_ERR';
 }
-/** 类 shell 分词：支持双引号、单引号包裹含空格的参数 */
 function splitShellLine(line) {
     const out = [];
     let cur = '';
@@ -84,7 +70,6 @@ function splitShellLine(line) {
     }
     return out;
 }
-/** 短命令为主；保留旧长名作为别名，避免已有脚本失效 */
 function normalizeSubcommand(cmd) {
     switch (cmd) {
         case 'list-candidates':
@@ -224,7 +209,6 @@ function printHelp() {
   !!鉴于boss的风控机制存在更新，且本cli的功能在逐步完善中，若遇到部分操作问题，请先检查版本更新
 `);
 }
-/** 解析 `--key value` / `--key=value` / 布尔 `--flag` */
 function parseOpts(argv, booleanFlags) {
     const rest = [];
     const flags = new Set();
@@ -382,9 +366,6 @@ function startProcessingSpinner() {
         output.write(' \r');
     };
 }
-/**
- * 执行一条子命令并返回结果（与传入 `process.argv` 切片语义一致，不含 `boss` 本身）。
- */
 export async function executeCommand(argv) {
     if (argv.length === 0) {
         die('❌ 空命令');
@@ -413,15 +394,12 @@ export async function executeCommand(argv) {
             die('用法: reload');
         return runReload();
     }
-    // 浏览器跨命令常驻，所以需要一个显式的退出口（跑完招聘想释放内存时用）。
-    // 名字不能叫 quit —— 交互模式里 exit / quit 已经是退出 REPL 的别名。
     if (cmd === 'shutdown') {
         const headless = await probeRemoteHeadless();
         if (headless === null) {
             return `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
         }
-        // 先撤掉本进程内可能持有的引用，再关端口上那只（一次性命令下本来就没有引用）
-        await detachBrowserSession().catch(() => { });
+        await detachBrowserSession();
         const closed = await closeRemoteBrowser();
         return closed
             ? `已关闭 Boss 浏览器（${headless ? '无头' : '有头'}，端口 ${REMOTE_DEBUGGING_PORT}）。登录态已保留，下条命令会自动重新拉起。`
@@ -496,7 +474,6 @@ export async function executeCommand(argv) {
         if (unsupportedOpts.length > 0) {
             die(`❌ chat 不支持参数: --${unsupportedOpts.join(', --')}`);
         }
-        // 默认模糊匹配（包含）；仅在指定 --strict 时做精确匹配
         const exact = flags.has('strict');
         const indexRaw = (opts.index ?? opts.i ?? '').trim();
         if (indexRaw) {
@@ -808,8 +785,7 @@ async function runInteractiveLoop() {
     }
     finally {
         rl.close();
-        // 退出交互时进程即将结束，必须 detach + unref 子进程，否则 Chrome 常随 Node 一起退出
-        await detachBrowserSession().catch(() => { });
+        await detachBrowserSession();
     }
 }
 export async function runCli(argv) {
@@ -837,15 +813,21 @@ export async function runCli(argv) {
         printHelp();
         return;
     }
-    // 告诉 DSH 面板「这条命令正在操作这只浏览器」：面板切换有头/无头要关掉浏览器
-    // 重开，会打断我们，所以它需要一个能看见的信号（见 common/busy_lock.ts）。
     acquireBusyLock(argv[0] ?? '');
     try {
         await runOneCommand(argv);
     }
     finally {
-        await cleanupAfterCommand(argv[0] ?? '', true);
-        releaseBusyLock();
+        try {
+            await cleanupAfterCommand(argv[0] ?? '', true);
+        }
+        catch (error) {
+            console.error('[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。', error);
+            process.exitCode = 1;
+        }
+        finally {
+            releaseBusyLock();
+        }
     }
 }
 //# sourceMappingURL=cliRouter.js.map
