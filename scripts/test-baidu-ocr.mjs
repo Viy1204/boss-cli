@@ -1,7 +1,3 @@
-/**
- * 验证百度 OAuth token 端点（需项目根目录 `.env` 中 API_KEY、SECRET_KEY）。
- * 用法：node --env-file=.env scripts/test-baidu-ocr.mjs
- */
 const id = process.env.API_KEY?.trim();
 const sec = process.env.SECRET_KEY?.trim();
 if (!id || !sec) {

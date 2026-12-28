@@ -1,3 +1,4 @@
+import { seeded } from './seeded.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -5,7 +6,6 @@ import * as searchPool from '../dist/toolset/normal-search.js';
 import { greetSearchPoolOnPage, searchPoolDialogFunding } from '../dist/toolset/normal-search.js';
 import { greetOnPage } from '../dist/toolset/greet.js';
 
-// 仅在本测试进程缩短人类操作间隔，不启动浏览器、不访问网络。
 const realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => realTimeout(fn, 0, ...args);
 test.after(() => { globalThis.setTimeout = realTimeout; });
@@ -304,8 +304,6 @@ test('账号权益弹层不代表耗尽，正常确认一次且不切卡', async
   assert.equal(f.state.confirms, 1); assert.deepEqual(f.state.switches, []); assert.equal(f.state.contacts, 1);
   assert.match(result, /已提交账号权益确认/); assert.match(result, /结果未确认/); assert.doesNotMatch(result, /已确认发出|消耗一张/);
 });
-// 2026-11 平台改版：详情面板不再渲染「选择开聊模式」，只保留「立即沟通(N/M)」按钮。
-// 没有畅聊卡时本来就没有切卡控件，不能因此把正常账号权益沟通判成「模式未知」。
 test('新版详情面板没有开聊模式下拉时，按账号权益按钮继续沟通', async () => {
   const f = fixture({ newAccountOnly: true, missingMode: true });
   const result = await greet(f);
@@ -563,7 +561,6 @@ test('假设、否定或泛化提示不能作为权益耗尽证据', () => {
   assert.equal(searchPoolDialogFunding({ ...base, text: '账号权益已耗尽。', confirmDisabled: false }), 'unknown');
 });
 
-
 test('同名打码卡精确选择第二张且切卡后仍是第二张', async () => {
   const f = fixture({ sameName: true, exhausted: true });
   await capture(f);
@@ -599,7 +596,6 @@ test('权益不足切卡期间身份变化不能再次沟通或确认', async ()
   assert.equal(f.state.contacts, 1);
   assert.equal(f.state.confirms, 0);
 });
-
 
 test('同DOM同资料更换平台候选人ID必须拒绝', async () => {
   const f = fixture(); await capture(f);
@@ -887,7 +883,6 @@ test('沟通 #1 后平台删掉 #1 卡片，仍可用原 --index 2 沟通 #2，�
   await capture(f);
   await greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: false });
   assert.equal(f.state.confirms, 1);
-  // 模拟 Boss chatCardSuccess_delete 移除已沟通的 #1 卡片
   f.state.cards.shift();
   await assert.rejects(
     greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
@@ -1035,21 +1030,18 @@ test('存活快照卡之前插入未知卡片或追加缺少 encryptGeekId 的�
   foreign.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: 'candidate-foreign' } } } };
   foreign.querySelector = () => null;
   foreign.querySelectorAll = () => [];
-  // 插入到 index 0（存活卡之前）
   f.state.cards.unshift(foreign);
   await assert.rejects(
     greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
     /列表插入未知卡片/,
   );
   f.state.cards.shift();
-  // 插入到两张存活卡中间
   f.state.cards.splice(1, 0, foreign);
   await assert.rejects(
     greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: f.rows[0].snapshotRef, dryRun: true }),
     /列表插入未知卡片/,
   );
   f.state.cards.splice(1, 1);
-  // 追加缺少 encryptGeekId 的卡片
   const unreadable = new f.name.constructor();
   unreadable.querySelector = () => null;
   unreadable.querySelectorAll = () => [];
@@ -1091,4 +1083,47 @@ test('权益不足切卡重试时 openSearchPoolCardDetail 打开抽屉后报错
   assert.equal(drawerVisible, false);
   assert.ok(closeCalls >= 2);
   assert.equal(f.state.confirms, 0);
+});
+
+test('seed 0xe4c28f5 搜索快照换轮、错行、换序、同名替换与超期均在触达前拒绝', async () => {
+  const next = seeded(0xe4c28f5);
+  for (let i = 0; i < 48; i++) {
+    const f = fixture({ sameName: true });
+    await capture(f);
+    const row = next(2);
+    const snapshotRef = f.rows[row].snapshotRef;
+    const opts = { index: row + 1, snapshotRef, dryRun: Boolean(next(2)) };
+    switch (i % 6) {
+      case 0: await capture(f); break;
+      case 1: opts.index = 2 - row; break;
+      case 2: f.state.cards.reverse(); break;
+      case 3: f.state.cards[row] = Object.create(f.state.cards[row]); break;
+      case 4: f.frameWindow.__bossCliSearchSnapshot.createdAt -= 900001 + next(60000); break;
+      case 5: f.state.cards[row].__vue__.$props.geek.geekCard.encryptGeekId += '-' + next(999); break;
+    }
+    await assert.rejects(greetSearchPoolOnPage(f.page, opts), /快照|身份|引用|过期/);
+    assert.deepEqual([f.state.contacts, f.state.confirms, f.state.cancels, f.state.switches.length], [0, 0, 0, 0]);
+  }
+});
+
+test('seed 0x3bdfdca 详情异步就绪后只接受唯一已知模式', async () => {
+  const next = seeded(0x3bdfdca);
+  for (let i = 0; i < 12; i++) {
+    const f = fixture();
+    const query = f.wrap.querySelectorAll.bind(f.wrap);
+    const emptyReads = 1 + next(3);
+    let reads = 0;
+    f.wrap.querySelectorAll = sel => {
+      if (sel !== '.chat-mode') return query(sel);
+      if (++reads <= emptyReads) return [];
+      if (i % 3 === 0) return query(sel);
+      const item = { className: 'chat-mode checked', textContent: i % 3 === 1 ? '未知' + i : '使用账号权益进行沟通' };
+      return Array(i % 3 === 1 ? 1 : 2 + next(4)).fill(item);
+    };
+    if (i % 3 === 0) await greet(f);
+    else await assert.rejects(greet(f), /开聊模式/);
+    assert.ok(reads > emptyReads);
+    const count = Number(i % 3 === 0);
+    assert.deepEqual([f.state.contacts, f.state.confirms, f.state.switches.length], [count, count, 0]);
+  }
 });

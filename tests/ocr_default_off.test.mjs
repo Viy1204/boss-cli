@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import { isResumeOcrEnabled } from '../dist/ocr/resume_ocr.js';
 
-/** 还原环境变量。 */
 function withEnv(vars, fn) {
   const saved = new Map();
   for (const [k, v] of Object.entries(vars)) {

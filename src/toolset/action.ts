@@ -38,9 +38,6 @@ function ensureInCandidateChat(page: Page, actionLabel: string): Promise<void> {
   })();
 }
 
-/**
- * 在聊天页右侧操作区执行「不合适」：该入口依赖 hover 后才响应真实点击，先派发 hover 再点一次。
- */
 async function markCandidateNotFitWithoutReason(page: Page): Promise<string> {
   await ensureInCandidateChat(page, '不合适');
 
@@ -97,7 +94,6 @@ async function markCandidateNotFitWithoutReason(page: Page): Promise<string> {
   return '已点击「不合适」。';
 }
 
-/** 在聊天页右侧操作区点击「换微信」。 */
 async function runExchangeWechat(page: Page): Promise<string> {
   await ensureInCandidateChat(page, '换微信');
 
@@ -195,10 +191,6 @@ async function runExchangeWechat(page: Page): Promise<string> {
   return '已点击「换微信」并在弹窗中确认。';
 }
 
-/**
- * 在聊天页左侧工具栏点击「求简历」，并在确认弹窗中点「确定」。
- * 平台规则：双方需各至少发送一条消息后该入口才可点；否则按钮为禁用态。
- */
 export async function runRequestAttachmentResume(page: Page): Promise<string> {
   await ensureInCandidateChat(page, '求简历');
 
@@ -298,9 +290,6 @@ export async function runRequestAttachmentResume(page: Page): Promise<string> {
   return '已点击「求简历」并在弹窗中确认（将发送默认话术「方便发一份你的简历过来吗？」）。';
 }
 
-/**
- * 在聊天页通过「更多 -> 备注」更新候选人备注，并点击确认保存。
- */
 async function updateCandidateRemark(page: Page, remarkText: string): Promise<string> {
   const nextRemark = remarkText.trim();
   if (!nextRemark) {
@@ -384,11 +373,6 @@ async function updateCandidateRemark(page: Page, remarkText: string): Promise<st
   await page.type(textareaSel, nextRemark, { delay: 24 });
   await sleepRandom(200, 360);
 
-  /**
-   * ⚠️ 选择器和期望值必须**内联**：字符串形式的 pageFunction 收不到入参，
-   * 求值结果是个函数对象（真值），下面那句「备注输入未生效」的校验就永远不会触发。
-   * 详见 AGENTS.md。
-   */
   const filledOk = (await page.evaluate(
     `(() => {
       const el = document.querySelector(${JSON.stringify(textareaSel)});
@@ -431,10 +415,6 @@ async function updateCandidateRemark(page: Page, remarkText: string): Promise<st
   return `已更新备注: ${nextRemark}`;
 }
 
-/**
- * 对方「附件简历」确认卡片上点击「同意」。
- * 对应按钮 disabled 时视为已处理。
- */
 async function runIncomingResumeCardAction(page: Page, which: IncomingCardBtn): Promise<string> {
   await ensureInCandidateChat(page, '附件简历处理');
   await sleepRandom(200, 550);
@@ -504,17 +484,11 @@ async function getCandidateLabelForResumeShot(page: Page): Promise<string> {
   return name || 'candidate';
 }
 
-/**
- * 点击「在线简历」，对 `iframe` 元素整框截图（含视口外部分，见 `captureBeyondViewport`）。
- * 不依赖 `contentFrame()`，与内页是否 canvas / 跨域无关。
- *
- * 进入前记录视口（`snapshotBossPageViewport`，见 {@link captureCResumeIframeToFile}）。
- */
 async function captureOnlineResumeScreenshot(
   page: Page,
   candidateLabel: string,
 ): Promise<{ path: string; detail?: string }> {
-  // 在线简历是 canvas，窗口最小化时不绘帧，整段流程都得在窗口可见时跑。
+  // 最小化时 canvas 可能停止绘制，截图前需恢复渲染。
   return withWindowVisible(page, () => captureOnlineResumeScreenshotVisible(page, candidateLabel));
 }
 

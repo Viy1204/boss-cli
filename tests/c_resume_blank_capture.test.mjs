@@ -6,7 +6,6 @@ import {
   classifyResumeCaptureDensity,
 } from '../dist/common/c_resume_capture.js';
 
-/** 跑一段代码，跑完把环境变量还原成原样。 */
 function withEnv(vars, fn) {
   const saved = new Map(Object.keys(vars).map((k) => [k, process.env[k]]));
   for (const [k, v] of Object.entries(vars)) {
@@ -30,9 +29,7 @@ function withEnv(vars, fn) {
 }
 
 const KB = 1024;
-/** 一屏 900 CSS px 宽、临时拉高到 5000 px 的整框截图，dpr 1 */
 const TALL_CAPTURE_PIXELS = 900 * 5000;
-/** 简历较短时的整框截图 */
 const SHORT_CAPTURE_PIXELS = 900 * 3000;
 
 test('recruiting-copilot#37 实测样本：正常截图判 ok，只有水印的空壳判 blank', () => {
@@ -56,7 +53,6 @@ test('过线但离阈值不到 2 倍的样本判 borderline，让调用方看见
       'borderline',
     );
     assert.equal(classifyResumeCaptureDensity(threshold * 2.5 * pixels, pixels).verdict, 'ok');
-    // 恰好等于阈值不算空壳（判据是严格小于）
     assert.equal(classifyResumeCaptureDensity(threshold * pixels, pixels).verdict, 'borderline');
   });
 });
@@ -71,7 +67,6 @@ test('阈值设 0 关闭该检查，一切都判 ok', () => {
 test('阈值可调高，用来在自己的样本上收紧判定', () => {
   withEnv({ BOSS_RESUME_BLANK_BYTES_PER_PIXEL: '0.05' }, () => {
     assert.equal(blankBytesPerPixelThreshold(), 0.05);
-    // 90 KB / 2.7M 像素 ≈ 0.034，在收紧后的阈值下会被判成空壳
     assert.equal(classifyResumeCaptureDensity(90 * KB, SHORT_CAPTURE_PIXELS).verdict, 'blank');
   });
 });

@@ -22,10 +22,12 @@ function checkDocs(load) {
   assert.match(readme, /OIDC Trusted Publishing/);
   assert.match(load('.github/workflows/tag-publish.yml'), /^  id-token: write$/m);
   assert.match(load('.github/workflows/ci.yml'), /^          npm test$/m);
-  assert.equal(pkg.scripts.test, 'npm run build && node --test tests/*.test.mjs');
+  assert.equal(pkg.scripts.test, 'npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs');
   assert.match(load('AGENTS.md'), /tests\/breakaway_fallback\.test\.mjs/);
   assert.match(verify, /verify\.cjs doctor \$deps[\s\S]*verify\.cjs run \$deps/);
   assert.match(verify, /试跑会点沟通入口/);
+  assert.match(verify, /BOSS_DOCS_PASS.*BOSS_COMMENTS_PASS/);
+  assert.match(load('src/toolset/greet.ts'), /在搜索池用 --index <序号> --snapshot-ref <引用>/);
   assert.match(load('docs/resume-command-verification.md'), /search <关键词>.*preview .*--index N --snapshot-ref REF/);
   const search = router.split("if (cmd === 'search') {").at(-1).split('const extraOpts')[0];
   const supported = new Set([...search.matchAll(/new Set\(\[([^\]]+)\]\)/g)]
@@ -101,6 +103,8 @@ for (const [file, target] of [
   ['src/common/boss_greet_card_dialog.ts', '15 * 60 * 1000'],
   ['.claude/skills/verify/SKILL.md', '试跑会点沟通入口'],
   ['.github/workflows/ci.yml', 'npm test'],
+  ['.claude/skills/verify/SKILL.md', 'BOSS_COMMENTS_PASS'],
+  ['src/toolset/greet.ts', '--snapshot-ref <引用>'],
 ]) {
   test('拒绝文档漂移 ' + file + ' ' + target, () => {
     const changed = read(file).replaceAll(target, target.startsWith('boss greet') ? 'boss greet --index N --dry-run' : 'BROKEN');

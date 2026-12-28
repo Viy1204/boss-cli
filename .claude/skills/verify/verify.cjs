@@ -75,6 +75,21 @@ function summary(stdout, expected) {
   return counts.slice(2);
 }
 
+function failureContext(label, status, out) {
+  const failures = out.split(/\r?\n/).filter(line => /^(?:✖ |not ok )/.test(line));
+  return label + ' exit=' + status + ' ' + failures.join(' | ') + '\n' + out.slice(-2500);
+}
+
+function hygieneResult(stdout, expectedFiles) {
+  assert.match(stdout, /^(?:# )?BOSS_DOCS_PASS\r?$/m);
+  const markers = stdout.split(/\r?\n/).filter(line => line.startsWith('BOSS_COMMENTS_PASS'));
+  assert.equal(markers.length, 1, 'missing or repeated comment ratchet result');
+  const match = markers[0].match(/^BOSS_COMMENTS_PASS (\d+)\/(\d+) comments (\d+)\/(\d+) lines ([1-9]\d*) files$/);
+  assert.ok(match && +match[1] <= +match[2] && +match[3] <= +match[4] && +match[5] === expectedFiles,
+    'invalid comment ratchet result or source coverage');
+  return markers[0];
+}
+
 function finish(cleanup, primary, record) {
   try {
     cleanup();
@@ -109,7 +124,8 @@ function guard() {
 function main() {
   const [, , mode, modules = 'node_modules', browser = join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe')] = process.argv;
   assert.ok(['doctor', 'run'].includes(mode), 'use doctor|run [node_modules] [browser.exe]');
-  assert.ok(process.platform === 'win32' && /^(?:22\.(?:2[2-9]|[3-9]\d)|24\.\d+)\./.test(process.versions.node));
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  assert.ok(process.platform === 'win32' && (major === 24 || major === 22 && minor >= 22), 'requires Windows Node 22.22+ or 24');
   const repo = local('.');
   const deps = local(modules);
   const chrome = local(browser);
@@ -123,7 +139,7 @@ function main() {
   const config = json(input(repo, 'tsconfig.json'));
   checkConfig(config);
   assert.equal(name, '@viyzhu/boss-cli-fork');
-  assert.deepEqual([scripts.build, scripts.test], ['tsc', 'npm run build && node --test tests/*.test.mjs']);
+  assert.deepEqual([scripts.build, scripts.test], ['tsc', 'npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs']);
   assert.ok(!Object.keys(scripts).some(key => /^(pre|post)(test|build)$/.test(key)), 'review npm hooks');
   const lock = json(input(repo, 'package-lock.json')).packages;
   for (const key of ['typescript', 'puppeteer-core', 'dotenv', '@types/node']) {
@@ -159,36 +175,43 @@ function main() {
   let checked = 0;
   function run(label, args, expected = 0, tests = false) {
     const result = spawnSync(process.execPath, args, { cwd: work, env, encoding: 'utf8', windowsHide: true, timeout: 240_000 });
-    const out = (result.stdout + result.stderr).replaceAll('\\', '/')
+    const stdout = result.stdout.startsWith('TAP version 13')
+      ? result.stdout.replace(/\\([\\#])/g, '$1') : result.stdout;
+    const out = (stdout + result.stderr).replaceAll('\\', '/')
       .replaceAll(root.replaceAll(sep, '/'), '<sandbox>').replaceAll(deps.replaceAll(sep, '/'), '<deps>')
       .replaceAll(os.homedir().replaceAll(sep, '/'), '<user>');
     fs.writeFileSync(join(root, label + '.txt'), out);
     record(label + ' node ' + args.join(' ').replace(npm, 'npm-cli.js') + ' exit=' + result.status + (result.error ? ' ' + result.error.code : ''));
     assert.ifError(result.error);
     if (fs.existsSync(join(work, 'blocked'))) throw Error('Guard violation: ' + read(join(work, 'blocked')));
-    assert.equal(result.status, expected, out.slice(-2500));
+    if (result.status !== expected) assert.fail(failureContext(label, result.status, out));
     if (tests) {
       record('pass/fail/cancelled/skipped/todo ' + summary(result.stdout, expected).join('/'));
       const launches = fs.globSync('*.netlog.start', { cwd: work }).length;
       assert.ok(launches - checked >= ({ core: 2, full: 4 }[label] ?? 1), 'missing browser launches');
       checked = launches;
     }
-    return out;
+    return tests ? stdout : out;
   }
 
   let primary;
   try {
     record('isolated USERPROFILE/AppData/{Local,Roaming} ready, CDP port sentinel=1');
-    const blocked = require('./probe.cjs')(read(input(repo, '.claude/skills/verify/guard.cjs')), summary, finish);
+    const blocked = require('./probe.cjs')(read(input(repo, '.claude/skills/verify/guard.cjs')), summary, finish, hygieneResult, failureContext);
     record('memory sentinels blocked ' + blocked + '/' + blocked + ' process/environment/browser/network violations');
     record('rejected shadowed skipped count and truncated summary, preserved ETIMEDOUT with EBUSY');
 
     fs.copyFileSync(input(repo, '.claude/skills/verify/route.test.mjs'), join(work, 'route.test.mjs'));
     for (const file of ['package.json', 'tsconfig.json', 'README.md', 'AGENTS.md', 'docs/boss-url-map.md',
-      'docs/resume-command-verification.md', '.claude/skills/verify/SKILL.md', '.github/workflows/ci.yml', '.github/workflows/tag-publish.yml']) stage(repo, work, file);
+      'docs/resume-command-verification.md', '.claude/skills/verify/SKILL.md']) stage(repo, work, file);
     const source = /\.(?:[cm]?ts|tsx|json)$/i;
     stage(repo, work, 'src', source);
-    stage(repo, work, 'tests', /\.mjs$/i);
+    const { sources } = require(input(repo, 'scripts/check-comments.mjs'));
+    const owned = [...sources(repo)];
+    for (const file of owned) {
+      if (file === '.claude/skills/verify/route.test.mjs') continue;
+      if (!file.startsWith('src/') || !source.test(file)) stage(repo, work, file);
+    }
     for (const dir of snapshots) {
       stage(repo, work, join(dir, 'manifest.json'));
       stage(repo, work, join(dir, 'raw'), /\.js$/i);
@@ -224,7 +247,10 @@ function main() {
       assert.equal(errors.match(/error TS\d+/g)?.length, 2);
       record('TS2322 detected in both unreferenced .mts and .cts inputs');
     } finally {
-      for (const file of regressions) fs.unlinkSync(join(work, file));
+      for (const file of regressions) {
+        fs.unlinkSync(join(work, file));
+        fs.unlinkSync(join(sample, file));
+      }
     }
     fs.writeFileSync(state, JSON.stringify({ checkedAt: new Date(), packageName: name, currentVersion: version, latestVersion: version }));
     run('build', [npm, 'run', 'build']);
@@ -254,7 +280,7 @@ function main() {
     const core = run('core', ['--test', funding, 'tests/preview_cli.test.mjs', 'tests/c_resume_iframe_detection.test.mjs'], 0, true);
     for (const name of ['缺引用和跨行', '重复取消按钮时零点击', '遮挡取消按钮时零点击', '完成关闭', '仍超时失败']) assert.ok(core.includes(name), name);
     const full = run('full', [npm, 'test'], 0, true);
-    assert.match(full, /^(?:# )?BOSS_DOCS_PASS\r?$/m);
+    record(hygieneResult(full, owned.length));
     record('BOSS_DOCS_PASS');
     const logs = fs.globSync('*.netlog', { cwd: work });
     assert.equal(logs.length, checked);

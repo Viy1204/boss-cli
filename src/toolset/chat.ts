@@ -55,10 +55,6 @@ async function waitForChatHistoryPanelReady(page: Page, selectedTab?: string): P
   );
 }
 
-/**
- * 打开「沟通记录」弹窗，依次读取「同事沟通」「我的沟通」列表，关闭弹窗。
- * 未找到入口时返回 null（视为暂无同事沟通记录，不输出该段）。
- */
 async function fetchColleagueChatHistorySection(page: Page): Promise<string | null> {
   const clicked = (await page.evaluate(`(() => {
     function norm(v) {
@@ -189,7 +185,6 @@ export async function runGetCommunicationHistory(page: Page): Promise<string> {
   return ['同事/我的沟通记录：', '', historyBlock].join('\n');
 }
 
-/** 关闭「沟通记录」弹层（优先点 Boss 提供的 popup 关闭钮） */
 async function closeChatHistoryPopup(page: Page): Promise<void> {
   try {
     const selectors = [
@@ -585,7 +580,6 @@ export async function runOpenCandidateChat(
     let foundName = '';
 
     const maxScrollRounds = 120;
-    // 到底后还要给懒加载留时间：连续 3 轮滚不动才算真到底
     let stuckRounds = 0;
     for (let round = 0; round < maxScrollRounds && !targetWrap; round++) {
       const wraps = await page.$$('.geek-item-wrap');
@@ -630,7 +624,6 @@ export async function runOpenCandidateChat(
       } else {
         stuckRounds = 0;
       }
-      // 触底时多等一会儿，等后续会话懒加载进来再继续扫
       if (scrollState.atEnd) {
         await sleepRandom(LIST_LAZY_LOAD_WAIT_MS.min, LIST_LAZY_LOAD_WAIT_MS.max);
       }

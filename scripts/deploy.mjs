@@ -1,28 +1,4 @@
 #!/usr/bin/env node
-/**
- * boss-cli landing 部署脚本
- *
- * 流程：docker build → login → push → SSH 远程 pull + run
- *
- * 必填（在 .env.deploy 中配置）：
- *   DOCKER_REGISTRY   镜像仓库地址，如 registry.cn-shanghai.aliyuncs.com/your-ns
- *   DOCKER_USERNAME   仓库登录用户名
- *   DOCKER_PASSWORD   仓库登录密码
- *   SSH_HOST          服务器 IP 或域名
- *   SSH_USERNAME      SSH 用户名
- *   SSH_PASSWORD      SSH 密码
- *
- * 可选：
- *   DEPLOY_TAG              镜像 tag，默认 latest（CI 可用 GITHUB_SHA 前 7 位）
- *   DOCKER_IMAGE_NAME       镜像名，默认 boss-cli-landing
- *   SSH_PORT                SSH 端口，默认 22
- *   DEPLOY_CONTAINER_NAME   容器名，默认 boss-cli-landing
- *   DEPLOY_PUBLISH_PORT     宿主机映射端口，默认 38522
- *   DEPLOY_CONTAINER_TZ     容器时区，如 Asia/Shanghai
- *   DEPLOY_DOCKER_PLATFORM  构建平台，默认 linux/amd64
- *   DEPLOY_SKIP_IMAGE_UPDATE  设为 true 时跳过本地 build/push 与远程 pull
- *   DEPLOY_DOCKER_PULL_BASE   设为 true 时 build 拉取最新基础镜像
- */
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'

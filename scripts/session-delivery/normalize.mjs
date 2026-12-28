@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * 将原始调用记录整理为：session 目录 + 按序 JSON 文件。
- * 用法见同目录 README.md
- */
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -28,7 +24,6 @@ function parseJsonMaybe(s) {
   }
 }
 
-/** 文件名安全：去掉 Windows 非法字符 */
 function safeFilePart(s) {
   return String(s).replace(/[:<>"|?*\\/]/g, '-');
 }
@@ -53,9 +48,6 @@ function matchesModel(model, patternRe) {
   return patternRe.test(String(model ?? ''));
 }
 
-/**
- * 将一条「原始行」转为交付 JSON 形状（尽量补全核心字段）。
- */
 function rowToDeliverable(raw, { defaultSessionId, defaultUserAgent }) {
   const req = parseJsonMaybe(raw.request) ?? {};
   const sessionId =

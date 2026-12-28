@@ -1,14 +1,8 @@
-/**
- * 进入交互模式（无参 `boss`）时在终端打印大号 ASCII 品牌条。
- * figlet -f big BOSS-CLI（全大写，斜线/竖线/下划线拼字）；无 NO_COLOR 且 stderr 为 TTY 时黑底白字。
- */
 import process from 'node:process';
 import { getPackageMeta } from './version.js';
 
-/** 比字形略宽，左右留白（字形本身 54 列） */
 const BANNER_WIDTH = 60;
 
-/** figlet -f big BOSS-CLI（每行 54 字符） */
 const BANNER_ART = [
   '  ____   ____   _____ _____        _____ _      _____ ',
   ' |  _ \\ / __ \\ / ____/ ____|      / ____| |    |_   _|',
@@ -28,7 +22,6 @@ function padCenter(line: string, width: number): string {
 
 const BANNER_LINES = BANNER_ART.map((line) => padCenter(line, BANNER_WIDTH));
 
-/** 黑底（40）+ 亮白字（97）+ 粗体，与空白行一致，保证整条色带对比度一致 */
 const BG = '\x1b[40m';
 const FG = '\x1b[97m';
 const BD = '\x1b[1m';

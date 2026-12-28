@@ -39,7 +39,6 @@ function cityFixture(cities = ['深圳市', '深圳']) {
   };
   const evaluate = script => vm.runInNewContext(script, { document, HTMLElement: El, Event });
   const inputHandle = {
-    // 隐藏文档中的可见性观察停转，但输入框本身仍可聚焦和编辑。
     click: () => new Promise(() => {}),
     type: async text => {
       input.focus();

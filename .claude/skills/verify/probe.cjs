@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-module.exports = function probe(source, summary, finish) {
+module.exports = function probe(source, summary, finish, hygieneResult, failureContext) {
   const work = 'C:\\fake';
   const executable = 'C:\\fake\\Edge.exe';
   const env = {
@@ -59,6 +59,18 @@ module.exports = function probe(source, summary, finish) {
   assert.throws(() => summary(valid + '\n' + valid.replace('skipped 0', 'skipped 1'), 0), /unexpected final/);
   assert.throws(() => summary(valid + '\nℹ tests 2', 0), /incomplete test summary/);
   assert.deepEqual(summary('ℹ skipped 1\n' + valid, 0), [1, 0, 0, 0, 0]);
+  for (const failure of ['✖ iframe timeout', 'not ok 4 - iframe timeout']) {
+    const log = failure + '\n' + '✔ unrelated\n'.repeat(500);
+    assert.equal(failureContext('full', 1, log).split('\n')[0], 'full exit=1 ' + failure);
+  }
+  const marker = 'BOSS_COMMENTS_PASS 3/4 comments 5/6 lines 7 files';
+  const docs = '# BOSS_DOCS_PASS\n';
+  assert.equal(hygieneResult(docs + marker, 7), marker);
+  for (const invalid of ['', marker + '\n' + marker, marker.slice(0, -1), marker.replace('3/4', '5/4'),
+    marker.replace('5/6', '7/6'), marker.replace('7 files', '6 files')]) {
+    assert.throws(() => hygieneResult(docs + invalid, 7), /ratchet/);
+  }
+  assert.throws(() => hygieneResult(marker, 7), /BOSS_DOCS_PASS/);
   const timeout = Object.assign(Error('stage timeout'), { code: 'ETIMEDOUT' });
   const busy = Object.assign(Error('cleanup'), { code: 'EBUSY' });
   assert.throws(() => finish(() => { throw busy; }, timeout, () => {}), error =>

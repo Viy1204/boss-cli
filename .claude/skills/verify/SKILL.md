@@ -23,7 +23,7 @@ node .claude/skills/verify/verify.cjs run $deps
 if ($LASTEXITCODE -ne 0) { throw 'verify failed' }
 ```
 
-`doctor` 只读核对包、脚本、依赖、编译范围与浏览器，对工作目录、依赖、临时目录和浏览器路径检查原路径与实际位置，拒绝 UNC、OneDrive 和目录联接。`run` 复制 `src/**/*` 下的 TS、TSX、MTS、CTS、声明和 JSON，以及测试、文档门禁输入和按日期找到的前端 manifest 与 raw JS。拒绝源文件硬链接、符号链接和越界编译输出。范围变化时先复查复制规则。临时副本 `npm run build` 成功，实际 `node dist/cli/index.js --help` 返回 0 并列出带引用的 greet 才算就绪。只执行新编译的代码。仓内分发用 `dist` 的 JS 与新产物逐文件比较，忽略换行差异。若有 `WARN`，须单列报告，源码通过不代表分发包通过。
+`doctor` 只读核对包、脚本、依赖、编译范围与浏览器，对工作目录、依赖、临时目录和浏览器路径检查原路径与实际位置，拒绝 UNC、OneDrive 和目录联接。`run` 复制 `src/**/*` 下的 TS、TSX、MTS、CTS、声明和 JSON，以及测试、文档门禁输入、`scripts/check-comments.mjs` 枚举的自有源码和按日期找到的前端 manifest 与 raw JS。拒绝源文件硬链接、符号链接和越界编译输出。范围变化时先复查复制规则。临时副本 `npm run build` 成功，实际 `node dist/cli/index.js --help` 返回 0 并列出带引用的 greet 才算就绪。只执行新编译的代码。仓内分发用 `dist` 的 JS 与新产物逐文件比较，忽略换行差异。若有 `WARN`，须单列报告，源码通过不代表分发包通过。
 
 ## 用户路径与通过条件
 
@@ -42,7 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw 'verify failed' }
 1. 内存哨兵检查同步与异步进程、环境剥离、变形浏览器路径、重复配置、调试端口、DNS、UDP、TCP、监听和 fetch。每次违规都须抛错、标记失败并留痕，捕获异常仍不能过关。另模拟前置 `skipped 0`、末尾截断及超时叠加清理失败。
 2. 沙箱验证输入目录联接、文件硬链接和越界输出都会被拒绝。虚构的 `src/regression.mts` 和 `.cts` 不被任何文件引用，仍须在 `types-fault.txt` 各报一处 TS2322、退出 1。移除两项后重新构建须退出 0。
 3. 只将临时编译副本 `dist/toolset/index.js` 的 `implRecommendGreet` 转发引用改为 `broken.ref`。`fault.txt` 必须仅一例失败、退出 1，报“快照引用与序号不匹配”，只出现预览和关闭。逐字恢复后重跑同例，`restored.txt` 必须 1 过、退出 0。
-4. 再跑核心测试与全套 `npm test`（含 tsc）。全套须有独立的 `BOSS_DOCS_PASS` 标志。只认 stdout 末尾连续完整的 Node 汇总，核对总数，正例须零失败、零取消、零跳过、零待办。异常时查对应阶段文本和退出码，不接受仅凭关键字或退出码判定成功。
+4. 再跑核心测试与全套 `npm test`（含 tsc）。全套须有独立的 `BOSS_DOCS_PASS` 和唯一的 `BOSS_COMMENTS_PASS` 计数行。只认 stdout 末尾连续完整的 Node 汇总，核对总数，正例须零失败、零取消、零跳过、零待办。异常时查对应阶段文本和退出码，不接受仅凭关键字或退出码判定成功。
 
 `%TEMP%\boss-verify-<随机串>\report.txt` 记录命令、退出码、计数和清理结果。助手为各测试进程单独设置 HOME 和 USERPROFILE，预建 `AppData/Local`、`AppData/Roaming`，隔离临时目录与 npm 缓存，预置本地版本检查状态，把调试端口设为禁止访问的哨兵值 1。仅允许 npm 固定命令、Node 测试文件、离线帮助子命令、必不存在的 WMI 测试桩和参数与本地 Puppeteer 默认值相符的无头管道实例。核验子进程继承预加载及隔离环境。每阶段限时 240 秒，浏览器限时 120 秒。故障和恢复各至少 1 次、核心至少 2 次、全套至少 4 次启动，逐个配对启动、正常退出和 NetLog，TCP 尝试、socket 和 UDP 发送事件均须为零。
 

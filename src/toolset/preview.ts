@@ -1,6 +1,3 @@
-/**
- * 在线简历预览：须在「推荐」页、「深度搜索 aiform」页或「常规搜索」页且列表已加载；不自动跳转，否则报错。
- */
 import { join } from 'node:path';
 import {
   ONLINE_RESUME_IFRAME_WAIT_MAX_MS,

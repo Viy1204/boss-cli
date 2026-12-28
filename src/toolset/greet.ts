@@ -31,11 +31,9 @@ import {
 import { greetSearchPoolOnPage, isBossChatSearchUrl } from './normal-search.js';
 import type { Page } from 'puppeteer-core';
 
-/** 打招呼前临时拉高父页视口，使 iframe 内更多卡片进入 DOM（与 recommend 列表读取已解耦）。 */
 const RECOMMEND_GREET_EXPAND_HEIGHT_PX = 3000;
 const RECOMMEND_GREET_EXPAND_SETTLE_MS = { min: 600, max: 1400 } as const;
 
-/** 操作完成后等待并关闭延迟出现的提示弹层（如「当前职位尚未开放」）。 */
 const GREET_MODAL_CLEANUP_WAIT_MAX_MS = 4000;
 
 async function assertNoGreetPaywallPopup(page: Page): Promise<void> {
@@ -57,16 +55,14 @@ export type GreetOptions = {
   snapshotRef?: string;
   candidateTarget: string;
   jobKeyword?: string;
-  /** 搜索池按卡片序号定位（姓名被平台打码时用） */
   index?: number;
-  /** 仅搜索池：点击沟通入口，出现确认弹层后取消，不改变持久模式。 */
   dryRun?: boolean;
 };
 
 export async function runRecommendGreet(options: GreetOptions): Promise<string> {
   const t = options.candidateTarget.trim();
   if (!t && options.index === undefined) {
-    throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号>。');
+    throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号> --snapshot-ref <引用>。');
   }
   try {
     return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
