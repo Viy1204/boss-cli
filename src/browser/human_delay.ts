@@ -31,8 +31,6 @@ export const LIST_POLL_MS = { min: 420, max: 780 } as const;
 
 export const LIST_MIN_BEFORE_READY_MS = 5000;
 
-export const PROBE_LOGIN_POLL_MS = { min: 520, max: 980 } as const;
-
 export const SEND_INPUT_CLICK_MS = { min: 45, max: 160 } as const;
 
 export const SEND_TYPING_GAP_MS = { min: 38, max: 125 } as const;

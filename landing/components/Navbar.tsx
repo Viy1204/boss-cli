@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import ActionLink from '@/components/ActionLink'
 
 export default function Navbar() {
@@ -15,7 +16,7 @@ export default function Navbar() {
           <a href="#features" className="no-underline text-slate-400 hover:text-white text-sm transition-colors">功能</a>
           <a href="#examples" className="no-underline text-slate-400 hover:text-white text-sm transition-colors">示例</a>
           <a href="#faq" className="no-underline text-slate-400 hover:text-white text-sm transition-colors">常见问题</a>
-          <a href="/blog" className="no-underline text-slate-400 hover:text-white text-sm transition-colors">博客</a>
+          <Link href="/blog" className="no-underline text-slate-400 hover:text-white text-sm transition-colors">博客</Link>
         </nav>
 
         <div className="flex items-center gap-4">
