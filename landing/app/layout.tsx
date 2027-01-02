@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { SITE_URL } from '@/lib/site'
+import { AUTHOR_NAME, AUTHOR_URL, SITE_URL, TWITTER_CREATOR } from '@/lib/site'
 import './globals.css'
 
 const siteUrl = SITE_URL
@@ -28,8 +28,8 @@ export const metadata: Metadata = {
     '开源招聘工具',
     'HR效率工具',
   ],
-  authors: [{ name: 'Joo', url: 'https://github.com/joohw' }],
-  creator: 'Joo',
+  authors: [{ name: AUTHOR_NAME, url: AUTHOR_URL }],
+  creator: AUTHOR_NAME,
   publisher: 'boss-cli',
   robots: {
     index: true,
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
     card: 'summary',
     title,
     description,
-    creator: '@joohw',
+    creator: TWITTER_CREATOR,
   },
   icons: {
     icon: '/icon.svg',

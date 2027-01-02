@@ -1,24 +1,59 @@
 'use client'
 
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { NPM_PACKAGE_URL, REPO_URL } from '@/lib/site'
+
+const NAV_LINKS = [
+  { href: '/#features', label: '功能' },
+  { href: '/#examples', label: '示例' },
+  { href: '/#faq', label: '常见问题' },
+  { href: '/blog', label: '博客' },
+]
+
 export default function Navbar() {
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    if (!menuOpen) return
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [menuOpen])
+
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-6">
-      <div className="max-w-6xl mx-auto h-16 flex items-center justify-between">
-        <div>
+    <header className="fixed top-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-b border-slate-800">
+      <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between">
+        <Link
+          href="/"
+          onClick={() => setMenuOpen(false)}
+          className="inline-flex items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
+        >
           <span className="text-teal-500 font-bold text-lg">boss</span>
           <span className="text-white font-bold text-lg">-cli</span>
-        </div>
+        </Link>
 
-        <nav className="hidden md:flex items-center gap-8">
-          <a href="#features" className="text-slate-400 hover:text-white text-sm transition-colors">功能</a>
-          <a href="#examples" className="text-slate-400 hover:text-white text-sm transition-colors">示例</a>
-          <a href="#faq" className="text-slate-400 hover:text-white text-sm transition-colors">常见问题</a>
-          <a href="/blog" className="text-slate-400 hover:text-white text-sm transition-colors">博客</a>
+        <nav aria-label="主导航" className="hidden md:flex items-center gap-8">
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="text-slate-400 hover:text-white text-sm transition-colors"
+            >
+              {link.label}
+            </Link>
+          ))}
         </nav>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 sm:gap-4">
           <a
-            href="https://github.com/Viy1204/boss-cli"
+            href={REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub"
@@ -30,15 +65,54 @@ export default function Navbar() {
             </svg>
           </a>
           <a
-            href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork"
+            href={NPM_PACKAGE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-4 py-1.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-semibold rounded-md transition-colors"
+            className="px-3.5 sm:px-4 py-1.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
           >
             立即安装
           </a>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav"
+            aria-label={menuOpen ? '关闭导航菜单' : '打开导航菜单'}
+            className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer"
+          >
+            {menuOpen ? (
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-none stroke-current stroke-2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-none stroke-current stroke-2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            )}
+          </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <nav
+          id="mobile-nav"
+          aria-label="移动端导航"
+          className="md:hidden border-t border-slate-800 bg-slate-950/95 px-4 py-3"
+        >
+          <div className="flex flex-col space-y-1">
+            {NAV_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={() => setMenuOpen(false)}
+                className="rounded-md px-3 py-2 text-sm text-slate-300 hover:bg-slate-900 hover:text-white transition-colors"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        </nav>
+      )}
     </header>
   )
 }
