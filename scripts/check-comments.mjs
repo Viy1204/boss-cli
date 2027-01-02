@@ -296,9 +296,6 @@ const decisions = new Map(Object.entries({
   '.claude/skills/verify/verify.cjs': [
     '// 输入法可能随无头浏览器启动并持有沙箱日志。只关闭本次浏览器直接创建且日志时间吻合的实例。'
   ],
-  'scripts/deploy.mjs': [
-    '#!/usr/bin/env node'
-  ],
   'scripts/session-delivery/normalize.mjs': [
     '#!/usr/bin/env node'
   ],

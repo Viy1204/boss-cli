@@ -116,3 +116,13 @@ jobs:
           name: boss-cli-${{ matrix.os }}
           path: '*.tgz'
           if-no-files-found: error
+
+  landing-docker:
+    name: landing-docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Build landing Docker image
+        run: docker build --platform linux/amd64 -f landing/Dockerfile landing

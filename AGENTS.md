@@ -40,3 +40,11 @@ Windows 的 Job Object 可能在 CLI 退出时连带杀掉浏览器。仅 WMI �
 ```ts
 await frame.evaluate(`(() => ({ got: ${JSON.stringify(value)} }))()`);
 ```
+
+## Landing 容器验证与部署
+
+- 本地构建验证（与 `.github/workflows/ci.yml` 的 `landing-docker` 任务一致）：
+  `docker build --platform linux/amd64 -f landing/Dockerfile landing`
+- 本地 Compose 与健康检查验证：
+  `docker compose -f landing/docker-compose.yml up -d` 后确认服务状态收敛为 `healthy`（验证结束执行 `docker compose -f landing/docker-compose.yml down`）。
+- 生产部署仅通过 `.github/workflows/deploy-landing.yml` 执行，需在仓库配置 Secrets（`DOCKER_REGISTRY`、`DOCKER_USERNAME`、`DOCKER_PASSWORD`、`SSH_HOST`、`SSH_USERNAME`、`SSH_PRIVATE_KEY`、`SSH_HOST_KEY`）及可选 Variables（`DOCKER_IMAGE_NAME`、`SSH_PORT`、`DEPLOY_CONTAINER_NAME`、`DEPLOY_PUBLISH_PORT`、`DEPLOY_CONTAINER_TZ`）。
