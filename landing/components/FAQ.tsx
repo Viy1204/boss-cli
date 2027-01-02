@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import InlineLink from '@/components/InlineLink'
 
 const faqs = [
   {
@@ -38,14 +39,13 @@ export default function FAQ() {
         <h2 className="text-3xl font-bold text-white mb-2">常见问题</h2>
         <p className="text-slate-400 mb-12">
           更多问题可在{' '}
-          <a
+          <InlineLink
             href="https://github.com/Viy1204/boss-cli/issues"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-teal-400 hover:text-teal-300 transition-colors"
           >
             GitHub Issues
-          </a>{' '}
+          </InlineLink>{' '}
           提出。
         </p>
 
@@ -71,7 +71,7 @@ export default function FAQ() {
                     } ${isLast && !isOpen ? 'rounded-b-lg' : ''}`}
                   >
                     <span className="text-white text-sm font-medium">{item.q}</span>
-                    <span aria-hidden="true" className="text-slate-500 text-xs ml-4 shrink-0">
+                    <span aria-hidden="true" className="text-muted text-xs ml-4 shrink-0">
                       {isOpen ? '-' : '+'}
                     </span>
                   </button>

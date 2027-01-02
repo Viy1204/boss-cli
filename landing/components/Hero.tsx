@@ -1,5 +1,7 @@
 'use client'
 
+import ActionLink from '@/components/ActionLink'
+
 export default function Hero() {
   return (
     <section className="pt-40 pb-24 px-6">
@@ -20,37 +22,37 @@ export default function Hero() {
         </p>
 
         <div className="flex flex-wrap gap-3 mb-12">
-          <a
+          <ActionLink
             href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork"
             target="_blank"
             rel="noopener noreferrer"
-            className="px-6 py-2.5 bg-teal-500 hover:bg-teal-600 text-white font-semibold rounded-md text-sm transition-colors"
+            variant="primary"
           >
             npm install
-          </a>
-          <a
+          </ActionLink>
+          <ActionLink
             href="https://github.com/Viy1204/boss-cli#readme"
             target="_blank"
             rel="noopener noreferrer"
-            className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-md text-sm font-medium transition-colors"
+            variant="secondary"
           >
             查看文档
-          </a>
+          </ActionLink>
         </div>
 
         <div className="bg-slate-900 border border-slate-800 rounded-lg p-6 max-w-lg">
-          <p className="text-slate-500 text-xs uppercase tracking-widest mb-4">快速开始</p>
+          <p className="text-muted text-xs uppercase tracking-widest mb-4">快速开始</p>
           <div className="space-y-2 font-mono text-sm">
             <div>
-              <span className="text-slate-600 select-none">$ </span>
+              <span aria-hidden="true" className="text-muted select-none">$ </span>
               <span className="text-teal-400">npm install -g @viyzhu/boss-cli-fork@latest</span>
             </div>
             <div>
-              <span className="text-slate-600 select-none">$ </span>
+              <span aria-hidden="true" className="text-muted select-none">$ </span>
               <span className="text-teal-400">boss help</span>
             </div>
           </div>
-          <p className="text-slate-600 text-xs mt-4">需要 Node.js 22+ 与本机 Chrome/Chromium</p>
+          <p className="text-muted text-xs mt-4">需要 Node.js 22+ 与本机 Chrome/Chromium</p>
         </div>
       </div>
     </section>

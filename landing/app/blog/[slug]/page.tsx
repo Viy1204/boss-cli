@@ -60,13 +60,13 @@ export default async function BlogPostPage({ params }: PageProps) {
       <StructuredData data={jsonLd} />
       <Navbar />
       <main id="main-content" tabIndex={-1} className="max-w-3xl mx-auto px-6 pt-28 pb-16 focus:outline-none">
-        <Link href="/blog" className="text-sm text-slate-400 hover:text-white transition-colors">
+        <Link href="/blog" className="no-underline text-sm text-slate-400 hover:text-white transition-colors">
           ← 返回博客
         </Link>
         <article className="mt-6">
           <header className="mb-8 max-w-none">
             <h1 className="text-3xl font-bold text-white mb-3">{post.title}</h1>
-            {post.date ? <time className="text-slate-500 text-sm">{post.date}</time> : null}
+            {post.date ? <time className="text-muted text-sm">{post.date}</time> : null}
             {post.description ? (
               <p className="mt-4 text-base leading-relaxed text-slate-400">{post.description}</p>
             ) : null}
