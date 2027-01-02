@@ -1,4 +1,4 @@
-import { runLogin } from './login.js';
+import { runLogin, runLoginDetailed, type LoginOptions, type LoginResult } from './login.js';
 import {
   CHAT_LIST_TABS,
   parseChatListTab,
@@ -46,13 +46,16 @@ export type { DeepSearchGeekItem } from './deep-search.js';
 export {
   CHAT_LIST_TABS,
   parseChatListTab,
+  runLoginDetailed,
   type ChatListTab,
   type ListCandidatesOptions,
   type ListFetchMode,
+  type LoginOptions,
+  type LoginResult,
 };
 
-export async function implLogin(): Promise<string> {
-  return runLogin();
+export async function implLogin(options: LoginOptions = {}): Promise<string> {
+  return runLogin(options);
 }
 
 export async function implListCandidates(opts: ListCandidatesOptions = {}): Promise<string> {

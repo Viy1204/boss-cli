@@ -1,5 +1,17 @@
 import { PROBE_LOGIN_POLL_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
+export class AuthExpiredError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'AuthExpiredError';
+    }
+}
+export class RiskControlError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'RiskControlError';
+    }
+}
 export const BOSS_ZHIPIN_HOME = 'https://www.zhipin.com/';
 export const BOSS_DEFAULT_LANDING_URL = 'https://www.zhipin.com/hangzhou/?seoRefer=index';
 export const BOSS_CHAT_INDEX_URL = 'https://www.zhipin.com/web/chat/index';

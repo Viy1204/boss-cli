@@ -79,7 +79,21 @@ async function readMenuListSnapshot(page: Page): Promise<MenuListSnapshot> {
   })()`)) as MenuListSnapshot;
 }
 
-export class BossPageRiskError extends Error {
+export class AuthExpiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AuthExpiredError';
+  }
+}
+
+export class RiskControlError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RiskControlError';
+  }
+}
+
+export class BossPageRiskError extends RiskControlError {
   constructor(message: string) {
     super(message);
     this.name = 'BossPageRiskError';
@@ -118,7 +132,12 @@ export async function ensureMenuListMountedAfterLoad(page: Page): Promise<void> 
     const timedOut =
       err.name === 'TimeoutError' || /timeout|waiting failed/i.test(err.message);
     if (timedOut) {
-      throw new Error(
+      if (page.url().includes('/web/user/')) {
+        throw new AuthExpiredError(
+          `当前停留在登录页（${page.url()}），登录态已失效。请先运行 boss login 并在浏览器中完成登录。`,
+        );
+      }
+      throw new AuthExpiredError(
         `在 ${MENU_LIST_MOUNT_TIMEOUT_MS / 1000}s 内未出现侧栏 .menu-list（页面或仍在加载，或未登录无法进入主壳）。`,
       );
     }
@@ -127,7 +146,7 @@ export async function ensureMenuListMountedAfterLoad(page: Page): Promise<void> 
 
   const first = await readMenuListSnapshot(page);
   if (!first.exists) {
-    throw new Error('当前页面可能未登录或未进入 Boss 主界面。');
+    throw new AuthExpiredError('当前页面可能未登录或未进入 Boss 主界面。');
   }
   if (!normalizeMenuText(first.signature)) {
     throw new Error('检测到 .menu-list 但菜单内容为空，当前页面状态异常。');

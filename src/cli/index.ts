@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config as loadEnv } from 'dotenv';
 import { APP_HOME } from '../config.js';
-import { runCli, isReadlineAbortError } from './cliRouter.js';
+import { runCli, isReadlineAbortError, resolveCliExitCode } from './cliRouter.js';
 
 const userEnvPath = join(APP_HOME, '.env');
 if (existsSync(userEnvPath)) {
@@ -20,15 +20,12 @@ async function main() {
     if (isReadlineAbortError(error)) {
       process.exit(0);
     }
-    console.error('❌ 执行出错:', error);
-    if (error instanceof Error) {
-      console.error('错误信息:', error.message);
-    }
-    process.exit(1);
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(resolveCliExitCode(error));
   }
 }
 
 main().catch((err) => {
-  console.error('❌ 未捕获错误:', err);
-  process.exit(1);
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(resolveCliExitCode(err));
 });

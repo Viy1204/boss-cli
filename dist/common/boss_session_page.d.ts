@@ -6,7 +6,13 @@ type BossSessionPageOptions = {
     ensureMenuList?: boolean;
     retryOnContextDestroyed?: boolean;
 };
-export declare class BossPageRiskError extends Error {
+export declare class AuthExpiredError extends Error {
+    constructor(message: string);
+}
+export declare class RiskControlError extends Error {
+    constructor(message: string);
+}
+export declare class BossPageRiskError extends RiskControlError {
     constructor(message: string);
 }
 export declare function assertNoPageRisk(page: Page): void;

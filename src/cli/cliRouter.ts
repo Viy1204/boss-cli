@@ -12,6 +12,7 @@ import {
   parseChatListTab,
   implChatAction,
   implLogin,
+  runLoginDetailed,
   implListCandidates,
   implListUnreadCandidates,
   implOpenChatByIndex,
@@ -30,6 +31,7 @@ import {
   implSendMessage,
   type ChatPageAction,
   type ListCandidatesOptions,
+  type LoginOptions,
 } from '../toolset/index.js';
 import { printBossInteractiveBanner } from './banner.js';
 import {
@@ -38,6 +40,18 @@ import {
   runPackageUpdate,
 } from './version.js';
 import { acquireBusyLock, releaseBusyLock } from '../common/busy_lock.js';
+
+export function resolveCliExitCode(error: unknown): number {
+  if (error instanceof Error) {
+    if (error.name === 'AuthExpiredError') {
+      return 2;
+    }
+    if (error.name === 'RiskControlError' || error.name === 'BossPageRiskError') {
+      return 3;
+    }
+  }
+  return 1;
+}
 
 class CliError extends Error {
   constructor(message: string) {
@@ -113,16 +127,81 @@ function splitShellLine(line: string): string[] {
 function normalizeSubcommand(cmd: string): string {
   switch (cmd) {
     case 'list-candidates':
+    case 'chatlist':
       return 'list';
     case 'open-chat':
+    case 'chatmsg':
       return 'chat';
     case 'send-message':
       return 'send';
     case 'list-positions':
+    case 'joblist':
       return 'positions';
+    case 'resume':
+      return 'preview';
+    case 'quit':
+      return 'shutdown';
     default:
       return cmd;
   }
+}
+
+function stripGlobalJsonFlag(argv: string[]): { argv: string[]; json: boolean } {
+  const cleaned: string[] = [];
+  let json = false;
+  let afterDoubleDash = false;
+  for (const arg of argv) {
+    if (afterDoubleDash) {
+      cleaned.push(arg);
+      continue;
+    }
+    if (arg === '--') {
+      afterDoubleDash = true;
+      cleaned.push(arg);
+      continue;
+    }
+    if (arg === '--json') {
+      json = true;
+      continue;
+    }
+    cleaned.push(arg);
+  }
+  return { argv: cleaned, json };
+}
+
+function parseLoginOptions(tail: string[]): LoginOptions {
+  const { rest, flags, opts } = parseOpts(tail, new Set(['wait', 'no-wait', 'force']));
+  const usage = '❌ 用法: login [--wait | --no-wait] [--timeout <秒>] [--force]';
+  if (rest.length > 0) {
+    die(usage);
+  }
+  const allowedFlags = new Set(['wait', 'no-wait', 'force']);
+  const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
+  if (badFlags.length > 0) {
+    die(`❌ login 不支持参数: --${badFlags.join(', --')}\n${usage}`);
+  }
+  const allowedOpts = new Set(['timeout']);
+  const badOpts = Object.keys(opts).filter((k) => !allowedOpts.has(k));
+  if (badOpts.length > 0) {
+    die(`❌ login 不支持参数: --${badOpts.join(', --')}\n${usage}`);
+  }
+  if (flags.has('wait') && flags.has('no-wait')) {
+    die(`❌ login 中 --wait 与 --no-wait 不能同时使用。\n${usage}`);
+  }
+  let timeout: number | undefined;
+  if (Object.hasOwn(opts, 'timeout')) {
+    const raw = opts.timeout!.trim();
+    const num = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(num) || num < 1) {
+      die(`❌ login --timeout 必须是大于等于 1 的整数秒，当前值: ${opts.timeout || '空'}`);
+    }
+    timeout = num;
+  }
+  return {
+    wait: flags.has('wait') ? true : flags.has('no-wait') ? false : undefined,
+    timeout,
+    force: flags.has('force'),
+  };
 }
 
 function printHelp(): void {
@@ -138,20 +217,21 @@ function printHelp(): void {
       显示当前安装包名与版本，并检查 npm 是否有更新
   boss update
       通过 npm 全局更新当前安装包；本 fork 为 @viyzhu/boss-cli-fork
-  boss shutdown
+  boss shutdown（非交互别名：quit）
       关闭常驻浏览器，保留浏览器数据目录；登录是否有效以平台为准，下条业务命令会重新启动浏览器
-      浏览器默认有头且跨命令常驻；BOSS_BROWSER_HEADLESS 优先于 RECRUIT_BROWSER_HIDDEN
+      浏览器默认有头且跨命令常驻；主开关 RECRUIT_BROWSER_HIDDEN，兼容覆盖项 BOSS_BROWSER_HEADLESS
       切换有头/无头配置后须先 boss shutdown，下条命令才按新配置启动
   boss reload
       刷新当前已登录的 Boss 主壳页并等待侧栏就绪；旧搜索快照失效，需重新执行原只读命令
       不接受参数；登录/验证页须先人工处理，不会自动刷新或重做招聘操作
-  boss login
-      打开可见登录页后立即返回，不等待或确认登录成功；请在浏览器中完成人工登录和验证
-  boss list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]
+  boss login [--wait | --no-wait] [--timeout <秒>] [--force]
+      先探测现有会话登录态，仍有效时直接复用；未登录时打开可见登录页
+      默认及 --no-wait 立即返回；--wait 轮询等待人工完成登录（默认 120 秒）；--force 跳过复用强制打开登录页
+  boss list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]（别名：chatlist）
       读取聊天列表候选人；默认读取「全部」顶部分类首屏窗口，--unread 仅显示未读（角标>0）
       --all 向下滚动并等待懒加载读完当前分类全部会话；--limit <数量> 最多读取指定人数（与 --all 互斥）
       --tab <全部|新招呼|沟通中|已约面> 切换沟通页顶部分类后再读取；不传时若存在顶部分类栏则切回「全部」
-  boss chat <姓名> [--strict]
+  boss chat <姓名> [--strict]（别名：chatmsg）
       打开指定联系人会话；默认包含匹配，--strict 为精确匹配
   boss chat [姓名] --index <序号> [--unread] [--strict]
       按 boss list 输出的 1-based 序号打开会话；--unread 表示序号对应 boss list --unread
@@ -169,7 +249,7 @@ function printHelp(): void {
       向当前已打开的候选人会话发送文本；-t 是 --text 的别名
       --request-resume：发送后延迟片刻自动执行「求简历」操作
       返回仅确认已提交发送，不代表送达；后续求简历失败也可能已发出文本，请核对聊天记录后再决定是否重试
-  boss positions
+  boss positions（别名：joblist）
       读取当前职位列表（含开放/待开放/已关闭状态）；只读job_v2列表frame，统计有职位但无卡片时会报错
   boss jd <name>
       读取指定职位 JD，缓存到 ~/.boss-cli/jd/ 下的 .md；命中已有缓存时直接返回，不访问职位页
@@ -209,7 +289,7 @@ function printHelp(): void {
       生效的筛选条件会回显在结果标题里，读的是页面实时状态而不是你传的参数
       最终验证当前可见搜索iframe及预期条件；geeks响应须匹配关键词/岗位/排除参数、HTTP2xx且code0，候选人ID顺序与DOM一致后才创建快照
       隐藏/最小化时非动画DOM条件用100ms轮询；不改变用户窗口状态
-  boss preview <姓名> 或 boss preview [姓名] --index <序号>（推荐页）
+  boss preview <姓名> 或 boss preview [姓名] --index <序号>（推荐页；别名：resume）
   boss preview [姓名] --index <序号> --snapshot-ref <引用>（搜索池）
       直接预览在线简历，无须先打招呼或索要附件；须先运行 recommend 或带关键词的 search 加载当前列表
       须当前已在「推荐」(/web/chat/recommend) 或「常规搜索」(/web/chat/search)；不自动切换列表页
@@ -247,6 +327,10 @@ function printHelp(): void {
       --clear-core / --clear-bonus 清空对应分组；以上参数不表示新版已适配
       旧实现中仅显式提供 --match 才点击「立即匹配」并消耗匹配次数，最多输出最新 20 条
   
+  全局选项与退出码:
+      --json   以纯 JSON 输出到 stdout，进度日志输出到 stderr
+      退出码   0=成功，1=一般错误，2=登录态失效，3=风控或安全验证停止
+
   !!鉴于boss的风控机制存在更新，且本cli的功能在逐步完善中，若遇到部分操作问题，请先检查版本更新
 `);
 }
@@ -426,6 +510,96 @@ function startProcessingSpinner(): () => void {
   };
 }
 
+interface CommandExecutionResult {
+  command: string;
+  text: string;
+  jsonData?: Record<string, unknown>;
+}
+
+async function executeCommandDetailed(argv: string[]): Promise<CommandExecutionResult> {
+  if (argv.length === 0) {
+    die('❌ 空命令');
+  }
+
+  const cmd = normalizeSubcommand(argv[0]);
+  const tail = argv.slice(1);
+  configureHeadlessForCommand(cmd);
+
+  if (cmd === 'login') {
+    const loginOpts = parseLoginOptions(tail);
+    const result = await runLoginDetailed(loginOpts);
+    return {
+      command: 'login',
+      text: result.message,
+      jsonData: {
+        success: result.success,
+        command: 'login',
+        reused: result.reused,
+        loggedIn: result.loggedIn,
+        waited: result.waited,
+        url: result.url,
+        message: result.message,
+      },
+    };
+  }
+
+  if (cmd === 'shutdown') {
+    if (tail.length > 0) {
+      die('❌ 用法: shutdown');
+    }
+    const headless = await probeRemoteHeadless();
+    if (headless === null) {
+      const message = `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
+      return {
+        command: 'shutdown',
+        text: message,
+        jsonData: {
+          success: true,
+          command: 'shutdown',
+          running: false,
+          closed: false,
+          headless: null,
+          port: REMOTE_DEBUGGING_PORT,
+          result: message,
+          message,
+        },
+      };
+    }
+    await detachBrowserSession();
+    const closed = await closeRemoteBrowser();
+    const message = closed
+      ? `已关闭 Boss 浏览器（${headless ? '无头' : '有头'}，端口 ${REMOTE_DEBUGGING_PORT}）。登录态已保留，下条命令会自动重新拉起。`
+      : `关闭失败：端口 ${REMOTE_DEBUGGING_PORT} 上的浏览器没有响应关闭请求，可手动结束该 Chrome 主进程。`;
+    return {
+      command: 'shutdown',
+      text: message,
+      jsonData: {
+        success: closed,
+        command: 'shutdown',
+        running: true,
+        closed,
+        headless,
+        port: REMOTE_DEBUGGING_PORT,
+        result: message,
+        message,
+      },
+    };
+  }
+
+  const text = await executeCommand(argv);
+  const trimmed = text.trimEnd();
+  return {
+    command: cmd,
+    text,
+    jsonData: {
+      success: true,
+      command: cmd,
+      output: trimmed,
+      lines: trimmed.length > 0 ? trimmed.split('\n') : [],
+    },
+  };
+}
+
 export async function executeCommand(argv: string[]): Promise<string> {
   if (argv.length === 0) {
     die('❌ 空命令');
@@ -452,7 +626,7 @@ export async function executeCommand(argv: string[]): Promise<string> {
   }
 
   if (cmd === 'login') {
-    return implLogin();
+    return implLogin(parseLoginOptions(tail));
   }
 
   if (cmd === 'reload') {
@@ -461,6 +635,9 @@ export async function executeCommand(argv: string[]): Promise<string> {
   }
 
   if (cmd === 'shutdown') {
+    if (tail.length > 0) {
+      die('❌ 用法: shutdown');
+    }
     const headless = await probeRemoteHeadless();
     if (headless === null) {
       return `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
@@ -813,15 +990,24 @@ export async function executeCommand(argv: string[]): Promise<string> {
 }
 
 export async function runOneCommand(argv: string[]): Promise<void> {
-  if (argv.length === 0) {
+  const { argv: cleanArgv, json } = stripGlobalJsonFlag(argv);
+  if (cleanArgv.length === 0) {
+    if (json) {
+      console.error('❌ 空命令。输入 help 查看用法。');
+      process.exitCode = 1;
+    }
     return;
   }
   try {
-    const text = await executeCommand(argv);
-    printStdout(text);
+    const result = await executeCommandDetailed(cleanArgv);
+    if (json) {
+      console.log(JSON.stringify(result.jsonData, null, 2));
+    } else {
+      printStdout(result.text);
+    }
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
+    process.exitCode = resolveCliExitCode(e);
   }
 }
 
@@ -909,8 +1095,10 @@ export async function runCli(argv: string[]): Promise<void> {
     try {
       await cleanupAfterCommand(argv[0] ?? '', true);
     } catch (error) {
-      console.error('[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。', error);
-      process.exitCode = 1;
+      console.error(
+        `[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。${error instanceof Error ? ` ${error.message}` : ''}`,
+      );
+      process.exitCode = resolveCliExitCode(error);
     } finally {
       releaseBusyLock();
     }

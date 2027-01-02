@@ -1,4 +1,4 @@
-import { runLogin } from './login.js';
+import { runLogin, runLoginDetailed } from './login.js';
 import { CHAT_LIST_TABS, parseChatListTab, runGetCandidateList, } from './list.js';
 import { runListOpenPositions } from './jd.js';
 import { runOpenCandidateChat, runOpenCandidateChatByIndex } from './chat.js';
@@ -13,9 +13,9 @@ export { runFavorite } from './favorite.js';
 import { runRecommend } from './recommend.js';
 import { runPreview } from './preview.js';
 import { runRecommendGreet } from './greet.js';
-export { CHAT_LIST_TABS, parseChatListTab, };
-export async function implLogin() {
-    return runLogin();
+export { CHAT_LIST_TABS, parseChatListTab, runLoginDetailed, };
+export async function implLogin(options = {}) {
+    return runLogin(options);
 }
 export async function implListCandidates(opts = {}) {
     return runGetCandidateList(opts);
