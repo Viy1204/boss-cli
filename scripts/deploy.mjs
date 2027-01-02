@@ -2,7 +2,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { Client } from 'ssh2'
+
+const CONTAINER_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/
 
 function parseEnvFile(filePath) {
   if (!fs.existsSync(filePath)) {
@@ -50,8 +53,53 @@ function run(command, args, options = {}) {
   })
 }
 
-function shEscape(value) {
+export function shEscape(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`
+}
+
+export function validateContainerName(containerName) {
+  if (typeof containerName !== 'string' || !CONTAINER_NAME_PATTERN.test(containerName)) {
+    throw new Error(
+      `Invalid container name ${JSON.stringify(containerName)}: must match ${CONTAINER_NAME_PATTERN}`,
+    )
+  }
+  return containerName
+}
+
+export function buildRemoteCommand({
+  skipImageUpdate,
+  dockerPasswordB64,
+  registryLoginHost,
+  dockerUsername,
+  imageRef,
+  containerName,
+  frontendHostPort,
+  containerTz = '',
+}) {
+  const tzFlag = containerTz ? `-e TZ=${shEscape(containerTz)}` : ''
+  const remoteImagePrepare = skipImageUpdate
+    ? "echo 'skip image update: use existing remote image'"
+    : [
+        `REG_PASS="$(printf %s ${shEscape(dockerPasswordB64)} | base64 -d)"`,
+        `printf '%s' "$REG_PASS" | docker login ${shEscape(registryLoginHost)} -u ${shEscape(dockerUsername)} --password-stdin`,
+        'unset REG_PASS',
+        `docker pull ${shEscape(imageRef)}`,
+      ].join(' && ')
+
+  return [
+    'set -e',
+    remoteImagePrepare,
+    `(docker rm -f ${shEscape(containerName)} >/dev/null 2>&1 || true)`,
+    [
+      'docker run -d',
+      `--name ${shEscape(containerName)}`,
+      '--restart unless-stopped',
+      `-p ${shEscape(`${frontendHostPort}:3000`)}`,
+      tzFlag,
+      shEscape(imageRef),
+    ].filter(Boolean).join(' '),
+    `printf '[deploy] 容器已启动: %s\\n' ${shEscape(containerName)}`,
+  ].join(' && ')
 }
 
 function parseRegistryLoginHost(registry) {
@@ -207,7 +255,9 @@ async function main() {
     deployEnv.DOCKER_IMAGE_TAG ||
     (process.env.GITHUB_SHA ? process.env.GITHUB_SHA.slice(0, 7) : '') ||
     'latest'
-  const containerName = getArgValue('--container') || deployEnv.DEPLOY_CONTAINER_NAME || 'boss-cli-landing'
+  const containerName = validateContainerName(
+    getArgValue('--container') || deployEnv.DEPLOY_CONTAINER_NAME || 'boss-cli-landing',
+  )
   const frontendHostPort =
     getArgValue('--host-port') ||
     deployEnv.DEPLOY_PUBLISH_PORT ||
@@ -223,31 +273,16 @@ async function main() {
   const imageRef = `${registry.replace(/\/+$/, '')}/${imageName}:${imageTag}`
   const registryLoginHost = parseRegistryLoginHost(registry)
   const dockerPasswordB64 = Buffer.from(dockerPassword, 'utf8').toString('base64')
-  const tzFlag = containerTz ? `-e TZ=${shEscape(containerTz)}` : ''
-
-  const remoteImagePrepare = skipImageUpdate
-    ? "echo 'skip image update: use existing remote image'"
-    : [
-        `REG_PASS="$(printf %s ${shEscape(dockerPasswordB64)} | base64 -d)"`,
-        `printf '%s' "$REG_PASS" | docker login ${shEscape(registryLoginHost)} -u ${shEscape(dockerUsername)} --password-stdin`,
-        'unset REG_PASS',
-        `docker pull ${shEscape(imageRef)}`,
-      ].join(' && ')
-
-  const remoteCommand = [
-    'set -e',
-    remoteImagePrepare,
-    `(docker rm -f ${shEscape(containerName)} >/dev/null 2>&1 || true)`,
-    [
-      'docker run -d',
-      `--name ${shEscape(containerName)}`,
-      '--restart unless-stopped',
-      `-p ${shEscape(`${frontendHostPort}:3000`)}`,
-      tzFlag,
-      shEscape(imageRef),
-    ].filter(Boolean).join(' '),
-    `echo "[deploy] 容器已启动: ${containerName}"`,
-  ].join(' && ')
+  const remoteCommand = buildRemoteCommand({
+    skipImageUpdate,
+    dockerPasswordB64,
+    registryLoginHost,
+    dockerUsername,
+    imageRef,
+    containerName,
+    frontendHostPort,
+    containerTz,
+  })
 
   console.log('Deploy plan:')
   console.log('- mode: landing-only')
@@ -297,7 +332,9 @@ async function main() {
   console.log('\nDeploy completed.')
 }
 
-main().catch((error) => {
-  console.error(`Deploy failed: ${error.message}`)
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(`Deploy failed: ${error.message}`)
+    process.exit(1)
+  })
+}
