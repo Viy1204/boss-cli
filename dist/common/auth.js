@@ -1,4 +1,3 @@
-import { PROBE_LOGIN_POLL_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
 export class AuthExpiredError extends Error {
     constructor(message) {
@@ -12,12 +11,8 @@ export class RiskControlError extends Error {
         this.name = 'RiskControlError';
     }
 }
-export const BOSS_ZHIPIN_HOME = 'https://www.zhipin.com/';
-export const BOSS_DEFAULT_LANDING_URL = 'https://www.zhipin.com/hangzhou/?seoRefer=index';
 export const BOSS_CHAT_INDEX_URL = 'https://www.zhipin.com/web/chat/index';
-export function createWaitManualLoginRequiredText(action) {
-    return `浏览器尚未初始化，无法${action}。请先运行 boss login 并在浏览器中完成登录。`;
-}
+const PROBE_LOGIN_POLL_MS = { min: 520, max: 980 };
 export function isBossZhipinSiteUrl(url) {
     if (!url || url === 'about:blank') {
         return false;
@@ -143,13 +138,5 @@ export async function probeLoggedInFromPage(page) {
         }
     }
     return { loggedIn: false, url };
-}
-export async function probeBossChatIndexLoggedIn(page) {
-    const url = page.url();
-    if (!isBossChatIndexUrl(url)) {
-        return false;
-    }
-    const { loggedIn } = await probeLoggedInFromPage(page);
-    return loggedIn;
 }
 //# sourceMappingURL=auth.js.map
