@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
+import { parseTrustedBossZhipinUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { ACCOUNT_DIALOG_TITLE_PATTERN, CARD_DIALOG_CONFIRM_PATTERN, SEARCH_CANDIDATE_READER_SCRIPT, FLUSH_STALLED_VUE_LEAVE_HELPER, validateSearchSnapshotScript, cancelGreetCardDialog, closeSearchPoolOverlay, confirmGreetCardDialog, flushStalledSearchPoolTransitions, formatNoneDiagnostic, formatOverlayDiagnostic, isKnownGreetCardDialog, readGreetCardDialog, renderGreetCardDialog, sanitizeDiagnosticText, selectGreetCardDialogJob, snapshotVisibleSearchPoolOverlays, validatedSearchSelectionScript, waitForSearchPoolPostClickOutcome, } from '../common/boss_greet_card_dialog.js';
 const GREET_CARD_DIALOG_WAIT_MS = 12_000;
@@ -97,17 +98,12 @@ export function ageTokenToLabel(token) {
     return `${age}岁`;
 }
 export function isBossChatSearchUrl(url) {
-    try {
-        const u = new URL(url);
-        if (!u.hostname.includes('zhipin.com')) {
-            return false;
-        }
-        const p = u.pathname.replace(/\/+$/, '') || '/';
-        return p === '/web/chat/search';
-    }
-    catch {
+    const u = parseTrustedBossZhipinUrl(url);
+    if (!u) {
         return false;
     }
+    const p = u.pathname.replace(/\/+$/, '') || '/';
+    return p === '/web/chat/search';
 }
 const VISIBLE_SEARCH_IFRAME_SCRIPT = `
   const searchIframes = Array.from(document.querySelectorAll('iframe[name="searchFrame"]')).filter(el => {

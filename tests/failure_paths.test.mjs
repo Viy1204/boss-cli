@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as auth from '../dist/common/auth.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -220,6 +221,7 @@ test('CDP 断开错误保留，仍释放子进程句柄且不关闭窗口', asyn
   };
   const session = isolated('browser/browser_session', {
     './cdp_browser.js': { connectBrowser: () => browser, clearSpawnedChromeProcessRef() {} },
+    '../common/auth.js': auth,
     '../common/boss_page_guards.js': { installBossBrowserPageGuards() {}, installBossPageGuards() {} },
   });
   await session.ensureBrowserSession();
@@ -247,7 +249,7 @@ test('启动和清理同时失败保留两个错误，已经退出的进程不�
 
 test('旧表单编辑器拒绝写入时立即报错', async () => {
   const { tryFillRowViaDomEvaluate } = isolated('toolset/deep-search', {
-    'node:process': {}, '../browser/index.js': {}, '../common/boss_session_page.js': {}, '../common/ensure_page.js': {},
+    'node:process': {}, '../browser/index.js': {}, '../common/auth.js': auth, '../common/boss_session_page.js': {}, '../common/ensure_page.js': {},
   }, 'tryFillRowViaDomEvaluate');
   class HTMLElement { focus() {} click() {} }
   const row = { scrollIntoView() {}, querySelectorAll: () => [], querySelector: s => s.includes('word') ? new HTMLElement() : null };

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
 import type { ElementHandle, Frame, HTTPRequest, HTTPResponse, Page } from 'puppeteer-core';
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
+import { parseTrustedBossZhipinUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import {
   ACCOUNT_DIALOG_TITLE_PATTERN,
@@ -154,16 +155,12 @@ type NormalSearchCandidate = {
 };
 
 export function isBossChatSearchUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    const p = u.pathname.replace(/\/+$/, '') || '/';
-    return p === '/web/chat/search';
-  } catch {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  const p = u.pathname.replace(/\/+$/, '') || '/';
+  return p === '/web/chat/search';
 }
 
 const VISIBLE_SEARCH_IFRAME_SCRIPT = `

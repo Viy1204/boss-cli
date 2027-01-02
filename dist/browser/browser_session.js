@@ -1,4 +1,5 @@
 import { clearSpawnedChromeProcessRef, connectBrowser } from './cdp_browser.js';
+import { isBossZhipinSiteUrl } from '../common/auth.js';
 import { installBossBrowserPageGuards } from '../common/boss_page_guards.js';
 let browserRef = null;
 let pageRef = null;
@@ -18,10 +19,7 @@ async function pickOrCreatePage(b) {
         return b.newPage();
     }
     const urls = pages.map(page => page.url());
-    const zhipin = pages.find((p, i) => {
-        const u = urls[i] ?? '';
-        return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
-    });
+    const zhipin = pages.find((p, i) => isBossZhipinSiteUrl(urls[i] ?? ''));
     if (zhipin) {
         return zhipin;
     }

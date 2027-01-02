@@ -1,4 +1,4 @@
-import { BOSS_CHAT_INDEX_URL, isBossChatShellUrl } from './auth.js';
+import { BOSS_CHAT_INDEX_URL, isBossChatShellUrl, isBossZhipinSiteUrl } from './auth.js';
 import { ensureBrowserSession, getBrowserRef, getPageRef, setSessionPage, } from '../browser/browser_session.js';
 import { bringToFrontUnlessMinimized } from '../browser/cdp_browser.js';
 import { CONTEXT_DESTROY_RETRY_MS } from '../browser/human_delay.js';
@@ -20,10 +20,7 @@ async function pickExistingPage(browser) {
             return '';
         }
     }));
-    const zhipin = pages.find((p, i) => {
-        const u = urls[i] ?? '';
-        return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
-    });
+    const zhipin = pages.find((p, i) => isBossZhipinSiteUrl(urls[i] ?? ''));
     if (zhipin)
         return zhipin;
     const nonBlank = pages.find((p, i) => {

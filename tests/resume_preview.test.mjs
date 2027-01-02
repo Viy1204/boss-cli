@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as auth from '../dist/common/auth.js';
 
 async function loadSource(file, imports) {
   const source = await readFile(new URL(file, import.meta.url), 'utf8');
@@ -66,6 +67,7 @@ async function searchFixture() {
     'node:crypto': { randomUUID: () => 'snapshot-id' },
     'puppeteer-core': { TimeoutError: Error },
     '../browser/index.js': { sleepRandom: async () => {}, RESUME_PREVIEW_OPEN_GAP_MS: { min: 0, max: 0 } },
+    '../common/auth.js': auth,
     '../common/boss_session_page.js': {},
     '../common/boss_greet_card_dialog.js': dialog,
   });

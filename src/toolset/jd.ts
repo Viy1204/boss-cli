@@ -2,6 +2,7 @@ import { isFrameNavigationError } from '../browser/frame_navigation.js';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { sleepRandom } from '../browser/index.js';
+import { parseTrustedBossZhipinUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { clickBossSidebarMenuToPath } from '../common/boss_sidebar_nav.js';
 import { JD_DIR } from '../config.js';
@@ -45,17 +46,13 @@ const CLICK_JD_BACK_BUTTON_SCRIPT = `(() => {
   return true;
 })()`;
 
-function isBossChatJobListUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    const p = u.pathname.replace(/\/+$/, '') || '/';
-    return p === '/web/chat/job/list';
-  } catch {
+export function isBossChatJobListUrl(url: string): boolean {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  const p = u.pathname.replace(/\/+$/, '') || '/';
+  return p === '/web/chat/job/list';
 }
 
 type JobListItem = {

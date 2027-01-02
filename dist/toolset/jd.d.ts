@@ -7,6 +7,7 @@ export type ListOpenPositionsDeps = {
     projectDir?: string;
     detailWaitMs?: number;
 };
+export declare function isBossChatJobListUrl(url: string): boolean;
 type JobListItem = {
     id: string;
     title: string;

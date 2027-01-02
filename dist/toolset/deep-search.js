@@ -1,19 +1,15 @@
 import { JOB_SEARCH_ACTION_GAP_MS, JOB_SELECT_ACTION_GAP_MS, RESUME_PREVIEW_OPEN_GAP_MS, selectAllModifierKey, sleepRandom, } from '../browser/index.js';
+import { parseTrustedBossZhipinUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { ensurePage } from '../common/ensure_page.js';
 const BOSS_CHAT_AI_FORM_URL = 'https://www.zhipin.com/web/chat/aiform';
 export function isBossChatAiFormUrl(url) {
-    try {
-        const u = new URL(url);
-        if (!u.hostname.includes('zhipin.com')) {
-            return false;
-        }
-        const p = u.pathname.replace(/\/+$/, '') || '/';
-        return p === '/web/chat/aiform';
-    }
-    catch {
+    const u = parseTrustedBossZhipinUrl(url);
+    if (!u) {
         return false;
     }
+    const p = u.pathname.replace(/\/+$/, '') || '/';
+    return p === '/web/chat/aiform';
 }
 function assertStillOnAiForm(page) {
     const url = page.url();

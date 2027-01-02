@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import puppeteer, { TimeoutError } from 'puppeteer-core';
 import ts from 'typescript';
 import * as navigation from '../dist/browser/frame_navigation.js';
+import * as auth from '../dist/common/auth.js';
 import * as dialog from '../dist/common/boss_greet_card_dialog.js';
 
 const executablePath = [
@@ -35,11 +36,11 @@ async function loadSource(file, imports) {
 const browserTiming = { sleepRandom: async () => {}, RESUME_PREVIEW_OPEN_GAP_MS: { min: 0, max: 0 } };
 const searchApi = await loadSource('toolset/normal-search.ts', {
   'node:crypto': { randomUUID }, 'puppeteer-core': { TimeoutError }, '../browser/index.js': browserTiming,
-  '../common/boss_session_page.js': {}, '../common/boss_greet_card_dialog.js': dialog,
+  '../common/auth.js': auth, '../common/boss_session_page.js': {}, '../common/boss_greet_card_dialog.js': dialog,
 });
 const cardsApi = await loadSource('toolset/recommend.ts', {
   'node:crypto': { randomUUID }, 'puppeteer-core': { TimeoutError }, '../browser/index.js': browserTiming,
-  '../common/boss_session_page.js': {}, '../common/ensure_page.js': {},
+  '../common/auth.js': auth, '../common/boss_session_page.js': {}, '../common/ensure_page.js': {},
 });
 
 const captureApi = await loadSource('common/c_resume_capture.ts', {

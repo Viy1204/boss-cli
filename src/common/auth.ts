@@ -13,54 +13,72 @@ export function createWaitManualLoginRequiredText(action: string): string {
   return `浏览器尚未初始化，无法${action}。请先运行 boss login 并在浏览器中完成登录。`;
 }
 
-export function isBossZhipinSiteUrl(url: string): boolean {
+export type BossZhipinUrlOptions = {
+  allowSubdomains?: boolean;
+};
+
+export function parseTrustedBossZhipinUrl(
+  url: string,
+  options: BossZhipinUrlOptions = {},
+): URL | null {
   if (!url || url === 'about:blank') {
-    return false;
+    return null;
   }
+  let u: URL;
   try {
-    const u = new URL(url);
-    return u.hostname.includes('zhipin.com');
+    u = new URL(url);
   } catch {
-    return false;
+    return null;
   }
+  if (u.protocol !== 'https:' || u.port !== '') {
+    return null;
+  }
+  if (options.allowSubdomains) {
+    const validHost =
+      u.hostname === 'zhipin.com' ||
+      (u.hostname.endsWith('.zhipin.com') &&
+        !u.hostname.startsWith('.') &&
+        !u.hostname.includes('..'));
+    return validHost ? u : null;
+  }
+  return u.hostname === 'www.zhipin.com' ? u : null;
+}
+
+export function isTrustedBossZhipinUrl(
+  url: string,
+  options: BossZhipinUrlOptions = {},
+): boolean {
+  return parseTrustedBossZhipinUrl(url, options) !== null;
+}
+
+export function isBossZhipinSiteUrl(url: string): boolean {
+  return isTrustedBossZhipinUrl(url, { allowSubdomains: true });
 }
 
 export function isBossChatIndexUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    const p = u.pathname.replace(/\/+$/, '') || '/';
-    return p === '/web/chat/index';
-  } catch {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  const p = u.pathname.replace(/\/+$/, '') || '/';
+  return p === '/web/chat/index';
 }
 
 export function isBossChatShellUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    const p = u.pathname.replace(/\/+$/, '') || '/';
-    return p === '/web/chat' || p.startsWith('/web/chat/');
-  } catch {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  const p = u.pathname.replace(/\/+$/, '') || '/';
+  return p === '/web/chat' || p.startsWith('/web/chat/');
 }
 
 export function isWebUserLoginUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    return u.pathname.includes('/web/user/');
-  } catch {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  return u.pathname.includes('/web/user/');
 }
 
 export type ProbeLoggedInSignals = {
