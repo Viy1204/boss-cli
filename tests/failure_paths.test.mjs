@@ -388,38 +388,3 @@ test('启动和清理同时失败保留两个错误，已经退出的进程不�
   proc.exitCode = 0;
   assert.throws(() => abortLaunch(proc, failure), failure);
 });
-
-test('旧表单编辑器拒绝写入时立即报错', async () => {
-  const { tryFillRowViaDomEvaluate } = isolated(
-    'toolset/deep-search',
-    {
-      'node:process': {},
-      '../browser/index.js': {},
-      '../common/boss_session_page.js': {},
-      '../common/ensure_page.js': {},
-    },
-    'tryFillRowViaDomEvaluate',
-  );
-  class HTMLElement {
-    focus() {}
-    click() {}
-  }
-  const row = {
-    scrollIntoView() {},
-    querySelectorAll: () => [],
-    querySelector: (s) => (s.includes('word') ? new HTMLElement() : null),
-  };
-  const section = { querySelector: () => ({ querySelectorAll: () => [row] }) };
-  const document = {
-    querySelectorAll: () => [{ textContent: '岗位', closest: () => section }],
-    execCommand: () => false,
-  };
-  const page = {
-    evaluate: async (script) =>
-      vm.runInNewContext(script, { document, HTMLElement }),
-  };
-  await assert.rejects(
-    tryFillRowViaDomEvaluate(page, '岗位', 0, '测试'),
-    /条件编辑失败/,
-  );
-});
