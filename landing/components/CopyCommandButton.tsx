@@ -39,8 +39,9 @@ export default function CopyCommandButton({
       timerRef.current = setTimeout(() => {
         setCopied(false)
       }, 2000)
-    } catch {
-      // Clipboard write failed (e.g. denied permission)
+    } catch (error) {
+      console.error('Failed to copy command:', error)
+      setCopied(false)
     }
   }
 
