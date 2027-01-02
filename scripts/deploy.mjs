@@ -1,7 +1,10 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { Client } from 'ssh2'
 
 function parseEnvFile(filePath) {
@@ -95,16 +98,249 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function isRetryableSshError(error) {
+function expandHomePath(filePath) {
+  if (filePath === '~') return os.homedir()
+  if (filePath.startsWith('~/') || filePath.startsWith('~\\')) {
+    return path.join(os.homedir(), filePath.slice(2))
+  }
+  return filePath
+}
+
+export function parseHostKeyFingerprint(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw) {
+    throw new Error('SSH_HOST_KEY_SHA256 cannot be empty')
+  }
+  const cleaned = raw.replace(/^sha256:/i, '')
+  if (/^[0-9a-f]{64}$/i.test(cleaned)) {
+    return Buffer.from(cleaned, 'hex')
+  }
+  if (/^([0-9a-f]{2}:){31}[0-9a-f]{2}$/i.test(cleaned)) {
+    return Buffer.from(cleaned.replace(/:/g, ''), 'hex')
+  }
+  if (/^[A-Za-z0-9+/]{43}=?$/.test(cleaned)) {
+    const padded = cleaned.length === 43 ? `${cleaned}=` : cleaned
+    const decoded = Buffer.from(padded, 'base64')
+    if (decoded.length === 32 && decoded.toString('base64') === padded) {
+      return decoded
+    }
+  }
+  throw new Error(
+    `Invalid SSH_HOST_KEY_SHA256 format: expected SHA256:<base64> or 64-char hex digest`,
+  )
+}
+
+function normalizeHostName(sshHost) {
+  const trimmed = String(sshHost ?? '').trim().toLowerCase()
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed.slice(1, -1)
+  }
+  return trimmed
+}
+
+function getKnownHostCandidates(sshHost, sshPort) {
+  const host = normalizeHostName(sshHost)
+  const port = Number(sshPort)
+  if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
+    return []
+  }
+  const bracketed = `[${host}]:${port}`
+  if (port === 22) {
+    return [host, bracketed]
+  }
+  return [bracketed]
+}
+
+function matchWildcardPattern(pattern, target) {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  const regexSource = `^${escaped.replace(/\*/g, '.*').replace(/\?/g, '.')}$`
+  return new RegExp(regexSource, 'i').test(target)
+}
+
+function matchHashedKnownHost(pattern, candidates) {
+  const parts = pattern.split('|')
+  if (parts.length !== 4 || parts[0] !== '' || parts[1] !== '1') {
+    return false
+  }
+  const salt = Buffer.from(parts[2], 'base64')
+  const expected = Buffer.from(parts[3], 'base64')
+  if (salt.length === 0 || expected.length !== 20) {
+    return false
+  }
+  if (salt.toString('base64').replace(/=+$/, '') !== parts[2].replace(/=+$/, '')) {
+    return false
+  }
+  if (expected.toString('base64').replace(/=+$/, '') !== parts[3].replace(/=+$/, '')) {
+    return false
+  }
+  for (const candidate of candidates) {
+    const digest = crypto.createHmac('sha1', salt).update(candidate, 'utf8').digest()
+    if (digest.length === expected.length && crypto.timingSafeEqual(digest, expected)) {
+      return true
+    }
+  }
+  return false
+}
+
+function matchKnownHostPatterns(patternList, sshHost, sshPort) {
+  const candidates = getKnownHostCandidates(sshHost, sshPort)
+  if (candidates.length === 0) return false
+  let matched = false
+  for (const rawPattern of patternList.split(',')) {
+    const pattern = rawPattern.trim()
+    if (!pattern) continue
+    const negated = pattern.startsWith('!')
+    const expr = negated ? pattern.slice(1) : pattern
+    if (!expr) continue
+    const isHit = expr.startsWith('|1|')
+      ? matchHashedKnownHost(expr, candidates)
+      : candidates.some((candidate) => matchWildcardPattern(expr, candidate))
+    if (isHit) {
+      if (negated) return false
+      matched = true
+    }
+  }
+  return matched
+}
+
+function decodeKnownHostKeyBlob(keyBase64) {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(keyBase64) || keyBase64.length % 4 !== 0) {
+    return null
+  }
+  const blob = Buffer.from(keyBase64, 'base64')
+  if (blob.length === 0 || blob.toString('base64') !== keyBase64) {
+    return null
+  }
+  return blob
+}
+
+export function loadKnownHostsDigests(filePath, sshHost, sshPort) {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`known_hosts file not found: ${filePath}`)
+  }
+  const content = fs.readFileSync(filePath, 'utf8')
+  const allowedDigests = []
+  const revokedDigests = []
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const parts = line.split(/\s+/)
+    let marker = ''
+    let index = 0
+    if (parts[0]?.startsWith('@')) {
+      marker = parts[0].toLowerCase()
+      index = 1
+    }
+    if (marker && marker !== '@revoked') continue
+    if (parts.length - index < 3) continue
+    const hostField = parts[index]
+    const keyBase64 = parts[index + 2]
+    if (!matchKnownHostPatterns(hostField, sshHost, sshPort)) continue
+    const keyBlob = decodeKnownHostKeyBlob(keyBase64)
+    if (!keyBlob) continue
+    const digest = crypto.createHash('sha256').update(keyBlob).digest()
+    if (marker === '@revoked') {
+      revokedDigests.push(digest)
+    } else {
+      allowedDigests.push(digest)
+    }
+  }
+  return { allowedDigests, revokedDigests }
+}
+
+export function createHostKeyVerifier({ allowedDigests = [], revokedDigests = [] } = {}) {
+  const validAllowed = allowedDigests.filter((d) => Buffer.isBuffer(d) && d.length === 32)
+  const validRevoked = revokedDigests.filter((d) => Buffer.isBuffer(d) && d.length === 32)
+  return (presentedHash) => {
+    try {
+      if (validAllowed.length === 0) return false
+      if (typeof presentedHash !== 'string' || !/^[0-9a-f]{64}$/i.test(presentedHash)) {
+        return false
+      }
+      const actualDigest = Buffer.from(presentedHash, 'hex')
+      if (actualDigest.length !== 32) return false
+      for (const revoked of validRevoked) {
+        if (crypto.timingSafeEqual(actualDigest, revoked)) return false
+      }
+      for (const expected of validAllowed) {
+        if (crypto.timingSafeEqual(actualDigest, expected)) return true
+      }
+      return false
+    } catch {
+      return false
+    }
+  }
+}
+
+export function resolveHostKeyPolicy({
+  sshHost,
+  sshPort,
+  sshHostKeySha256 = '',
+  sshKnownHosts = '',
+  repoRoot = process.cwd(),
+}) {
+  const pinnedRaw = String(sshHostKeySha256 || '').trim()
+  if (pinnedRaw) {
+    const digest = parseHostKeyFingerprint(pinnedRaw)
+    return {
+      source: 'pinned',
+      description: 'pinned SSH_HOST_KEY_SHA256',
+      allowedDigests: [digest],
+      revokedDigests: [],
+      hostVerifier: createHostKeyVerifier({ allowedDigests: [digest] }),
+    }
+  }
+
+  const explicitKnownHosts = String(sshKnownHosts || '').trim()
+  const defaultKnownHosts = path.join(os.homedir(), '.ssh', 'known_hosts')
+  let knownHostsPath = ''
+
+  if (explicitKnownHosts) {
+    knownHostsPath = path.resolve(repoRoot, expandHomePath(explicitKnownHosts))
+    if (!fs.existsSync(knownHostsPath)) {
+      throw new Error(`SSH_KNOWN_HOSTS file not found: ${knownHostsPath}`)
+    }
+  } else if (fs.existsSync(defaultKnownHosts)) {
+    knownHostsPath = defaultKnownHosts
+  }
+
+  if (!knownHostsPath) {
+    throw new Error(
+      `SSH host key verification is required: set SSH_HOST_KEY_SHA256 or SSH_KNOWN_HOSTS (or add ${sshHost}:${sshPort} to ${defaultKnownHosts})`,
+    )
+  }
+
+  const { allowedDigests, revokedDigests } = loadKnownHostsDigests(knownHostsPath, sshHost, sshPort)
+  if (allowedDigests.length === 0) {
+    throw new Error(
+      `No trusted SSH host key found for ${sshHost}:${sshPort} in ${knownHostsPath}; set SSH_HOST_KEY_SHA256 or add the host key to known_hosts`,
+    )
+  }
+
+  return {
+    source: 'known_hosts',
+    description: `known_hosts (${knownHostsPath}, ${allowedDigests.length} key(s))`,
+    allowedDigests,
+    revokedDigests,
+    hostVerifier: createHostKeyVerifier({ allowedDigests, revokedDigests }),
+  }
+}
+
+export function isRetryableSshError(error) {
   const message = String(error?.message || error || '')
+  if (/host denied|verification failed|host key/i.test(message)) {
+    return false
+  }
   return /handshake|ECONNRESET|ETIMEDOUT|EPIPE|ENOTCONN|Socket closed|Connection lost|connect/i.test(message)
 }
 
-function buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword }) {
+export function buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword, hostVerifier }) {
   const connectOptions = {
     host: sshHost,
     port: sshPort,
     username: sshUser,
+    hostHash: 'sha256',
+    hostVerifier: typeof hostVerifier === 'function' ? hostVerifier : () => false,
   }
   if (sshPassword) {
     connectOptions.password = sshPassword
@@ -117,6 +353,7 @@ async function runRemoteBashOnce({
   sshPort,
   sshUser,
   sshPassword,
+  hostVerifier,
   remoteCommand,
 }) {
   return new Promise((resolve, reject) => {
@@ -140,7 +377,7 @@ async function runRemoteBashOnce({
       })
     })
     conn.on('error', reject)
-    conn.connect(buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword }))
+    conn.connect(buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword, hostVerifier }))
   })
 }
 
@@ -189,6 +426,8 @@ async function main() {
   const sshUser = deployEnv.SSH_USERNAME
   const sshPassword = deployEnv.SSH_PASSWORD || ''
   const sshPort = Number(deployEnv.SSH_PORT || '22')
+  const sshHostKeySha256 = (deployEnv.SSH_HOST_KEY_SHA256 || '').trim()
+  const sshKnownHosts = (deployEnv.SSH_KNOWN_HOSTS || '').trim()
 
   if (!registry) {
     throw new Error('DOCKER_REGISTRY is required in deploy config')
@@ -199,6 +438,14 @@ async function main() {
   if (!dockerUsername || !dockerPassword) {
     throw new Error('DOCKER_USERNAME and DOCKER_PASSWORD are required in deploy config')
   }
+
+  const hostKeyPolicy = resolveHostKeyPolicy({
+    sshHost,
+    sshPort,
+    sshHostKeySha256,
+    sshKnownHosts,
+    repoRoot,
+  })
 
   const imageName = getArgValue('--image') || deployEnv.DOCKER_IMAGE_NAME || 'boss-cli-landing'
   const imageTag =
@@ -254,6 +501,7 @@ async function main() {
   console.log(`- dockerfile: ${path.relative(repoRoot, dockerfilePath)}`)
   console.log(`- image: ${imageRef}`)
   console.log(`- remote: ${sshUser}@${sshHost}:${sshPort}`)
+  console.log(`- ssh host verification: ${hostKeyPolicy.description}`)
   console.log(`- container: ${containerName}`)
   console.log(`- ports: ${frontendHostPort}->3000`)
   console.log(`- docker platform: ${dockerPlatform}`)
@@ -291,13 +539,16 @@ async function main() {
     sshPort,
     sshUser,
     sshPassword,
+    hostVerifier: hostKeyPolicy.hostVerifier,
     remoteCommand,
   })
 
   console.log('\nDeploy completed.')
 }
 
-main().catch((error) => {
-  console.error(`Deploy failed: ${error.message}`)
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(`Deploy failed: ${error.message}`)
+    process.exit(1)
+  })
+}
