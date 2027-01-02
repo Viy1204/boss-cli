@@ -264,6 +264,7 @@ function main() {
     run('build', [npm, 'run', 'build']);
     compareDist(repo, work, record);
     assert.match(run('help', [cli, '--help']), /boss greet .*--snapshot-ref/);
+    fs.mkdirSync(join(home, '.recruit-browser'));
     assert.match(run('missing', [cli, 'greet', '--index', '2', '--dry-run'], 1), /需要原 --index 和 --snapshot-ref/);
     assert.deepEqual(fs.readdirSync(join(home, '.recruit-browser')), []);
     record('CLI lock directory empty, no blocked network or CLI spawn');
@@ -288,6 +289,17 @@ function main() {
     const core = run('core', ['--test', funding, 'tests/preview_cli.test.mjs', 'tests/c_resume_iframe_detection.test.mjs'], 0, true);
     for (const name of ['缺引用和跨行', '重复取消按钮时零点击', '遮挡取消按钮时零点击', '完成关闭', '仍超时失败']) assert.ok(core.includes(name), name);
     const full = run('full', [npm, 'test'], 0, true);
+    for (const name of ['跨 cwd 的真实 CLI', '根不可写时零浏览器操作', '异常退出保留锁', '旧进程迟到释放', '交互命令持锁',
+      'F1 hint owner 部分写入', '未知空目录保持冻结', 'F3 Windows 每段尾点', 'F3 断开失败且仍连接',
+      'R2 已管理常驻实例跨进程换目录拒绝 reload', 'R2 已管理常驻实例跨进程换目录拒绝 login',
+      'R2 已管理常驻实例跨进程换目录拒绝 shutdown', 'R2 同进程交互 detach', 'R2 外部或旧版未登记',
+      'R2 同端口换实例', 'R2 正常复用', 'R2 登记仅存摘要', 'R2 已验证的无头实例', 'R2 WMI 核对监听进程',
+      'R3 未确认退出冻结 WMI 端口未就绪超时', 'R3 未确认退出冻结 WMI 启动期 HTTP 503',
+      'R3 未确认退出冻结 spawn 终止返回 false', 'R3 未确认退出冻结 spawn 已发信号未退出',
+      'R3 发信号到实际退出之间仍持锁', 'R3 连接失败不能发布或撤销其他登记',
+      'R3 WMI 等到本次进程退出才释放', 'R3 启动前失败和登记失败后已确认退出']) {
+      assert.ok(full.includes(name), name);
+    }
     record(hygieneResult(full, owned.length));
     record('BOSS_DOCS_PASS');
     const logs = fs.globSync('*.netlog', { cwd: work });

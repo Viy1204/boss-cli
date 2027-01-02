@@ -21,7 +21,7 @@ function isolated(file, imports, expose = '') {
   const errors = [];
   const process = { env: {}, pid: 77 };
   vm.runInNewContext(outputText, {
-    exports, process, console: { error: (...args) => errors.push(args) },
+    exports, process, setTimeout, clearTimeout, console: { error: (...args) => errors.push(args) },
     require(key) {
       assert.ok(Object.hasOwn(imports, key), key);
       return imports[key];
@@ -199,16 +199,27 @@ test('占用标记写入失败阻止执行，释放只接受已经删除', () =>
   let code = 'ENOENT';
   const lock = isolated('common/busy_lock', {
     'node:os': { homedir: () => 'fixture' }, 'node:path': { join },
-    'node:fs': { mkdirSync() {}, writeFileSync: fail, unlinkSync() { throw Object.assign(new Error(), { code }); } },
+    'node:fs': {
+      readFileSync() { return JSON.stringify({ pid: 77, command: 'boss list', startedAt: 0, owner: 'test', others: [] }); },
+      unlinkSync() { throw Object.assign(new Error(), { code }); },
+      writeFileSync: fail,
+    },
   });
-  assert.throws(() => lock.acquireBusyLock('list'), failure);
-  lock.releaseBusyLock();
+  assert.throws(() => lock.acquireBusyLock('list', 'test'), failure);
+  lock.releaseBusyLock('test');
   assert.equal(lock.errors.length, 0);
   code = 'EACCES';
-  lock.releaseBusyLock();
+  lock.releaseBusyLock('test');
   assert.equal(lock.errors.length, 1);
   assert.equal(lock.process.exitCode, 1);
 });
+
+function offlineCdp() {
+  return isolated('browser/cdp_browser', {
+    'node:child_process': {}, 'node:crypto': {}, 'node:fs': {}, 'node:readline': {}, 'node:path': {},
+    'node:util': { promisify: () => fail }, 'puppeteer-core': {}, '../config.js': {},
+  });
+}
 
 test('CDP 断开错误保留，仍释放子进程句柄且不关闭窗口', async () => {
   let unrefs = 0;
@@ -219,7 +230,10 @@ test('CDP 断开错误保留，仍释放子进程句柄且不关闭窗口', asyn
     close() { closes++; fail(); }, process: () => ({ unref: () => unrefs++ }),
   };
   const session = isolated('browser/browser_session', {
-    './cdp_browser.js': { connectBrowser: () => browser, clearSpawnedChromeProcessRef() {} },
+    './cdp_browser.js': {
+      ...offlineCdp(), resolveUserDataDir: () => 'fixture',
+      connectBrowser() { browser.connected = true; return browser; },
+    },
     '../common/boss_page_guards.js': { installBossBrowserPageGuards() {}, installBossPageGuards() {} },
   });
   await session.ensureBrowserSession();
@@ -228,19 +242,46 @@ test('CDP 断开错误保留，仍释放子进程句柄且不关闭窗口', asyn
   await assert.rejects(session.detachBrowserSession(), failure);
   assert.deepEqual([unrefs, closes, session.getBrowserRef()], [1, 0, null]);
   page.url = () => 'about:blank';
+  await assert.rejects(session.ensureBrowserSession(), /仍连接/);
+  browser.connected = false;
   await session.ensureBrowserSession();
   await assert.rejects(session.disconnectBrowserSession(), failure);
   assert.equal(session.getBrowserRef(), null);
   assert.equal(closes, 1);
 });
 
-test('启动和清理同时失败保留两个错误，已经退出的进程不再终止', () => {
+test('F3 同进程切换配置时不能复用或重连旧浏览器', async () => {
+  let dir = 'one';
+  let connects = 0;
+  const page = { isClosed: () => false, url: () => 'about:blank' };
+  const browser = {
+    connected: true, once() {}, removeAllListeners() {}, pages: () => [page],
+    disconnect() { this.connected = false; }, process: () => null,
+  };
+  const session = isolated('browser/browser_session', {
+    './cdp_browser.js': {
+      ...offlineCdp(), resolveUserDataDir: () => dir,
+      connectBrowser() { connects++; return browser; },
+      clearSpawnedChromeProcessRef() {},
+    },
+    '../common/boss_page_guards.js': { installBossBrowserPageGuards() {} },
+  });
+  await session.ensureBrowserSession();
+  dir = 'two';
+  await assert.rejects(session.ensureBrowserSession(), /目录.*变/);
+  assert.throws(() => session.getBrowserRef(), /目录.*变/);
+  assert.throws(() => session.getPageRef(), /目录.*变/);
+  assert.equal(connects, 1);
+  await session.detachBrowserSession();
+});
+
+test('启动和清理同时失败保留两个错误，已经退出的进程不再终止', async () => {
   const { abortLaunch } = isolated('browser/cdp_browser', {
-    'node:child_process': {}, 'node:fs': {}, 'node:readline': {}, 'node:path': {},
+    'node:child_process': {}, 'node:crypto': {}, 'node:fs': {}, 'node:readline': {}, 'node:path': {},
     'node:util': { promisify: () => fail }, 'puppeteer-core': {}, '../config.js': {},
   }, 'abortLaunch');
-  const proc = { pid: 77, exitCode: null, signalCode: null, kill: () => false };
-  assert.throws(() => abortLaunch(proc, failure), e => e.errors.length === 2 && e.cause === failure);
+  const proc = { pid: 77, exitCode: null, signalCode: null, kill: () => false, unref() {} };
+  await assert.rejects(() => abortLaunch(proc, failure), e => e.errors.length === 2 && e.cause === failure);
   proc.exitCode = 0;
-  assert.throws(() => abortLaunch(proc, failure), failure);
+  await assert.rejects(() => abortLaunch(proc, failure), failure);
 });

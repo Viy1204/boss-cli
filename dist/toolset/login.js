@@ -1,4 +1,5 @@
-import { detachBrowserSession, disconnectBrowserSession, ensureAndGetBrowser, ensureBrowserSession, getBrowserRef, getPageRef, setSessionPage, closeRemoteBrowser, probeRemoteHeadless, } from '../browser/index.js';
+import { detachBrowserSession, ensureAndGetBrowser, ensureBrowserSession, getBrowserRef, getPageRef, setSessionPage, closeRemoteBrowser, probeManagedHeadless, } from '../browser/index.js';
+import { withBossSessionLock } from '../common/boss_session_lock.js';
 const BOSS_LOGIN_URL = 'https://www.zhipin.com/web/user/?ka=header-login';
 async function pickExistingPage(browser) {
     const pages = (await browser.pages()).filter((p) => !p.isClosed());
@@ -18,18 +19,20 @@ async function pickExistingPage(browser) {
     return nonBlank ?? null;
 }
 export async function runLogin() {
+    return withBossSessionLock(openLoginPage);
+}
+async function openLoginPage(userDataDir) {
     process.env.BOSS_BROWSER_HEADLESS = 'false';
-    if ((await probeRemoteHeadless()) === true) {
-        if (getBrowserRef())
-            await disconnectBrowserSession();
-        else if (!await closeRemoteBrowser())
+    if ((await probeManagedHeadless(userDataDir)) === true) {
+        await detachBrowserSession();
+        if (!await closeRemoteBrowser(userDataDir))
             throw new Error('无法关闭无头浏览器，已停止登录。');
     }
     let browser = null;
     try {
-        browser = (await ensureAndGetBrowser()) ?? (getBrowserRef() ?? null);
+        browser = (await ensureAndGetBrowser(userDataDir)) ?? (getBrowserRef() ?? null);
         if (!browser) {
-            await ensureBrowserSession();
+            await ensureBrowserSession(userDataDir);
             browser = getBrowserRef() ?? null;
         }
     }

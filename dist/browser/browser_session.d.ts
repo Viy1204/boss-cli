@@ -1,6 +1,7 @@
 import type { Browser, Page } from 'puppeteer-core';
-export declare function ensureAndGetBrowser(): Promise<Browser | null>;
-export declare function ensureBrowserSession(): Promise<void>;
+export declare function assertBrowserSessionConfig(lockedDir?: string): string;
+export declare function ensureAndGetBrowser(lockedDir?: string): Promise<Browser | null>;
+export declare function ensureBrowserSession(lockedDir?: string): Promise<void>;
 export declare function getBrowserRef(): Browser | null;
 export declare function getPageRef(): Page | null;
 export declare function setSessionPage(page: Page): void;

@@ -24,7 +24,7 @@ function fixture() {
     },
     './banner.js': {},
     './version.js': {},
-    '../common/busy_lock.js': {},
+    '../common/boss_session_lock.js': { withBossCommand: (_, run) => run() },
   };
   const exports = {};
   vm.runInNewContext(outputText, {

@@ -141,7 +141,7 @@ export async function withBossSessionPage<T>(
   const shouldEnsureChatShell = options.ensureChatShell !== false;
   const shouldEnsureMenuList = options.ensureMenuList !== false;
 
-  return withBossSessionLock(async () => {
+  return withBossSessionLock(async userDataDir => {
     const isContextDestroyed = (e: unknown): boolean => {
     const msg = e instanceof Error ? e.message : String(e);
     return (
@@ -156,7 +156,7 @@ export async function withBossSessionPage<T>(
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
     let page: Page | null = null;
     try {
-      await ensureBrowserSession();
+      await ensureBrowserSession(userDataDir);
       const browser = getBrowserRef();
       if (!browser) {
         throw new Error('无法获取浏览器实例。');

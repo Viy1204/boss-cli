@@ -1,8 +1,19 @@
-import { clearSpawnedChromeProcessRef, connectBrowser } from './cdp_browser.js';
+import { clearSpawnedChromeProcessRef, connectBrowser, endBrowserConnection, unresolvedBrowserState, resolveUserDataDir, } from './cdp_browser.js';
 import { installBossBrowserPageGuards } from '../common/boss_page_guards.js';
 let browserRef = null;
 let pageRef = null;
 let connectPromise = null;
+let sessionDir;
+export function assertBrowserSessionConfig(lockedDir) {
+    const unresolved = unresolvedBrowserState();
+    if (unresolved)
+        throw new Error(unresolved + '请停止操作并人工核对浏览器锁。');
+    const dir = resolveUserDataDir();
+    if ((lockedDir && lockedDir !== dir) || ((browserRef?.connected || connectPromise) && sessionDir !== dir)) {
+        throw new Error('浏览器数据目录已改变，请先结束原会话。');
+    }
+    return dir;
+}
 function attachDisconnectedHandler(b) {
     b.once('disconnected', () => {
         if (browserRef === b) {
@@ -66,25 +77,28 @@ async function closeRedundantBlankPages(b, keep) {
 function isSessionHealthy() {
     return !!(browserRef?.connected && pageRef && !pageRef.isClosed());
 }
-async function establishSession() {
+async function establishSession(userDataDir) {
     const prev = browserRef;
     if (prev) {
         prev.removeAllListeners('disconnected');
         browserRef = null;
         pageRef = null;
     }
-    const b = await connectBrowser();
+    sessionDir = userDataDir;
+    const b = await connectBrowser({ userDataDir });
     browserRef = b;
     attachDisconnectedHandler(b);
+    assertBrowserSessionConfig(userDataDir);
     pageRef = await pickOrCreatePage(b);
     await installBossBrowserPageGuards(b, pageRef);
     await closeRedundantBlankPages(b, pageRef);
 }
-export async function ensureAndGetBrowser() {
-    await ensureBrowserSession();
+export async function ensureAndGetBrowser(lockedDir) {
+    await ensureBrowserSession(lockedDir);
     return getBrowserRef();
 }
-export async function ensureBrowserSession() {
+export async function ensureBrowserSession(lockedDir) {
+    const dir = assertBrowserSessionConfig(lockedDir);
     if (browserRef?.connected) {
         if (!pageRef || pageRef.isClosed() || pageRef.url() === 'about:blank' || !pageRef.url()) {
             pageRef = await pickOrCreatePage(browserRef);
@@ -100,7 +114,7 @@ export async function ensureBrowserSession() {
     connectPromise = (async () => {
         if (isSessionHealthy())
             return;
-        await establishSession();
+        await establishSession(dir);
     })();
     try {
         await connectPromise;
@@ -110,19 +124,18 @@ export async function ensureBrowserSession() {
     }
 }
 export function getBrowserRef() {
-    return browserRef?.connected ? browserRef : null;
+    if (!browserRef?.connected)
+        return null;
+    assertBrowserSessionConfig();
+    return browserRef;
 }
 export function getPageRef() {
-    if (!pageRef || pageRef.isClosed())
-        return null;
-    if (!browserRef?.connected)
+    if (!getBrowserRef() || !pageRef || pageRef.isClosed())
         return null;
     return pageRef;
 }
 export function setSessionPage(page) {
-    if (!browserRef?.connected)
-        return;
-    if (page.browser() !== browserRef)
+    if (!getBrowserRef() || page.browser() !== browserRef)
         return;
     if (page.isClosed())
         return;
@@ -137,12 +150,12 @@ async function endSession(close) {
     clearSpawnedChromeProcessRef();
     browser.removeAllListeners('disconnected');
     if (close) {
-        await browser.close();
+        await endBrowserConnection(browser, true);
         return;
     }
     const proc = browser.process();
     try {
-        await browser.disconnect();
+        await endBrowserConnection(browser, false);
     }
     finally {
         proc?.unref();

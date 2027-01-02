@@ -55,9 +55,11 @@ test('compiled CLI preview and dry-run share the second row', async () => {
       </script>`);
 
     globalThis.offlinePage = page;
+    const { withBossSessionLock } = await import('./dist/common/boss_session_lock.js');
+    globalThis.offlineSession = fn => withBossSessionLock(() => fn(page));
     registerHooks({ resolve(specifier, context, next) {
       if (specifier === '../common/boss_session_page.js' && /\/toolset\/(preview|greet)\.js$/.test(context.parentURL)) {
-        return { shortCircuit: true, url: 'data:text/javascript,export const withBossSessionPage = fn => fn(globalThis.offlinePage)' };
+        return { shortCircuit: true, url: 'data:text/javascript,export const withBossSessionPage = globalThis.offlineSession' };
       }
       return next(specifier, context);
     } });

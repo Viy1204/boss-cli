@@ -90,6 +90,12 @@ module.exports = function guard(home) {
         deny('test runner flags');
       const script = relative(work, resolve(args.at(-1))).replaceAll('\\', '/');
       if (!/^(route|tests\/[^/]+)\.test\.mjs$/.test(script)) deny('test entry');
+    } else if (same(entry, join(work, 'tests/session_lock.test.mjs')) && same(file, process.execPath)) {
+      const preload = require('node:url').pathToFileURL(join(work, 'tests/session_cli_fixture.mjs')).href;
+      const allowed = [[], ['reload'], ['login'], ['shutdown'], ['help'], ['jd', 'fixture'], ['greet', '--index', '2', '--dry-run']];
+      if (options.windowsVerbatimArguments || !same(args[0], file) || args[1] !== '--import' || args[2] !== preload ||
+          !same(args[3], join(work, 'dist/cli/index.js')) ||
+          !allowed.some(command => JSON.stringify(command) === JSON.stringify(args.slice(4)))) deny('session CLI fixture');
     } else if (same(entry, join(work, 'tests/breakaway_fallback.test.mjs')) &&
         file === 'boss-cli-nonexistent-powershell-stub.exe') {
       options.file = join(work, file);
@@ -119,4 +125,16 @@ module.exports = function guard(home) {
   };
   syncBuiltinESMExports();
   globalThis.bossVerifyGuard = true;
+};
+module.exports.installSessionProbe = function (port, respond) {
+  if (!globalThis.bossVerifyGuard) throw Error('session probe requires the offline guard');
+  const denyNetwork = global.fetch;
+  global.fetch = (url, init) => {
+    if (url !== 'http://127.0.0.1:' + port + '/json/version' ||
+        !(init?.signal instanceof AbortSignal) || !Object.hasOwn(init, 'signal') ||
+        Reflect.ownKeys(init).some(k => k !== 'signal' && !(k === 'redirect' && init.redirect === 'error'))) {
+      return denyNetwork(url, init);
+    }
+    return respond();
+  };
 };

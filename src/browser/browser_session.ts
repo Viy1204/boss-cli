@@ -1,9 +1,22 @@
 import type { Browser, Page } from 'puppeteer-core';
-import { clearSpawnedChromeProcessRef, connectBrowser } from './cdp_browser.js';
+import {
+  clearSpawnedChromeProcessRef, connectBrowser, endBrowserConnection, unresolvedBrowserState, resolveUserDataDir,
+} from './cdp_browser.js';
 import { installBossBrowserPageGuards } from '../common/boss_page_guards.js';
 let browserRef: Browser | null = null;
 let pageRef: Page | null = null;
 let connectPromise: Promise<void> | null = null;
+let sessionDir: string | undefined;
+
+export function assertBrowserSessionConfig(lockedDir?: string): string {
+  const unresolved = unresolvedBrowserState();
+  if (unresolved) throw new Error(unresolved + '请停止操作并人工核对浏览器锁。');
+  const dir = resolveUserDataDir();
+  if ((lockedDir && lockedDir !== dir) || ((browserRef?.connected || connectPromise) && sessionDir !== dir)) {
+    throw new Error('浏览器数据目录已改变，请先结束原会话。');
+  }
+  return dir;
+}
 
 function attachDisconnectedHandler(b: Browser): void {
   b.once('disconnected', () => {
@@ -76,7 +89,7 @@ function isSessionHealthy(): boolean {
   return !!(browserRef?.connected && pageRef && !pageRef.isClosed());
 }
 
-async function establishSession(): Promise<void> {
+async function establishSession(userDataDir: string): Promise<void> {
   const prev = browserRef;
   if (prev) {
     prev.removeAllListeners('disconnected');
@@ -84,20 +97,23 @@ async function establishSession(): Promise<void> {
     pageRef = null;
   }
 
-  const b = await connectBrowser();
+  sessionDir = userDataDir;
+  const b = await connectBrowser({ userDataDir });
   browserRef = b;
   attachDisconnectedHandler(b);
+  assertBrowserSessionConfig(userDataDir);
   pageRef = await pickOrCreatePage(b);
   await installBossBrowserPageGuards(b, pageRef);
   await closeRedundantBlankPages(b, pageRef);
 }
 
-export async function ensureAndGetBrowser(): Promise<Browser | null> {
-  await ensureBrowserSession();
+export async function ensureAndGetBrowser(lockedDir?: string): Promise<Browser | null> {
+  await ensureBrowserSession(lockedDir);
   return getBrowserRef();
 }
 
-export async function ensureBrowserSession(): Promise<void> {
+export async function ensureBrowserSession(lockedDir?: string): Promise<void> {
+  const dir = assertBrowserSessionConfig(lockedDir);
   if (browserRef?.connected) {
     if (!pageRef || pageRef.isClosed() || pageRef.url() === 'about:blank' || !pageRef.url()) {
       pageRef = await pickOrCreatePage(browserRef);
@@ -114,7 +130,7 @@ export async function ensureBrowserSession(): Promise<void> {
 
   connectPromise = (async () => {
     if (isSessionHealthy()) return;
-    await establishSession();
+    await establishSession(dir);
   })();
 
   try {
@@ -125,18 +141,18 @@ export async function ensureBrowserSession(): Promise<void> {
 }
 
 export function getBrowserRef(): Browser | null {
-  return browserRef?.connected ? browserRef : null;
+  if (!browserRef?.connected) return null;
+  assertBrowserSessionConfig();
+  return browserRef;
 }
 
 export function getPageRef(): Page | null {
-  if (!pageRef || pageRef.isClosed()) return null;
-  if (!browserRef?.connected) return null;
+  if (!getBrowserRef() || !pageRef || pageRef.isClosed()) return null;
   return pageRef;
 }
 
 export function setSessionPage(page: Page): void {
-  if (!browserRef?.connected) return;
-  if (page.browser() !== browserRef) return;
+  if (!getBrowserRef() || page.browser() !== browserRef) return;
   if (page.isClosed()) return;
   pageRef = page;
 }
@@ -149,12 +165,12 @@ async function endSession(close: boolean): Promise<void> {
   clearSpawnedChromeProcessRef();
   browser.removeAllListeners('disconnected');
   if (close) {
-    await browser.close();
+    await endBrowserConnection(browser, true);
     return;
   }
   const proc = browser.process();
   try {
-    await browser.disconnect();
+    await endBrowserConnection(browser, false);
   } finally {
     proc?.unref();
   }
