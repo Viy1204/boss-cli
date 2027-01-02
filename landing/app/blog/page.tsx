@@ -28,7 +28,7 @@ export default function BlogIndexPage() {
   return (
     <div className="bg-slate-950 min-h-screen">
       <Navbar />
-      <main className="max-w-3xl mx-auto px-6 pt-28 pb-16">
+      <main id="main-content" tabIndex={-1} className="max-w-3xl mx-auto px-6 pt-28 pb-16 focus:outline-none">
         <h1 className="text-3xl font-bold text-white mb-3">博客</h1>
         <p className="text-slate-400 mb-10">Boss直聘招聘自动化教程、HR 效率技巧与产品实践。</p>
 
