@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { NPM_PACKAGE_URL, REPO_ISSUES_URL, REPO_LICENSE_URL, REPO_URL } from '@/lib/site'
 
 export default function Footer() {
   return (
@@ -16,10 +17,10 @@ export default function Footer() {
 
         <div className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
           <Link href="/blog" className="text-slate-400 hover:text-white transition-colors">博客</Link>
-          <a href="https://github.com/Viy1204/boss-cli" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">GitHub</a>
-          <a href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">NPM</a>
-          <a href="https://github.com/Viy1204/boss-cli/issues" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">Issues</a>
-          <a href="https://github.com/Viy1204/boss-cli/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">许可证</a>
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">GitHub</a>
+          <a href={NPM_PACKAGE_URL} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">NPM</a>
+          <a href={REPO_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">Issues</a>
+          <a href={REPO_LICENSE_URL} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">许可证</a>
         </div>
       </div>
     </footer>

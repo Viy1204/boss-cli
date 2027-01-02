@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { NPM_PACKAGE_URL, REPO_URL } from '@/lib/site'
 
-const navItems = [
+const NAV_LINKS = [
   { href: '/#features', label: '功能' },
   { href: '/#examples', label: '示例' },
   { href: '/#faq', label: '常见问题' },
@@ -42,20 +43,20 @@ export default function Navbar() {
           </Link>
 
           <nav aria-label="主导航" className="hidden md:flex items-center gap-8">
-            {navItems.map((item) => (
+            {NAV_LINKS.map((link) => (
               <Link
-                key={item.href}
-                href={item.href}
+                key={link.href}
+                href={link.href}
                 className="text-slate-400 hover:text-white text-sm transition-colors"
               >
-                {item.label}
+                {link.label}
               </Link>
             ))}
           </nav>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-4">
             <a
-              href="https://github.com/Viy1204/boss-cli"
+              href={REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="GitHub"
@@ -67,7 +68,7 @@ export default function Navbar() {
               </svg>
             </a>
             <a
-              href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork"
+              href={NPM_PACKAGE_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="whitespace-nowrap px-3 sm:px-4 py-1.5 bg-teal-500 hover:bg-teal-600 text-white text-xs sm:text-sm font-semibold rounded-md transition-colors"
@@ -78,10 +79,10 @@ export default function Navbar() {
               ref={toggleButtonRef}
               type="button"
               aria-expanded={menuOpen}
-              aria-controls="mobile-nav-menu"
-              aria-label={menuOpen ? '关闭菜单' : '打开菜单'}
+              aria-controls="mobile-nav"
+              aria-label={menuOpen ? '关闭导航菜单' : '打开导航菜单'}
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-200 hover:text-white hover:bg-slate-800/70 transition-colors"
+              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-200 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
             >
               {menuOpen ? (
                 <svg
@@ -113,19 +114,19 @@ export default function Navbar() {
 
       {menuOpen && (
         <nav
-          id="mobile-nav-menu"
-          aria-label="主导航"
+          id="mobile-nav"
+          aria-label="移动端导航"
           className="md:hidden border-t border-slate-800 bg-slate-950/95"
         >
           <div className="max-w-6xl mx-auto px-4 py-3 flex flex-col space-y-1">
-            {navItems.map((item) => (
+            {NAV_LINKS.map((link) => (
               <Link
-                key={item.href}
-                href={item.href}
+                key={link.href}
+                href={link.href}
                 onClick={() => setMenuOpen(false)}
                 className="block px-3 py-2.5 rounded-md text-sm font-medium text-slate-200 hover:text-teal-400 hover:bg-slate-800/60 transition-colors"
               >
-                {item.label}
+                {link.label}
               </Link>
             ))}
           </div>
