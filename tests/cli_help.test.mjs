@@ -87,6 +87,8 @@ test('help、--help 和 -h 离线输出一致，并说明当前能力与限制',
   assert.match(help.stderr, /--all[\s\S]*--limit[\s\S]*--tab/);
   assert.match(help.stderr, /--exclude-viewed/);
   assert.match(help.stderr, /--exclude-colleague-exchange/);
+  assert.match(help.stderr, /boss login \[--check\] \[--wait \[--timeout <秒>\]\] \[--force\]/);
+  assert.match(help.stderr, /--check[\s\S]*--wait[\s\S]*--timeout[\s\S]*--force/);
 });
 
 test('search 接受排除开关 flag 并拒绝未知 flag 和带值的 --exclude-viewed=1', t => {

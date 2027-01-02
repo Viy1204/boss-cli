@@ -1,4 +1,4 @@
-import { runLogin } from './login.js';
+import { runLogin, type LoginOptions } from './login.js';
 import {
   CHAT_LIST_TABS,
   parseChatListTab,
@@ -51,8 +51,10 @@ export {
   type ListFetchMode,
 };
 
-export async function implLogin(): Promise<string> {
-  return runLogin();
+export type { LoginOptions };
+
+export async function implLogin(opts?: LoginOptions): Promise<string> {
+  return runLogin(opts);
 }
 
 export async function implListCandidates(opts: ListCandidatesOptions = {}): Promise<string> {

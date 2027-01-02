@@ -160,6 +160,7 @@ test('默认后台策略不影响登录的显式前置与有头模式', async ()
   await withEnv({}, async () => {
     const calls = { raised: 0, navigated: 0, detached: 0 };
     const page = {
+      url: () => 'https://www.zhipin.com/web/user/?ka=header-login',
       isClosed: () => false,
       async bringToFront() { calls.raised++; },
       async goto(url) {
@@ -175,6 +176,7 @@ test('默认后台策略不影响登录的显式前置与有头模式', async ()
         probeRemoteHeadless: async () => false,
         async detachBrowserSession() { calls.detached++; },
       },
+      '../common/auth.js': auth,
     });
     const output = await login.runLogin();
     assert.ok(output.includes('已在浏览器中打开 Boss 登录页'));

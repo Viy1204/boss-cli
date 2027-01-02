@@ -14,8 +14,8 @@ import { runRecommend } from './recommend.js';
 import { runPreview } from './preview.js';
 import { runRecommendGreet } from './greet.js';
 export { CHAT_LIST_TABS, parseChatListTab, };
-export async function implLogin() {
-    return runLogin();
+export async function implLogin(opts) {
+    return runLogin(opts);
 }
 export async function implListCandidates(opts = {}) {
     return runGetCandidateList(opts);

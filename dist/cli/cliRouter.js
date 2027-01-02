@@ -14,11 +14,7 @@ class CliError extends Error {
 function shouldRunHeadless() {
     return resolveHeadlessFromEnv();
 }
-function configureHeadlessForCommand(cmd) {
-    if (cmd === 'login') {
-        process.env.BOSS_BROWSER_HEADLESS = 'false';
-        return;
-    }
+function configureHeadlessForCommand(_cmd) {
     process.env.BOSS_BROWSER_HEADLESS = shouldRunHeadless() ? 'true' : 'false';
 }
 async function cleanupAfterCommand(_cmd, nonInteractive) {
@@ -104,8 +100,11 @@ function printHelp() {
   boss reload
       刷新当前已登录的 Boss 主壳页并等待侧栏就绪；旧搜索快照失效，需重新执行原只读命令
       不接受参数；登录/验证页须先人工处理，不会自动刷新或重做招聘操作
-  boss login
-      打开可见登录页后立即返回，不等待或确认登录成功；请在浏览器中完成人工登录和验证
+  boss login [--check] [--wait [--timeout <秒>]] [--force]
+      先探测现有 Boss 登录态，有效时直接复用并返回当前页面 URL；未登录时打开可见登录页后立即返回
+      --check   仅检查当前登录态，不打开登录页、不切换无头模式；未登录时报错退出
+      --wait    打开登录页后轮询等待登录成功并验证，超时报错；默认 120 秒，可用 --timeout <秒> 调整
+      --force   跳过现有登录态复用，强制重新打开登录页（与 --check 互斥）
   boss list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]
       读取聊天列表候选人；默认读取「全部」顶部分类首屏窗口，--unread 仅显示未读（角标>0）
       --all 向下滚动并等待懒加载读完当前分类全部会话；--limit <数量> 最多读取指定人数（与 --all 互斥）
@@ -387,7 +386,40 @@ export async function executeCommand(argv) {
         return implSetBaiduCredentials(apiKey, secretKey);
     }
     if (cmd === 'login') {
-        return implLogin();
+        const usage = '❌ 用法: login [--check | [--wait [--timeout <秒>]] [--force]]';
+        const allowedFlags = new Set(['check', 'wait', 'force']);
+        const { rest, flags, opts } = parseOpts(tail, allowedFlags);
+        if (rest.length > 0) {
+            die(usage);
+        }
+        if (flags.has('timeout')) {
+            die(`❌ login --timeout 需要提供大于 0 的数字（秒）。\n${usage}`);
+        }
+        const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
+        if (badFlags.length > 0) {
+            die(`❌ login 不支持参数: --${badFlags.join(', --')}\n${usage}`);
+        }
+        const badOpts = Object.keys(opts).filter((k) => k !== 'timeout');
+        if (badOpts.length > 0) {
+            die(`❌ login 不支持参数: --${badOpts.join(', --')}\n${usage}`);
+        }
+        const check = flags.has('check');
+        const wait = flags.has('wait');
+        const force = flags.has('force');
+        const hasTimeout = Object.hasOwn(opts, 'timeout');
+        if (check && (wait || force || hasTimeout)) {
+            die(`❌ login --check 不能与 --wait、--force 或 --timeout 同时使用。\n${usage}`);
+        }
+        let timeout;
+        if (hasTimeout) {
+            const rawTimeout = opts.timeout.trim();
+            const parsed = Number(rawTimeout);
+            if (!rawTimeout || !Number.isFinite(parsed) || parsed <= 0) {
+                die(`❌ login --timeout 必须是大于 0 的数字（秒），当前值: ${opts.timeout || '空'}`);
+            }
+            timeout = parsed;
+        }
+        return implLogin({ check, wait, force, timeout });
     }
     if (cmd === 'reload') {
         if (tail.length > 0)
