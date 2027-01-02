@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
+import { isTypedBossError, PaywallBlockedError, } from '../common/errors.js';
 import { ACCOUNT_DIALOG_TITLE_PATTERN, CARD_DIALOG_CONFIRM_PATTERN, SEARCH_CANDIDATE_READER_SCRIPT, FLUSH_STALLED_VUE_LEAVE_HELPER, validateSearchSnapshotScript, cancelGreetCardDialog, closeSearchPoolOverlay, confirmGreetCardDialog, flushStalledSearchPoolTransitions, formatNoneDiagnostic, formatOverlayDiagnostic, isKnownGreetCardDialog, readGreetCardDialog, renderGreetCardDialog, sanitizeDiagnosticText, selectGreetCardDialogJob, snapshotVisibleSearchPoolOverlays, validatedSearchSelectionScript, waitForSearchPoolPostClickOutcome, } from '../common/boss_greet_card_dialog.js';
 const GREET_CARD_DIALOG_WAIT_MS = 12_000;
 const SEARCH_FRAME_READY_TIMEOUT_MS = 18_000;
@@ -1875,7 +1876,7 @@ async function handleNonDialogPostClickOutcome(page, outcome, opts) {
         const closeNote = closed
             ? '已点击该弹层的关闭按钮（未点击开通按钮）'
             : '未能自动关闭该弹层（未点击开通按钮）';
-        throw new Error(`点击后出现 VIP/推广弹层，已停止操作（${diag}）；${closeNote}；未确认、未切卡、未重试。`);
+        throw new PaywallBlockedError(`点击后出现 VIP/推广弹层，已停止操作（${diag}）；${closeNote}；未确认、未切卡、未重试。`, outcome.overlay.title || undefined);
     }
     if (outcome.kind === 'unknown_overlay') {
         const diag = formatOverlayDiagnostic(outcome.overlay);
@@ -1895,7 +1896,7 @@ async function handleNonDialogPostClickOutcome(page, outcome, opts) {
         throw new Error(`dry-run 未出现确认弹层，无法核实取消。\n脱敏诊断：${diag}\n请人工在浏览器或用 boss list --all 核对是否新增会话。`);
     return message;
 }
-export async function greetSearchPoolOnPage(page, options) {
+export async function greetSearchPoolOnPageResult(page, options) {
     const { index, target, jobKeyword, dryRun, snapshotRef } = options;
     requireSearchReference(index, snapshotRef);
     {
@@ -1939,7 +1940,19 @@ export async function greetSearchPoolOnPage(page, options) {
             const head = `目标：#${clicked.index} ${clicked.name}｜按钮：${clicked.text}`;
             const redactions = [clicked.name, clicked.summary].filter(Boolean);
             if (outcome.kind !== 'dialog') {
-                return handleNonDialogPostClickOutcome(page, outcome, { head, dryRun });
+                const text = await handleNonDialogPostClickOutcome(page, outcome, { head, dryRun });
+                return {
+                    text,
+                    data: {
+                        source: 'search',
+                        status: 'blocked',
+                        deliveryConfirmed: false,
+                        feeConfirmed: false,
+                        candidate: { name: clicked.name, index: clicked.index },
+                        ...(snapshotRef ? { snapshotRef } : {}),
+                        message: text,
+                    },
+                };
             }
             const chooseJob = async () => {
                 const requested = jobKeyword?.trim();
@@ -1959,7 +1972,20 @@ export async function greetSearchPoolOnPage(page, options) {
             if (dryRun) {
                 await cancelGreetCardDialog(page, undefined, state);
                 lines.push('', 'dry-run：已取消弹层并验证消失，未确认招呼、未修改持久开聊模式。');
-                return lines.join('\n');
+                const text = lines.join('\n');
+                return {
+                    text,
+                    data: {
+                        source: 'search',
+                        status: 'dry_run',
+                        deliveryConfirmed: false,
+                        feeConfirmed: false,
+                        candidate: { name: clicked.name, index: clicked.index },
+                        ...(snapshotRef ? { snapshotRef } : {}),
+                        selectedJob: state.activeJob,
+                        message: text,
+                    },
+                };
             }
             let funding = searchPoolDialogFunding(state);
             if (funding === 'exhausted') {
@@ -1979,7 +2005,19 @@ export async function greetSearchPoolOnPage(page, options) {
                 const retryPreCtx = await readSearchPoolPreClickContext(frame, selection);
                 const { outcome: retryOutcome } = await runObservedSearchPoolClick(page, frame, selection, retryPreCtx, { retry: true });
                 if (retryOutcome.kind !== 'dialog') {
-                    return handleNonDialogPostClickOutcome(page, retryOutcome, { head, dryRun: false, retry: true });
+                    const text = await handleNonDialogPostClickOutcome(page, retryOutcome, { head, dryRun: false, retry: true });
+                    return {
+                        text,
+                        data: {
+                            source: 'search',
+                            status: 'blocked',
+                            deliveryConfirmed: false,
+                            feeConfirmed: false,
+                            candidate: { name: clicked.name, index: clicked.index },
+                            ...(snapshotRef ? { snapshotRef } : {}),
+                            message: text,
+                        },
+                    };
                 }
                 Object.assign(state, await chooseJob());
                 funding = searchPoolDialogFunding(state);
@@ -2016,9 +2054,27 @@ export async function greetSearchPoolOnPage(page, options) {
             lines.push('', after.present
                 ? '已点击确认但弹层仍在；发送结果未确认，未自动补发。'
                 : `已提交${funding === 'account' ? '账号权益' : '畅聊卡'}确认（${state.confirmLabel}）；弹层已关闭，发送和实际扣费结果未确认，未自动补发。`);
-            return lines.join('\n');
+            const text = lines.join('\n');
+            return {
+                text,
+                data: {
+                    source: 'search',
+                    status: 'submitted_unverified',
+                    deliveryConfirmed: false,
+                    feeConfirmed: false,
+                    candidate: { name: clicked.name, index: clicked.index },
+                    ...(snapshotRef ? { snapshotRef } : {}),
+                    selectedJob: state.activeJob,
+                    funding,
+                    dialogClosed: !after.present,
+                    message: text,
+                },
+            };
         }
     }
+}
+export async function greetSearchPoolOnPage(page, options) {
+    return (await greetSearchPoolOnPageResult(page, options)).text;
 }
 export async function runSearchPoolGreet(options) {
     return withBossSessionPage((page) => greetSearchPoolOnPage(page, options), {
@@ -2027,7 +2083,7 @@ export async function runSearchPoolGreet(options) {
         ensureMenuList: false,
     });
 }
-export async function runNormalSearch(opts = {}, withSessionPage = withBossSessionPage) {
+export async function runNormalSearchResult(opts = {}, withSessionPage = withBossSessionPage) {
     const kw = (opts.keyword ?? '').trim();
     const jobKw = (opts.jobKeyword ?? '').trim();
     const city = (opts.city ?? defaultSearchCityFromEnv()).trim();
@@ -2058,7 +2114,17 @@ export async function runNormalSearch(opts = {}, withSessionPage = withBossSessi
             await invalidateSearchSnapshots(page);
             let frame = await ensureInNormalSearchPage(page);
             if (!kw) {
-                return '未提供关键词，本次仅进入搜索页，未执行查询。\n已清除旧搜索快照。请提供关键词执行 boss search <关键词>。';
+                return {
+                    text: '未提供关键词，本次仅进入搜索页，未执行查询。\n已清除旧搜索快照。请提供关键词执行 boss search <关键词>。',
+                    data: {
+                        searched: false,
+                        keyword: null,
+                        snapshotCleared: true,
+                        filters: null,
+                        count: 0,
+                        candidates: [],
+                    },
+                };
             }
             const selectedJob = await prepareNormalSearchJob(page, frame, jobKw);
             const expectedJob = selectedJob.label;
@@ -2138,22 +2204,50 @@ export async function runNormalSearch(opts = {}, withSessionPage = withBossSessi
                 ...(city ? { city } : {}),
                 ...expectedExclusions,
             });
-            return renderNormalSearchCandidates(candidates, {
-                keyword: currentKeyword || kw,
-                job: currentJob,
-                city: currentCity,
-                degree: currentDegree,
-                schools: currentSchools,
-                exp: currentExp,
-                age: currentAge,
-                others,
-                exclusions: currentExclusions,
-            });
+            const resolvedKeyword = currentKeyword || kw;
+            return {
+                text: renderNormalSearchCandidates(candidates, {
+                    keyword: resolvedKeyword,
+                    job: currentJob,
+                    city: currentCity,
+                    degree: currentDegree,
+                    schools: currentSchools,
+                    exp: currentExp,
+                    age: currentAge,
+                    others,
+                    exclusions: currentExclusions,
+                }),
+                data: {
+                    searched: true,
+                    keyword: resolvedKeyword,
+                    filters: {
+                        job: currentJob,
+                        city: currentCity,
+                        degree: currentDegree,
+                        schools: currentSchools,
+                        exp: currentExp,
+                        age: currentAge,
+                        others,
+                        exclusions: currentExclusions,
+                    },
+                    count: candidates.length,
+                    candidates: candidates.map((candidate, idx) => ({
+                        index: idx + 1,
+                        ...candidate,
+                    })),
+                },
+            };
         });
     }
     catch (e) {
+        if (isTypedBossError(e)) {
+            throw e;
+        }
         const message = e instanceof Error ? e.message : String(e);
         throw new Error(`读取常规搜索列表失败：${message}`, { cause: e });
     }
+}
+export async function runNormalSearch(opts = {}, withSessionPage = withBossSessionPage) {
+    return (await runNormalSearchResult(opts, withSessionPage)).text;
 }
 //# sourceMappingURL=normal-search.js.map

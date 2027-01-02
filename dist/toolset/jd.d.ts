@@ -1,3 +1,4 @@
+import { type CommandExecutionResult } from '../common/errors.js';
 import type { Frame, Page } from 'puppeteer-core';
 export type ListOpenPositionsDeps = {
     settleWaitMsMin?: number;
@@ -53,6 +54,28 @@ type JobDetail = {
 export declare function readJobsFromFrame(frame: Frame): Promise<JobReadResult>;
 export declare function waitForJobRowsReady(page: Page, timeoutMs: number): Promise<JobListContext>;
 export declare function waitForJobDetailReady(page: Page, timeoutMs: number): Promise<JobDetail>;
+export type PositionsData = {
+    sourceUrl: string;
+    totalText: string;
+    counts: {
+        total: number;
+        open: number;
+        pending: number;
+        closed: number;
+    };
+    positions: Array<JobListItem & {
+        index: number;
+    }>;
+};
+export type JdData = {
+    query: string;
+    cached: boolean;
+    cachePath: string;
+    title: string;
+    markdown: string;
+    detail?: JobDetail;
+};
+export declare function runListOpenPositionsResult(deps?: ListOpenPositionsDeps): Promise<CommandExecutionResult<PositionsData | JdData>>;
 export declare function runListOpenPositions(deps?: ListOpenPositionsDeps): Promise<string>;
 export {};
 //# sourceMappingURL=jd.d.ts.map

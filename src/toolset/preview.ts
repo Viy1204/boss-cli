@@ -7,9 +7,11 @@ import {
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import {
   closeBossPaywallPopupIfPresent,
-  describeBossPaywallPopupIfPresent,
+  createPaywallBlockedError,
+  inspectBossPaywallPopupIfPresent,
   waitForCResumeIframeOrPaywall,
 } from '../common/boss_paywall_popup.js';
+import { isTypedBossError, type CommandExecutionResult } from '../common/errors.js';
 import {
   captureCResumeIframeToFile,
   closeCResumePanel,
@@ -42,7 +44,20 @@ export type PreviewOptions = {
   candidateIndex?: number;
 };
 
-export async function runPreview(options: PreviewOptions): Promise<string> {
+export type PreviewData = {
+  source: 'recommend' | 'search' | 'deep-search';
+  job: string;
+  candidate: { name: string; index?: number };
+  snapshotRef?: string;
+  screenshotPath: string;
+  warning?: string;
+  ocrEnabled: boolean;
+  ocrText?: string;
+};
+
+export async function runPreviewResult(
+  options: PreviewOptions,
+): Promise<CommandExecutionResult<PreviewData>> {
   const target = options.candidateTarget.trim();
   const index = options.candidateIndex;
   if (index !== undefined && (!Number.isSafeInteger(index) || index < 1)) {
@@ -57,6 +72,8 @@ export async function runPreview(options: PreviewOptions): Promise<string> {
       if (options.snapshotRef !== undefined && !isBossChatSearchUrl(url)) {
         throw new Error('搜索快照引用不能用于其他页面；未点击候选人。');
       }
+      let source: PreviewData['source'];
+      let jobLabel: string;
       let jobLine: string;
       let savedOriginal: Awaited<ReturnType<typeof snapshotBossPageViewport>>;
       let selected: { name: string; index?: number };
@@ -65,21 +82,27 @@ export async function runPreview(options: PreviewOptions): Promise<string> {
         if (index !== undefined) {
           throw new Error('旧深度搜索页不支持 --index；未导航或点击。');
         }
+        source = 'deep-search';
         await ensureInDeepSearchPage(page);
         const label = await readAiFormSelectedJobLabel(page);
+        jobLabel = label;
         jobLine = `当前岗位：${label}`;
         savedOriginal = await snapshotBossPageViewport(page);
         const opened = await openDeepSearchResumePreview(page, target);
         if (!opened) throw new Error('未在列表中找到该候选人，或点击未能打开简历预览。');
         selected = { name: target };
       } else if (isBossChatRecommendUrl(url)) {
+        source = 'recommend';
         const frame = await assertRecommendPageReadyForPreview(page);
+        jobLabel = '当前推荐列表';
         jobLine = '当前岗位：当前推荐列表';
         savedOriginal = await snapshotBossPageViewport(page);
         selected = await openRecommendResumePreview(frame, target, index);
       } else if (isBossChatSearchUrl(url)) {
+        source = 'search';
         const frame = await assertNormalSearchPageReadyForPreview(page);
         const label = await readNormalSearchSelectedJobLabel(frame);
+        jobLabel = label;
         jobLine = `当前岗位：${label}`;
         savedOriginal = await snapshotBossPageViewport(page);
         selected = await openNormalSearchResumePreview(frame, target, index, options.snapshotRef);
@@ -89,10 +112,10 @@ export async function runPreview(options: PreviewOptions): Promise<string> {
 
       const outcome = await waitForCResumeIframeOrPaywall(page, ONLINE_RESUME_IFRAME_WAIT_MAX_MS);
       if (outcome !== 'iframe') {
-        const paywall = await describeBossPaywallPopupIfPresent(page);
+        const paywall = await inspectBossPaywallPopupIfPresent(page);
         await closeBossPaywallPopupIfPresent(page);
         if (paywall) {
-          throw new Error(paywall);
+          throw createPaywallBlockedError(paywall, paywall.message);
         }
         throw new Error('点击后未出现在线简历 iframe（c-resume）。');
       }
@@ -123,24 +146,51 @@ export async function runPreview(options: PreviewOptions): Promise<string> {
         head.push(`⚠️ ${capture.detail}`, '');
       }
 
+      const baseData: PreviewData = {
+        source,
+        job: jobLabel,
+        candidate: selected,
+        ...(options.snapshotRef ? { snapshotRef: options.snapshotRef } : {}),
+        screenshotPath: absPath,
+        ...(capture.detail ? { warning: capture.detail } : {}),
+        ocrEnabled: false,
+      };
+
       if (!isResumeOcrEnabled()) {
-        return head.join('\n').trimEnd();
+        return {
+          text: head.join('\n').trimEnd(),
+          data: baseData,
+        };
       }
       try {
         const ocr = await ocrResumePngToTextFile(absPath);
-        return [
-          ...head,
-          '在线简历 OCR 正文：',
-          '',
-          ocr.text,
-        ].join('\n');
+        return {
+          text: [
+            ...head,
+            '在线简历 OCR 正文：',
+            '',
+            ocr.text,
+          ].join('\n'),
+          data: {
+            ...baseData,
+            ocrEnabled: true,
+            ocrText: ocr.text,
+          },
+        };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         throw new Error(`简历预览截图已保存：${absPath}\n但 OCR 失败：${msg}`, { cause: e });
       }
     }));
   } catch (e) {
+    if (isTypedBossError(e)) {
+      throw e;
+    }
     const message = e instanceof Error ? e.message : String(e);
     throw new Error(`简历预览失败：${message}`, { cause: e });
   }
+}
+
+export async function runPreview(options: PreviewOptions): Promise<string> {
+  return (await runPreviewResult(options)).text;
 }

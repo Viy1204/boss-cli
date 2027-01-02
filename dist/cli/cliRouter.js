@@ -1,16 +1,65 @@
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { closeRemoteBrowser, detachBrowserSession, probeRemoteHeadless, REMOTE_DEBUGGING_PORT, resolveHeadlessFromEnv, } from '../browser/index.js';
-import { CHAT_LIST_TABS, parseChatListTab, implChatAction, implLogin, implListCandidates, implListUnreadCandidates, implOpenChatByIndex, implListPositions, implListPositionsWithOptions, implNormalSearch, runReload, runFavorite, parseFilterLabels, implOpenChat, implRecommend, implPreview, implRecommendGreet, implSetBaiduCredentials, implBossSearch, implSendMessage, } from '../toolset/index.js';
+import { CHAT_LIST_TABS, parseChatListTab, implChatAction, implChatActionResult, implLogin, implListCandidates, implListCandidatesResult, implListUnreadCandidates, implListUnreadCandidatesResult, implOpenChatByIndex, implOpenChatByIndexResult, implListPositions, implListPositionsResult, implListPositionsWithOptions, implListPositionsWithOptionsResult, implNormalSearch, implNormalSearchResult, runReload, runFavorite, runFavoriteResult, parseFilterLabels, implOpenChat, implOpenChatResult, implRecommend, implRecommendResult, implPreview, implPreviewResult, implRecommendGreet, implRecommendGreetResult, implSetBaiduCredentials, implBossSearch, implSendMessage, implSendMessageResult, } from '../toolset/index.js';
 import { printBossInteractiveBanner } from './banner.js';
 import { printPackageUpdateNoticeIfDue, printVersionInfo, runPackageUpdate, } from './version.js';
 import { acquireBusyLock, releaseBusyLock } from '../common/busy_lock.js';
-class CliError extends Error {
-    constructor(message) {
-        super(message);
-        this.name = 'CliError';
-    }
-}
+import { buildErrorEnvelope, buildSuccessEnvelope, classifyCliError, CliError, } from '../common/errors.js';
+import { assertRiskStopAllowed, clearRiskStop, getRiskStopFilePath, readRiskStop, recordRiskStop, RISK_STOP_HINT, } from '../common/risk_stop.js';
+const JSON_CAPABLE_COMMANDS = new Set([
+    'list',
+    'chat',
+    'action',
+    'send',
+    'positions',
+    'jd',
+    'recommend',
+    'search',
+    'preview',
+    'favorite',
+    'greet',
+    'risk',
+]);
+const RISK_STOP_GATED_COMMANDS = new Set([
+    'list',
+    'chat',
+    'action',
+    'send',
+    'positions',
+    'jd',
+    'recommend',
+    'search',
+    'preview',
+    'favorite',
+    'greet',
+    'reload',
+    'deep-search',
+    'deepsearch',
+]);
+const VALUE_OPTIONS_BY_COMMAND = {
+    list: new Set(['--limit', '--tab']),
+    chat: new Set(['--index', '-i', '--action', '--remark']),
+    action: new Set(['--remark', '--type', '--action']),
+    send: new Set(['--text', '-t']),
+    search: new Set([
+        '--job',
+        '--city',
+        '--degree',
+        '--degree-range',
+        '--school',
+        '--exp',
+        '--exp-range',
+        '--age',
+        '--age-range',
+        '--status',
+        '--job-hop',
+        '--major',
+    ]),
+    preview: new Set(['--index', '-i', '--snapshot-ref']),
+    favorite: new Set(['--index']),
+    greet: new Set(['--job', '--index', '-i', '--snapshot-ref']),
+};
 function shouldRunHeadless() {
     return resolveHeadlessFromEnv();
 }
@@ -106,6 +155,9 @@ function printHelp() {
       不接受参数；登录/验证页须先人工处理，不会自动刷新或重做招聘操作
   boss login
       打开可见登录页后立即返回，不等待或确认登录成功；请在浏览器中完成人工登录和验证
+  boss risk [--clear] [--json]
+      查看或清除本地风控停止记录（~/.boss-cli/risk-stop.json）；风控停止激活时仍可执行
+      --clear 仅清除本地停止记录，不代表 BOSS 直聘已解除账号限制
   boss list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]
       读取聊天列表候选人；默认读取「全部」顶部分类首屏窗口，--unread 仅显示未读（角标>0）
       --all 向下滚动并等待懒加载读完当前分类全部会话；--limit <数量> 最多读取指定人数（与 --all 互斥）
@@ -205,6 +257,18 @@ function printHelp() {
       保留的旧页面参数：[岗位关键字] 或 --job <岗位关键字>；--core <核心要求>、--bonus <加分项>（可重复）
       --clear-core / --clear-bonus 清空对应分组；以上参数不表示新版已适配
       旧实现中仅显式提供 --match 才点击「立即匹配」并消耗匹配次数，最多输出最新 20 条
+
+JSON 输出与退出码:
+  --json
+      所有查询与操作子命令（list / chat / action / send / positions / jd / recommend / search / preview / favorite / greet）以及 risk 均支持 --json
+      开启后 stdout 仅输出单个 JSON 对象 { ok, command, data, error, exitCode }；更新提示与诊断日志仅写入 stderr
+      不传 --json 时保持原有纯文本输出格式
+  退出码:
+      0  成功
+      1  通用错误或参数用法错误（CLI_ERROR / COMMAND_ERROR）
+      2  登录态缺失或已过期（AUTH_EXPIRED）
+      3  触发风控熔断或命中本地风控停止记录（RISK_CONTROL）
+      4  遇到 VIP/付费权益弹层阻断（PAYWALL_BLOCKED）
   
   !!鉴于boss的风控机制存在更新，且本cli的功能在逐步完善中，若遇到部分操作问题，请先检查版本更新
 `);
@@ -366,13 +430,140 @@ function startProcessingSpinner() {
         output.write(' \r');
     };
 }
-export async function executeCommand(argv) {
+function normalizeCliArgv(argv) {
+    if (argv.length > 1 && argv[0] === '--json') {
+        return [argv[1], ...argv.slice(2), '--json'];
+    }
+    return argv;
+}
+export function extractJsonFlag(cmd, tail) {
+    const supportsJson = JSON_CAPABLE_COMMANDS.has(cmd);
+    const valueOpts = VALUE_OPTIONS_BY_COMMAND[cmd] ?? new Set();
+    const args = [];
+    let json = false;
+    for (let i = 0; i < tail.length; i++) {
+        const arg = tail[i];
+        if (arg === '--') {
+            args.push(...tail.slice(i));
+            break;
+        }
+        if (valueOpts.has(arg) && i + 1 < tail.length) {
+            args.push(arg, tail[i + 1]);
+            i += 1;
+            continue;
+        }
+        if (supportsJson && arg === '--json') {
+            json = true;
+            continue;
+        }
+        if (supportsJson && arg.startsWith('--json=')) {
+            die(`❌ ${cmd} 的 --json 不接受参数值。`);
+        }
+        args.push(arg);
+    }
+    return { json, args };
+}
+function peekCommandAndJsonMode(argv) {
+    const normalized = normalizeCliArgv(argv);
+    const command = normalizeSubcommand(normalized[0] ?? '');
+    if (!JSON_CAPABLE_COMMANDS.has(command)) {
+        return { command, json: false };
+    }
+    const valueOpts = VALUE_OPTIONS_BY_COMMAND[command] ?? new Set();
+    const tail = normalized.slice(1);
+    for (let i = 0; i < tail.length; i++) {
+        const arg = tail[i];
+        if (arg === '--') {
+            break;
+        }
+        if (valueOpts.has(arg) && i + 1 < tail.length) {
+            i += 1;
+            continue;
+        }
+        if (arg === '--json') {
+            return { command, json: true };
+        }
+    }
+    return { command, json: false };
+}
+function executeRiskCommand(tail) {
+    let clear = false;
+    for (const arg of tail) {
+        if (arg === '--clear') {
+            clear = true;
+            continue;
+        }
+        die(`❌ risk 不支持参数: ${arg}\n用法: risk [--clear] [--json]`);
+    }
+    const path = getRiskStopFilePath();
+    const status = readRiskStop();
+    if (clear) {
+        const previouslyBlocked = status.blocked;
+        const cleared = clearRiskStop();
+        const text = cleared
+            ? `已清除本地风控停止记录（${path}）。清除仅是本地确认，不代表 BOSS 直聘已解除账号限制。`
+            : '当前没有本地风控停止记录，无需清除。';
+        return {
+            text,
+            data: {
+                action: 'clear',
+                cleared,
+                previouslyBlocked,
+                blocked: false,
+                path,
+            },
+        };
+    }
+    if (!status.blocked) {
+        return {
+            text: `当前无本地风控停止记录（${path}）。`,
+            data: {
+                action: 'status',
+                blocked: false,
+                record: null,
+                path,
+            },
+        };
+    }
+    if ('reason' in status) {
+        return {
+            text: `本地风控停止已激活：${status.reason}\n记录路径：${path}\n${RISK_STOP_HINT}`,
+            data: {
+                action: 'status',
+                blocked: true,
+                record: null,
+                reason: status.reason,
+                path,
+            },
+        };
+    }
+    const record = {
+        version: status.version,
+        stoppedAt: status.stoppedAt,
+        command: status.command,
+    };
+    return {
+        text: `本地风控停止已激活（命令：${record.command}，时间：${record.stoppedAt}）。\n记录路径：${path}\n${RISK_STOP_HINT}`,
+        data: {
+            action: 'status',
+            blocked: true,
+            record,
+            path,
+        },
+    };
+}
+export async function executeCommandWithResult(rawArgv) {
+    const argv = normalizeCliArgv(rawArgv);
     if (argv.length === 0) {
         die('❌ 空命令');
     }
     const cmd = normalizeSubcommand(argv[0]);
-    const tail = argv.slice(1);
+    const { json, args: tail } = extractJsonFlag(cmd, argv.slice(1));
     configureHeadlessForCommand(cmd);
+    if (cmd === 'risk') {
+        const result = executeRiskCommand(tail);
+        return { command: cmd, json, text: result.text, data: result.data };
+    }
     if (cmd === '_baidu-keys') {
         const { rest, opts } = parseOpts(tail);
         let apiKey = (opts['api-key'] ?? opts.apikey ?? '').trim();
@@ -384,37 +575,43 @@ export async function executeCommand(argv) {
         if (!apiKey || !secretKey) {
             die('❌ 用法: _baidu-keys --api-key <KEY> --secret-key <SECRET>\n    或: _baidu-keys <KEY> <SECRET>（本命令不在 help 中列出）');
         }
-        return implSetBaiduCredentials(apiKey, secretKey);
+        const text = await implSetBaiduCredentials(apiKey, secretKey);
+        return { command: cmd, json, text, data: { message: text } };
     }
     if (cmd === 'login') {
-        return implLogin();
+        const text = await implLogin();
+        return { command: cmd, json, text, data: { message: text } };
     }
     if (cmd === 'reload') {
         if (tail.length > 0)
             die('用法: reload');
-        return runReload();
+        const text = await runReload();
+        return { command: cmd, json, text, data: { message: text } };
     }
     if (cmd === 'shutdown') {
         const headless = await probeRemoteHeadless();
         if (headless === null) {
-            return `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
+            const text = `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
+            return { command: cmd, json, text, data: { closed: false, running: false, message: text } };
         }
         await detachBrowserSession();
         const closed = await closeRemoteBrowser();
-        return closed
+        const text = closed
             ? `已关闭 Boss 浏览器（${headless ? '无头' : '有头'}，端口 ${REMOTE_DEBUGGING_PORT}）。登录态已保留，下条命令会自动重新拉起。`
             : `关闭失败：端口 ${REMOTE_DEBUGGING_PORT} 上的浏览器没有响应关闭请求，可手动结束该 Chrome 主进程。`;
+        return { command: cmd, json, text, data: { closed, running: true, headless, message: text } };
     }
     if (cmd === 'update') {
         const { rest, opts, flags } = parseOpts(tail);
         if (rest.length > 0 || Object.keys(opts).length > 0 || flags.size > 0) {
             die('❌ 用法: update');
         }
-        return runPackageUpdate();
+        const text = await runPackageUpdate();
+        return { command: cmd, json, text, data: { message: text } };
     }
     if (cmd === 'list') {
         const { rest, flags, opts } = parseOpts(tail);
-        const usage = '❌ 用法: list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>]';
+        const usage = '❌ 用法: list [--unread] [--all | --limit <数量>] [--tab <全部|新招呼|沟通中|已约面>] [--json]';
         if (rest.length > 0) {
             die(usage);
         }
@@ -458,10 +655,16 @@ export async function executeCommand(argv) {
             }
             listOpts.tab = tab;
         }
-        if (flags.has('unread')) {
-            return implListUnreadCandidates(listOpts);
+        if (!json) {
+            const text = flags.has('unread')
+                ? await implListUnreadCandidates(listOpts)
+                : await implListCandidates(listOpts);
+            return { command: cmd, json, text, data: null };
         }
-        return implListCandidates(listOpts);
+        const result = flags.has('unread')
+            ? await implListUnreadCandidatesResult(listOpts)
+            : await implListCandidatesResult(listOpts);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'chat') {
         const { rest, flags, opts } = parseOpts(tail);
@@ -481,12 +684,18 @@ export async function executeCommand(argv) {
             if (!Number.isInteger(index) || index < 1) {
                 die(`❌ chat --index 必须是从 1 开始的整数，当前值: ${indexRaw}`);
             }
-            return implOpenChatByIndex({
+            const openOpts = {
                 index,
                 unreadOnly: flags.has('unread'),
                 expectedName: nameArg || undefined,
                 exact,
-            });
+            };
+            if (!json) {
+                const text = await implOpenChatByIndex(openOpts);
+                return { command: cmd, json, text, data: null };
+            }
+            const result = await implOpenChatByIndexResult(openOpts);
+            return { command: cmd, json, text: result.text, data: result.data };
         }
         if (flags.has('unread')) {
             die('❌ chat 只有配合 --index 时才支持 --unread。用法: chat --index <序号> --unread');
@@ -494,7 +703,12 @@ export async function executeCommand(argv) {
         if (!nameArg) {
             die('❌ 用法: chat <姓名> [--strict]；或 chat [姓名] --index <序号> [--unread]');
         }
-        return implOpenChat(nameArg, exact);
+        if (!json) {
+            const text = await implOpenChat(nameArg, exact);
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implOpenChatResult(nameArg, exact);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'action') {
         const { rest, opts } = parseOpts(tail);
@@ -520,23 +734,38 @@ export async function executeCommand(argv) {
         if (action === 'remark' && !remark) {
             die('❌ 当操作为 remark 时，必须提供 --remark <备注内容>。');
         }
-        return implChatAction({ action, remark });
+        if (!json) {
+            const text = await implChatAction({ action, remark });
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implChatActionResult({ action, remark });
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'send') {
         const { flags, opts } = parseOpts(tail);
-        const text = opts.text?.trim() || opts.t?.trim() || '';
-        if (!text) {
+        const textArg = opts.text?.trim() || opts.t?.trim() || '';
+        if (!textArg) {
             die('❌ 用法: send [--text <消息>] [-t <消息>] [--request-resume]');
         }
         const requestResume = flags.has('request-resume');
-        return implSendMessage({ text, requestResume });
+        if (!json) {
+            const text = await implSendMessage({ text: textArg, requestResume });
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implSendMessageResult({ text: textArg, requestResume });
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'positions') {
         const { rest, opts, flags } = parseOpts(tail);
         if (rest.length > 0 || Object.keys(opts).length > 0 || flags.size > 0) {
-            die('❌ 用法: positions');
+            die('❌ 用法: positions [--json]');
         }
-        return implListPositions();
+        if (!json) {
+            const text = await implListPositions();
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implListPositionsResult();
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'jd') {
         const { flags, opts, rest } = parseOpts(tail);
@@ -555,10 +784,16 @@ export async function executeCommand(argv) {
         if (unknownOpts.length > 0) {
             die(`❌ jd 不支持参数: --${unknownOpts.join(', --')}`);
         }
-        return implListPositionsWithOptions({ detail: true, name: detailName });
+        if (!json) {
+            const text = await implListPositionsWithOptions({ detail: true, name: detailName });
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implListPositionsWithOptionsResult({ detail: true, name: detailName });
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'deep-search' || cmd === 'deepsearch') {
-        return implBossSearch(parseDeepSearchArgs(tail));
+        const text = await implBossSearch(parseDeepSearchArgs(tail));
+        return { command: cmd, json, text, data: { message: text } };
     }
     if (cmd === 'search') {
         const allowedFlags = new Set(['exclude-viewed', 'exclude-colleague-exchange']);
@@ -587,7 +822,7 @@ export async function executeCommand(argv) {
             die(usage);
         }
         const keyword = rest.join(' ').trim();
-        return implNormalSearch({
+        const searchOpts = {
             keyword: keyword || undefined,
             jobKeyword: opts.job?.trim() || undefined,
             city: opts.city?.trim() || undefined,
@@ -603,7 +838,13 @@ export async function executeCommand(argv) {
             majors: parseFilterLabels(opts.major),
             excludeViewed: flags.has('exclude-viewed'),
             excludeColleagueExchange: flags.has('exclude-colleague-exchange'),
-        });
+        };
+        if (!json) {
+            const text = await implNormalSearch(searchOpts);
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implNormalSearchResult(searchOpts);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'favorite') {
         const names = [];
@@ -640,12 +881,23 @@ export async function executeCommand(argv) {
             if (candidateTarget || candidateIndex !== undefined || remove) {
                 die('favorite --list 不能与姓名、--index 或 --remove 同时使用。');
             }
-            return runFavorite({ kind: 'list' });
+            if (!json) {
+                const text = await runFavorite({ kind: 'list' });
+                return { command: cmd, json, text, data: null };
+            }
+            const result = await runFavoriteResult({ kind: 'list' });
+            return { command: cmd, json, text: result.text, data: result.data };
         }
         if (!candidateTarget && candidateIndex === undefined) {
             die('用法: favorite [姓名] --index <序号> [--remove]；或 favorite --list');
         }
-        return runFavorite({ kind: 'set', candidateTarget, candidateIndex, desired: remove ? 'unsaved' : 'saved' });
+        const favoriteCmd = { kind: 'set', candidateTarget, candidateIndex, desired: remove ? 'unsaved' : 'saved' };
+        if (!json) {
+            const text = await runFavorite(favoriteCmd);
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await runFavoriteResult(favoriteCmd);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'preview' || cmd === 'greet') {
         const indexes = tail.filter(a => /^--(?:index|i)(?:=|$)/.test(a));
@@ -677,7 +929,13 @@ export async function executeCommand(argv) {
         if (!candidateTarget && candidateIndex === undefined) {
             die('❌ 用法: preview <姓名> 或 preview [姓名] --index <序号>');
         }
-        return implPreview({ candidateTarget, candidateIndex, snapshotRef: opts['snapshot-ref'] });
+        const previewOpts = { candidateTarget, candidateIndex, snapshotRef: opts['snapshot-ref'] };
+        if (!json) {
+            const text = await implPreview(previewOpts);
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implPreviewResult(previewOpts);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'recommend') {
         const { rest, opts, flags } = parseOpts(tail);
@@ -688,7 +946,12 @@ export async function executeCommand(argv) {
             die('❌ 用法: recommend [岗位关键字]');
         }
         const jobKeyword = rest.join(' ').trim();
-        return implRecommend(jobKeyword || undefined);
+        if (!json) {
+            const text = await implRecommend(jobKeyword || undefined);
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implRecommendResult(jobKeyword || undefined);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     if (cmd === 'greet') {
         const { rest, opts, flags } = parseOpts(tail);
@@ -716,27 +979,62 @@ export async function executeCommand(argv) {
         if (!target && index === undefined) {
             die(usage);
         }
-        return implRecommendGreet({
+        const greetOpts = {
             candidateTarget: target,
             snapshotRef: opts['snapshot-ref'],
             jobKeyword: jobKeyword || undefined,
             index,
             dryRun: flags.has('dry-run') || flags.has('dryrun'),
-        });
+        };
+        if (!json) {
+            const text = await implRecommendGreet(greetOpts);
+            return { command: cmd, json, text, data: null };
+        }
+        const result = await implRecommendGreetResult(greetOpts);
+        return { command: cmd, json, text: result.text, data: result.data };
     }
     die(`❌ 未知命令 “${argv[0]}”。输入 help 查看用法。`);
 }
-export async function runOneCommand(argv) {
+export async function executeCommand(argv) {
+    return (await executeCommandWithResult(argv)).text;
+}
+export async function runOneCommand(argv, executor = executeCommandWithResult) {
     if (argv.length === 0) {
         return;
     }
+    const { command, json: jsonMode } = peekCommandAndJsonMode(argv);
+    const gated = RISK_STOP_GATED_COMMANDS.has(command);
+    let admitted = false;
     try {
-        const text = await executeCommand(argv);
-        printStdout(text);
+        if (gated) {
+            assertRiskStopAllowed();
+            admitted = true;
+        }
+        const result = await executor(argv);
+        if (result.json) {
+            console.log(JSON.stringify(buildSuccessEnvelope(result.command, result.data)));
+        }
+        else {
+            printStdout(result.text);
+        }
     }
     catch (e) {
-        console.error(e instanceof Error ? e.message : String(e));
-        process.exitCode = 1;
+        const classified = classifyCliError(e);
+        if (admitted && classified.isRiskError) {
+            try {
+                recordRiskStop(command);
+            }
+            catch (writeError) {
+                console.error('本地风控停止记录保存失败，停止状态未能持久保存，请勿继续自动化:', writeError instanceof Error ? writeError.message : String(writeError));
+            }
+        }
+        if (jsonMode) {
+            console.log(JSON.stringify(buildErrorEnvelope(command, classified)));
+        }
+        else {
+            console.error(classified.message);
+        }
+        process.exitCode = classified.exitCode;
     }
 }
 async function runInteractiveLoop() {
@@ -813,17 +1111,37 @@ export async function runCli(argv) {
         printHelp();
         return;
     }
-    acquireBusyLock(argv[0] ?? '');
+    const { command: normalizedCommand, json: jsonMode } = peekCommandAndJsonMode(argv);
+    if (normalizedCommand === 'risk') {
+        await runOneCommand(argv);
+        return;
+    }
+    try {
+        acquireBusyLock(normalizedCommand || (argv[0] ?? ''));
+    }
+    catch (error) {
+        const classified = classifyCliError(error);
+        if (jsonMode) {
+            console.log(JSON.stringify(buildErrorEnvelope(normalizedCommand, classified)));
+        }
+        else {
+            console.error(classified.message);
+        }
+        process.exitCode = classified.exitCode;
+        return;
+    }
     try {
         await runOneCommand(argv);
     }
     finally {
         try {
-            await cleanupAfterCommand(argv[0] ?? '', true);
+            await cleanupAfterCommand(normalizedCommand || (argv[0] ?? ''), true);
         }
         catch (error) {
             console.error('[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。', error);
-            process.exitCode = 1;
+            if (!process.exitCode) {
+                process.exitCode = 1;
+            }
         }
         finally {
             releaseBusyLock();

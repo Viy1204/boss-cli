@@ -1,5 +1,6 @@
 import type { Frame, Page } from 'puppeteer-core';
 import { withBossSessionPage } from '../common/boss_session_page.js';
+import { type CommandExecutionResult } from '../common/errors.js';
 import { type GreetCardDialogState, type SearchPoolSelection } from '../common/boss_greet_card_dialog.js';
 export declare function defaultSearchCityFromEnv(): string;
 export declare function parseFilterLabels(raw: string | undefined): string[];
@@ -112,6 +113,22 @@ export type SearchPoolPreClickContext = {
     hasPropCardChat?: boolean;
 };
 export declare function detectDryRunDirectSendRisk(ctx: SearchPoolPreClickContext): string | null;
+export type SearchPoolGreetData = {
+    source: 'search';
+    status: 'dry_run' | 'submitted_unverified' | 'blocked';
+    deliveryConfirmed: false;
+    feeConfirmed: false;
+    candidate: {
+        name: string;
+        index: number;
+    };
+    snapshotRef?: string;
+    selectedJob?: string;
+    funding?: 'account' | 'card';
+    dialogClosed?: boolean;
+    message: string;
+};
+export declare function greetSearchPoolOnPageResult(page: Page, options: SearchPoolGreetOptions): Promise<CommandExecutionResult<SearchPoolGreetData>>;
 export declare function greetSearchPoolOnPage(page: Page, options: SearchPoolGreetOptions): Promise<string>;
 export declare function runSearchPoolGreet(options: SearchPoolGreetOptions): Promise<string>;
 export type NormalSearchOptions = {
@@ -131,6 +148,26 @@ export type NormalSearchOptions = {
     excludeViewed?: boolean;
     excludeColleagueExchange?: boolean;
 };
+export type NormalSearchData = {
+    searched: boolean;
+    keyword: string | null;
+    snapshotCleared?: boolean;
+    filters: {
+        job: string;
+        city: string;
+        degree: string;
+        schools: string[];
+        exp: string;
+        age: string;
+        others: string[];
+        exclusions: string[];
+    } | null;
+    count: number;
+    candidates: Array<NormalSearchCandidate & {
+        index: number;
+    }>;
+};
+export declare function runNormalSearchResult(opts?: NormalSearchOptions, withSessionPage?: typeof withBossSessionPage): Promise<CommandExecutionResult<NormalSearchData>>;
 export declare function runNormalSearch(opts?: NormalSearchOptions, withSessionPage?: typeof withBossSessionPage): Promise<string>;
 export {};
 //# sourceMappingURL=normal-search.d.ts.map

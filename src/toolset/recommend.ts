@@ -8,6 +8,7 @@ import {
   sleepRandom,
 } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
+import { isTypedBossError, type CommandExecutionResult } from '../common/errors.js';
 import { ensurePage } from '../common/ensure_page.js';
 
 const BOSS_CHAT_RECOMMEND_URL = 'https://www.zhipin.com/web/chat/recommend';
@@ -640,18 +641,40 @@ export async function openCandidateListResumeDetail(
   return selected;
 }
 
-export async function runRecommend(jobKeyword?: string): Promise<string> {
+export type RecommendData = {
+  selectedJob: string;
+  count: number;
+  candidates: RecommendCandidate[];
+};
+
+export async function runRecommendResult(
+  jobKeyword?: string,
+): Promise<CommandExecutionResult<RecommendData>> {
   try {
     return await withBossSessionPage(async (page) => {
       const frame = await ensureInRecommendPage(page);
       const selectedJob = await selectRecommendJob(frame, (jobKeyword ?? '').trim());
       const candidates = await readRecommendList(frame);
       const title = selectedJob ? `当前岗位：${selectedJob}` : '当前岗位：默认';
-      return [title, '', renderRecommendList(candidates)].join('\n');
+      return {
+        text: [title, '', renderRecommendList(candidates)].join('\n'),
+        data: {
+          selectedJob: selectedJob || '默认',
+          count: candidates.length,
+          candidates,
+        },
+      };
     });
   } catch (e) {
+    if (isTypedBossError(e)) {
+      throw e;
+    }
     const message = e instanceof Error ? e.message : String(e);
     throw new Error(`读取推荐列表失败：${message}`, { cause: e });
   }
+}
+
+export async function runRecommend(jobKeyword?: string): Promise<string> {
+  return (await runRecommendResult(jobKeyword)).text;
 }
 

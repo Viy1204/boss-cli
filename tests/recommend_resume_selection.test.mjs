@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
 
 async function fixture() {
   const state = { clicks: [], now: Date.now(), job: '工程师' };
@@ -88,6 +89,7 @@ async function fixture() {
     '../browser/index.js': { sleepRandom: async () => {}, RESUME_PREVIEW_OPEN_GAP_MS: { min: 0, max: 0 } },
     '../common/boss_session_page.js': {},
     '../common/ensure_page.js': {},
+    '../common/errors.js': errors,
   };
   const exports = {};
   vm.runInNewContext(outputText, { exports, URL, require: id => {

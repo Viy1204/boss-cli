@@ -2,7 +2,7 @@ import { randomIntInclusive, selectAllModifierKey, SEND_AFTER_ENTER_MS, SEND_INP
 import { isBossChatIndexUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { runRequestAttachmentResume } from './action.js';
-export async function runSendChatMessage(options) {
+export async function runSendChatMessageResult(options) {
     const messageText = (options.text ?? '').trim();
     const signal = options.signal;
     const requestResume = options.requestResume ?? false;
@@ -37,11 +37,31 @@ export async function runSendChatMessage(options) {
             try {
                 await sleepRandom(SEND_AFTER_ENTER_MS.min, SEND_AFTER_ENTER_MS.max, signal);
                 if (!requestResume) {
-                    return submitted;
+                    return {
+                        text: submitted,
+                        data: {
+                            status: 'submitted_unverified',
+                            deliveryConfirmed: false,
+                            text: messageText,
+                            requestResume: false,
+                            message: submitted,
+                        },
+                    };
                 }
                 await sleepRandom(1200, 2800, signal);
                 const resumeResult = await runRequestAttachmentResume(page);
-                return `${submitted}\n${resumeResult}`;
+                const combined = `${submitted}\n${resumeResult}`;
+                return {
+                    text: combined,
+                    data: {
+                        status: 'submitted_unverified',
+                        deliveryConfirmed: false,
+                        text: messageText,
+                        requestResume: true,
+                        resumeRequestResult: resumeResult,
+                        message: combined,
+                    },
+                };
             }
             catch (e) {
                 const reason = e instanceof Error ? e.message : String(e);
@@ -55,5 +75,8 @@ export async function runSendChatMessage(options) {
         }
         throw new Error(`发送消息失败：${String(e)}`);
     }
+}
+export async function runSendChatMessage(options) {
+    return (await runSendChatMessageResult(options)).text;
 }
 //# sourceMappingURL=send.js.map

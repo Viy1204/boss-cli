@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { ONLINE_RESUME_IFRAME_WAIT_MAX_MS, selectAllModifierKey, sleepRandom, snapshotBossPageViewport, withWindowVisible, } from '../browser/index.js';
 import { isBossChatIndexUrl } from '../common/auth.js';
-import { closeBossPaywallPopupIfPresent, describeBossPaywallPopupIfPresent, waitForCResumeIframeOrPaywall, } from '../common/boss_paywall_popup.js';
+import { closeBossPaywallPopupIfPresent, createPaywallBlockedError, inspectBossPaywallPopupIfPresent, waitForCResumeIframeOrPaywall, } from '../common/boss_paywall_popup.js';
 import { captureCResumeIframeToFile, closeCResumePanel, safeResumeScreenshotFileBase, waitForVisibleCResumeIframeReady, } from '../common/c_resume_capture.js';
 import { ensureAppDataLayout, RESUME_SCREENSHOTS_DIR } from '../config.js';
 import { isResumeOcrEnabled, ocrResumePngToTextFile } from '../ocr/index.js';
@@ -372,10 +372,10 @@ async function captureOnlineResumeScreenshotVisible(page, candidateLabel) {
     }
     const outcome = await waitForCResumeIframeOrPaywall(page, ONLINE_RESUME_IFRAME_WAIT_MAX_MS);
     if (outcome !== 'iframe') {
-        const paywall = await describeBossPaywallPopupIfPresent(page);
+        const paywall = await inspectBossPaywallPopupIfPresent(page);
         await closeBossPaywallPopupIfPresent(page);
         if (paywall) {
-            throw new Error(paywall);
+            throw createPaywallBlockedError(paywall, paywall.message);
         }
         throw new Error('点击后未出现在线简历 iframe（c-resume）。');
     }
@@ -393,13 +393,18 @@ async function captureOnlineResumeScreenshotVisible(page, candidateLabel) {
     }
     return { path: absPath, detail: capture.detail };
 }
-export async function runChatActionOnCurrentConversation(page, options) {
+export async function runChatActionOnCurrentConversationResult(page, options) {
     const action = options.action;
     switch (action) {
-        case 'not-fit':
-            return markCandidateNotFitWithoutReason(page);
-        case 'remark':
-            return updateCandidateRemark(page, options.remark ?? '');
+        case 'not-fit': {
+            const message = await markCandidateNotFitWithoutReason(page);
+            return { text: message, data: { action, message } };
+        }
+        case 'remark': {
+            const remark = options.remark ?? '';
+            const message = await updateCandidateRemark(page, remark);
+            return { text: message, data: { action, remark, message } };
+        }
         case 'resume': {
             await ensureInCandidateChat(page, '在线简历');
             const candidateLabel = await getCandidateLabelForResumeShot(page);
@@ -409,29 +414,60 @@ export async function runChatActionOnCurrentConversation(page, options) {
                 capture.detail,
             ].filter(Boolean).join('\n');
             if (!isResumeOcrEnabled()) {
-                return result;
+                return {
+                    text: result,
+                    data: {
+                        action,
+                        message: result,
+                        screenshotPath: capture.path,
+                        ...(capture.detail ? { warning: capture.detail } : {}),
+                        ocrEnabled: false,
+                    },
+                };
             }
             try {
                 const ocr = await ocrResumePngToTextFile(capture.path);
-                return `${result}\n在线简历 OCR 正文：\n\n${ocr.text}`;
+                const text = `${result}\n在线简历 OCR 正文：\n\n${ocr.text}`;
+                return {
+                    text,
+                    data: {
+                        action,
+                        message: text,
+                        screenshotPath: capture.path,
+                        ...(capture.detail ? { warning: capture.detail } : {}),
+                        ocrEnabled: true,
+                        ocrText: ocr.text,
+                    },
+                };
             }
             catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
                 throw new Error(`${result}\n在线简历截图成功，但 OCR 失败：${msg}`, { cause: e });
             }
         }
-        case 'agree-resume':
-            return runIncomingResumeCardAction(page, 'agree');
-        case 'request-attachment-resume':
-            return runRequestAttachmentResume(page);
-        case 'exchange-wechat':
-            return runExchangeWechat(page);
-        case 'history':
-            return runGetCommunicationHistory(page);
+        case 'agree-resume': {
+            const message = await runIncomingResumeCardAction(page, 'agree');
+            return { text: message, data: { action, message } };
+        }
+        case 'request-attachment-resume': {
+            const message = await runRequestAttachmentResume(page);
+            return { text: message, data: { action, message } };
+        }
+        case 'exchange-wechat': {
+            const message = await runExchangeWechat(page);
+            return { text: message, data: { action, message } };
+        }
+        case 'history': {
+            const message = await runGetCommunicationHistory(page);
+            return { text: message, data: { action, message } };
+        }
         default: {
             const _x = action;
             throw new Error(`未知的 chat action: ${String(_x)}`);
         }
     }
+}
+export async function runChatActionOnCurrentConversation(page, options) {
+    return (await runChatActionOnCurrentConversationResult(page, options)).text;
 }
 //# sourceMappingURL=action.js.map

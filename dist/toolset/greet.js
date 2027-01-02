@@ -1,40 +1,44 @@
 import { GREET_PAYWALL_WAIT_MAX_MS, resumeHeight, setTempHeight, sleepRandom, snapshotBossPageViewport, } from '../browser/index.js';
 import { closeBossModalIfPresent, waitAndCloseBossModalIfPresent } from '../common/boss_modal.js';
-import { closeBossPaywallPopupIfPresent, describeBossPaywallPopupIfPresent, waitForBossPaywallPopup, } from '../common/boss_paywall_popup.js';
+import { closeBossPaywallPopupIfPresent, createPaywallBlockedError, inspectBossPaywallPopupIfPresent, waitForBossPaywallPopup, } from '../common/boss_paywall_popup.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
+import { isTypedBossError } from '../common/errors.js';
 import { clickGreetDeepSearch, ensureInDeepSearchPage, isBossChatAiFormUrl, readDeepSearchGeekList, renderGeekListSection, selectAiFormJob, } from './deep-search.js';
 import { clickGreet, assertRecommendPageReady, markGreetProduced, readRecommendList, renderRecommendList, selectRecommendJob, } from './recommend.js';
-import { greetSearchPoolOnPage, isBossChatSearchUrl } from './normal-search.js';
+import { greetSearchPoolOnPageResult, isBossChatSearchUrl, } from './normal-search.js';
 const RECOMMEND_GREET_EXPAND_HEIGHT_PX = 3000;
 const RECOMMEND_GREET_EXPAND_SETTLE_MS = { min: 600, max: 1400 };
 const GREET_MODAL_CLEANUP_WAIT_MAX_MS = 4000;
 async function assertNoGreetPaywallPopup(page) {
     if (await waitForBossPaywallPopup(page, GREET_PAYWALL_WAIT_MAX_MS)) {
-        const paywall = await describeBossPaywallPopupIfPresent(page, 'greet');
+        const paywall = await inspectBossPaywallPopupIfPresent(page, 'greet');
         await closeBossPaywallPopupIfPresent(page);
-        if (paywall) {
-            throw new Error(paywall);
-        }
-        throw new Error('页面出现 VIP/付费购买弹层，打招呼可能需开通权益或充值直豆。');
+        throw createPaywallBlockedError(paywall, '页面出现 VIP/付费购买弹层，打招呼可能需开通权益或充值直豆。');
     }
 }
 async function cleanupGreetModalIfPresent(page) {
     await waitAndCloseBossModalIfPresent(page, GREET_MODAL_CLEANUP_WAIT_MAX_MS);
 }
-export async function runRecommendGreet(options) {
+export async function runRecommendGreetResult(options) {
     const t = options.candidateTarget.trim();
     if (!t && options.index === undefined) {
         throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号> --snapshot-ref <引用>。');
     }
     try {
-        return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
+        return await withBossSessionPage((page) => greetOnPageResult(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
     }
     catch (e) {
+        if (isTypedBossError(e)) {
+            throw e;
+        }
         const message = e instanceof Error ? e.message : String(e);
-        throw new Error(`执行打招呼失败：${message}`);
+        throw new Error(`执行打招呼失败：${message}`, { cause: e });
     }
 }
-export async function greetOnPage(page, options) {
+export async function runRecommendGreet(options) {
+    return (await runRecommendGreetResult(options)).text;
+}
+export async function greetOnPageResult(page, options) {
     const t = options.candidateTarget.trim();
     const kw = (options.jobKeyword ?? '').trim();
     const url = page.url();
@@ -45,7 +49,7 @@ export async function greetOnPage(page, options) {
         throw new Error('搜索池定位参数不能用于其他页面；未点击任何按钮。');
     }
     if (isBossChatSearchUrl(url)) {
-        return greetSearchPoolOnPage(page, {
+        return greetSearchPoolOnPageResult(page, {
             index: options.index,
             snapshotRef: options.snapshotRef,
             target: t || undefined,
@@ -59,10 +63,12 @@ export async function greetOnPage(page, options) {
     }
     if (isBossChatAiFormUrl(url)) {
         await ensureInDeepSearchPage(page);
+        let jobLabel = '默认';
         let jobLine = '';
         if (kw) {
             const label = await selectAiFormJob(page, kw);
             await ensureInDeepSearchPage(page);
+            jobLabel = label;
             jobLine = `当前岗位：${label}`;
         }
         const greetResult = await clickGreetDeepSearch(page, t);
@@ -75,7 +81,18 @@ export async function greetOnPage(page, options) {
             lines.unshift(jobLine);
         }
         lines.push('', '当前深度搜索列表：', renderGeekListSection('深度搜索匹配结果', after));
-        return lines.join('\n');
+        return {
+            text: lines.join('\n'),
+            data: {
+                source: 'deep-search',
+                status: 'submitted_unverified',
+                deliveryConfirmed: false,
+                feeConfirmed: false,
+                selectedJob: jobLabel,
+                candidateTarget: t,
+                message: greetResult.message,
+            },
+        };
     }
     const frame = await assertRecommendPageReady(page, '打招呼');
     const selectedJob = await selectRecommendJob(frame, kw);
@@ -91,10 +108,24 @@ export async function greetOnPage(page, options) {
         const after = await readRecommendList(frame);
         markGreetProduced(before, after);
         await cleanupGreetModalIfPresent(page);
-        return [jobLine, greetResult.message, '', '当前推荐列表（来源分组）：', renderRecommendList(after)].join('\n');
+        return {
+            text: [jobLine, greetResult.message, '', '当前推荐列表（来源分组）：', renderRecommendList(after)].join('\n'),
+            data: {
+                source: 'recommend',
+                status: 'submitted_unverified',
+                deliveryConfirmed: false,
+                feeConfirmed: false,
+                selectedJob: selectedJob || '默认',
+                candidateTarget: t,
+                message: greetResult.message,
+            },
+        };
     }
     finally {
         await resumeHeight(page, savedViewport);
     }
+}
+export async function greetOnPage(page, options) {
+    return (await greetOnPageResult(page, options)).text;
 }
 //# sourceMappingURL=greet.js.map

@@ -25,3 +25,15 @@ export function isBossChatShellUrl(url: string): boolean {
     return false;
   }
 }
+
+export function isWebUserLoginUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (!u.hostname.includes('zhipin.com')) {
+      return false;
+    }
+    return u.pathname.includes('/web/user/');
+  } catch {
+    return false;
+  }
+}

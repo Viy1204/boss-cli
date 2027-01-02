@@ -9,6 +9,7 @@ import {
 } from '../browser/index.js';
 import { isBossChatIndexUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
+import type { CommandExecutionResult } from '../common/errors.js';
 import { runRequestAttachmentResume } from './action.js';
 
 export type SendChatMessageOptions = {
@@ -17,7 +18,18 @@ export type SendChatMessageOptions = {
   signal?: AbortSignal;
 };
 
-export async function runSendChatMessage(options: SendChatMessageOptions): Promise<string> {
+export type SendChatMessageData = {
+  status: 'submitted_unverified';
+  deliveryConfirmed: false;
+  text: string;
+  requestResume: boolean;
+  resumeRequestResult?: string;
+  message: string;
+};
+
+export async function runSendChatMessageResult(
+  options: SendChatMessageOptions,
+): Promise<CommandExecutionResult<SendChatMessageData>> {
   const messageText = (options.text ?? '').trim();
   const signal = options.signal;
   const requestResume = options.requestResume ?? false;
@@ -62,12 +74,32 @@ export async function runSendChatMessage(options: SendChatMessageOptions): Promi
       try {
         await sleepRandom(SEND_AFTER_ENTER_MS.min, SEND_AFTER_ENTER_MS.max, signal);
         if (!requestResume) {
-          return submitted;
+          return {
+            text: submitted,
+            data: {
+              status: 'submitted_unverified',
+              deliveryConfirmed: false,
+              text: messageText,
+              requestResume: false,
+              message: submitted,
+            },
+          };
         }
 
         await sleepRandom(1200, 2800, signal);
         const resumeResult = await runRequestAttachmentResume(page);
-        return `${submitted}\n${resumeResult}`;
+        const combined = `${submitted}\n${resumeResult}`;
+        return {
+          text: combined,
+          data: {
+            status: 'submitted_unverified',
+            deliveryConfirmed: false,
+            text: messageText,
+            requestResume: true,
+            resumeRequestResult: resumeResult,
+            message: combined,
+          },
+        };
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
         throw new Error(`${submitted}\n后续操作失败：${reason}。请先核对聊天记录，不要直接重跑 send。`, { cause: e });
@@ -79,4 +111,8 @@ export async function runSendChatMessage(options: SendChatMessageOptions): Promi
     }
     throw new Error(`发送消息失败：${String(e)}`);
   }
+}
+
+export async function runSendChatMessage(options: SendChatMessageOptions): Promise<string> {
+  return (await runSendChatMessageResult(options)).text;
 }

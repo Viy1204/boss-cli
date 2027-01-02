@@ -8,6 +8,7 @@ import {
   sleepRandom,
 } from '../browser/index.js';
 import { isBossChatIndexUrl } from '../common/auth.js';
+import type { CommandExecutionResult } from '../common/errors.js';
 import {
   FIND_CHAT_LIST_SCROLLER_JS,
   ensureChatListReady,
@@ -439,7 +440,17 @@ async function scrapeCurrentChatMessages(page: Page): Promise<ChatMessageSnapsho
   })()`)) as ChatMessageSnapshot;
 }
 
-async function renderOpenedCandidateChat(page: Page, foundName: string): Promise<string> {
+export type OpenChatData = {
+  candidateName: string;
+  summary: CandidateSummary;
+  hasFriendResumeAttachment: boolean;
+  messages: ChatMessageSnapshot['messages'];
+};
+
+async function renderOpenedCandidateChatResult(
+  page: Page,
+  foundName: string,
+): Promise<CommandExecutionResult<OpenChatData>> {
   const scraped = await scrapeCurrentChatMessages(page);
   const detailLines = scraped.messages.map((m) => {
     const tag = chatRoleTag(m.from);
@@ -488,10 +499,18 @@ async function renderOpenedCandidateChat(page: Page, foundName: string): Promise
   } else {
     out.push('', '(暂无)');
   }
-  return out.join('\n');
+  return {
+    text: out.join('\n'),
+    data: {
+      candidateName: summaryName,
+      summary,
+      hasFriendResumeAttachment: scraped.hasFriendResumeAttachment,
+      messages: scraped.messages,
+    },
+  };
 }
 
-export async function runOpenCandidateChatByIndex(
+export async function runOpenCandidateChatByIndexResult(
   page: Page,
   params: {
     index: number;
@@ -499,7 +518,7 @@ export async function runOpenCandidateChatByIndex(
     expectedName?: string;
     exact?: boolean;
   },
-): Promise<string> {
+): Promise<CommandExecutionResult<OpenChatData>> {
   if (!Number.isInteger(params.index) || params.index < 1) {
     throw new Error(`聊天列表序号必须是从 1 开始的整数，当前值：${params.index}`);
   }
@@ -557,14 +576,26 @@ export async function runOpenCandidateChatByIndex(
   await page.mouse.click(rowInfo.x, rowInfo.y, { delay: 40 });
   await sleepRandom(OPEN_CHAT_AFTER_ROW_CLICK_MS.min, OPEN_CHAT_AFTER_ROW_CLICK_MS.max);
   await waitForOpenedCandidateChat(page, rowInfo.name);
-  return renderOpenedCandidateChat(page, rowInfo.name);
+  return renderOpenedCandidateChatResult(page, rowInfo.name);
 }
 
-export async function runOpenCandidateChat(
+export async function runOpenCandidateChatByIndex(
+  page: Page,
+  params: {
+    index: number;
+    filter?: 'all' | 'unread';
+    expectedName?: string;
+    exact?: boolean;
+  },
+): Promise<string> {
+  return (await runOpenCandidateChatByIndexResult(page, params)).text;
+}
+
+export async function runOpenCandidateChatResult(
   page: Page,
   candidateName: string,
   exact = true,
-): Promise<string> {
+): Promise<CommandExecutionResult<OpenChatData>> {
   const targetName = candidateName.trim();
 
   try {
@@ -706,7 +737,7 @@ export async function runOpenCandidateChat(
       );
     }
 
-    return renderOpenedCandidateChat(page, foundName);
+    return renderOpenedCandidateChatResult(page, foundName);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (e instanceof Error) {
@@ -714,4 +745,12 @@ export async function runOpenCandidateChat(
     }
     throw new Error(`打开候选人聊天失败：${message}`);
   }
+}
+
+export async function runOpenCandidateChat(
+  page: Page,
+  candidateName: string,
+  exact = true,
+): Promise<string> {
+  return (await runOpenCandidateChatResult(page, candidateName, exact)).text;
 }

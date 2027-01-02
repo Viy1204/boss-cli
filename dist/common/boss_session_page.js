@@ -1,11 +1,12 @@
-import { BOSS_CHAT_INDEX_URL, isBossChatShellUrl } from './auth.js';
+import { BOSS_CHAT_INDEX_URL, isBossChatShellUrl, isWebUserLoginUrl } from './auth.js';
 import { ensureBrowserSession, getBrowserRef, getPageRef, setSessionPage, } from '../browser/browser_session.js';
 import { bringToFrontUnlessMinimized } from '../browser/cdp_browser.js';
 import { CONTEXT_DESTROY_RETRY_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
 import { getBossPageRiskState, installBossPageGuards } from './boss_page_guards.js';
 import { withBossSessionLock } from './boss_session_lock.js';
-export { getBossPageRiskState };
+import { AuthExpiredError, BossPageRiskError } from './errors.js';
+export { BossPageRiskError, getBossPageRiskState };
 const SHOULD_DISABLE_JS = process.env.BOSS_BROWSER_DISABLE_JS === 'true' || process.env.BOSS_BROWSER_DISABLE_JS === '1';
 const MENU_LIST_MOUNT_TIMEOUT_MS = 30_000;
 async function pickExistingPage(browser) {
@@ -52,12 +53,6 @@ async function readMenuListSnapshot(page) {
     return { exists: true, signature: entries.join("|") };
   })()`));
 }
-export class BossPageRiskError extends Error {
-    constructor(message) {
-        super(message);
-        this.name = 'BossPageRiskError';
-    }
-}
 export function assertNoPageRisk(page) {
     const risk = getBossPageRiskState(page);
     if (!risk)
@@ -71,8 +66,17 @@ async function ensureBossChatShellUrlBeforeMenuList(page) {
     }
     await page.goto(BOSS_CHAT_INDEX_URL, { waitUntil: 'load', timeout: 60_000 });
 }
+function safePageUrl(page) {
+    return typeof page.url === 'function' ? page.url() : '';
+}
 export async function ensureMenuListMountedAfterLoad(page) {
+    if (isWebUserLoginUrl(safePageUrl(page))) {
+        throw new AuthExpiredError('当前页面位于登录页（/web/user/），登录已失效。请先运行 boss login 并在浏览器中完成登录。');
+    }
     await page.waitForFunction(`(() => document.readyState === "complete" || document.readyState === "interactive")()`, { timeout: 12_000, polling: 100 });
+    if (isWebUserLoginUrl(safePageUrl(page))) {
+        throw new AuthExpiredError('当前页面已跳转至登录页（/web/user/），登录已失效。请先运行 boss login 并在浏览器中完成登录。');
+    }
     try {
         await page.waitForFunction(`(() => !!document.querySelector(".menu-list"))()`, { timeout: MENU_LIST_MOUNT_TIMEOUT_MS, polling: 100 });
     }
@@ -80,13 +84,13 @@ export async function ensureMenuListMountedAfterLoad(page) {
         const err = e instanceof Error ? e : new Error(String(e));
         const timedOut = err.name === 'TimeoutError' || /timeout|waiting failed/i.test(err.message);
         if (timedOut) {
-            throw new Error(`在 ${MENU_LIST_MOUNT_TIMEOUT_MS / 1000}s 内未出现侧栏 .menu-list（页面或仍在加载，或未登录无法进入主壳）。`);
+            throw new AuthExpiredError(`在 ${MENU_LIST_MOUNT_TIMEOUT_MS / 1000}s 内未出现侧栏 .menu-list（页面或仍在加载，或未登录无法进入主壳）。`);
         }
         throw e;
     }
     const first = await readMenuListSnapshot(page);
     if (!first.exists) {
-        throw new Error('当前页面可能未登录或未进入 Boss 主界面。');
+        throw new AuthExpiredError('当前页面可能未登录或未进入 Boss 主界面。');
     }
     if (!normalizeMenuText(first.signature)) {
         throw new Error('检测到 .menu-list 但菜单内容为空，当前页面状态异常。');

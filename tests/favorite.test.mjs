@@ -9,6 +9,7 @@ import puppeteer, { TimeoutError } from 'puppeteer-core';
 import ts from 'typescript';
 import * as navigation from '../dist/browser/frame_navigation.js';
 import * as dialog from '../dist/common/boss_greet_card_dialog.js';
+import * as errors from '../dist/common/errors.js';
 
 const executablePath = [
   process.env.CHROME_PATH, process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -36,10 +37,12 @@ const browserTiming = { sleepRandom: async () => {}, RESUME_PREVIEW_OPEN_GAP_MS:
 const searchApi = await loadSource('toolset/normal-search.ts', {
   'node:crypto': { randomUUID }, 'puppeteer-core': { TimeoutError }, '../browser/index.js': browserTiming,
   '../common/boss_session_page.js': {}, '../common/boss_greet_card_dialog.js': dialog,
+  '../common/errors.js': errors,
 });
 const cardsApi = await loadSource('toolset/recommend.ts', {
   'node:crypto': { randomUUID }, 'puppeteer-core': { TimeoutError }, '../browser/index.js': browserTiming,
   '../common/boss_session_page.js': {}, '../common/ensure_page.js': {},
+  '../common/errors.js': errors,
 });
 
 const captureApi = await loadSource('common/c_resume_capture.ts', {

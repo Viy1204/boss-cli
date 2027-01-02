@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
 
 async function sessionFixture() {
   const state = { reloads: 0, connections: 0, waits: 0 };
@@ -31,6 +32,7 @@ async function sessionFixture() {
   const auth = {
     BOSS_CHAT_INDEX_URL: 'https://www.zhipin.com/web/chat/index',
     isBossChatShellUrl: url => new URL(url).pathname.startsWith('/web/chat/'),
+    isWebUserLoginUrl: url => new URL(url).pathname.startsWith('/web/user/'),
   };
   const dependencies = {
     './auth.js': auth,
@@ -48,6 +50,7 @@ async function sessionFixture() {
       installBossPageGuards: async () => {},
     },
     './boss_session_lock.js': { withBossSessionLock: async callback => callback() },
+    './errors.js': errors,
   };
   const loadSource = async (relativePath, imports) => {
     const source = await readFile(new URL(relativePath, import.meta.url), 'utf8');

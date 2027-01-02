@@ -387,13 +387,42 @@ export function formatCandidateListOutput(collected, opts = {}) {
     }
     return [header, previewText].filter(Boolean).join('\n');
 }
-export async function runGetCandidateList(opts = {}) {
+export function buildCandidateListData(collected, opts = {}) {
+    const unreadOnly = opts.unreadOnly === true;
+    const mode = opts.mode ?? { kind: 'window' };
+    const candidates = collected.items;
+    const unreadCount = candidates.filter((it) => it.unreadCount > 0).length;
+    const visible = unreadOnly
+        ? candidates.filter((it) => it.unreadCount > 0)
+        : candidates;
+    const hasMore = mode.kind === 'window'
+        ? collected.hasMoreInScroller
+        : collected.stopReason !== 'end';
+    return {
+        tab: opts.tab ?? null,
+        unreadOnly,
+        mode,
+        totalCount: candidates.length,
+        unreadCount,
+        count: visible.length,
+        stopReason: collected.stopReason,
+        hasMore,
+        candidates: visible.map((item, idx) => ({
+            index: idx + 1,
+            ...item,
+        })),
+    };
+}
+export async function runGetCandidateListResult(opts = {}) {
     const mode = opts.mode ?? { kind: 'window' };
     try {
         return await withBossSessionPage(async (page) => {
             await ensureChatListReady(page, 'all', opts.tab);
             const collected = await collectCandidateList(page, mode);
-            return formatCandidateListOutput(collected, opts);
+            return {
+                text: formatCandidateListOutput(collected, opts),
+                data: buildCandidateListData(collected, opts),
+            };
         });
     }
     catch (e) {
@@ -402,5 +431,8 @@ export async function runGetCandidateList(opts = {}) {
         }
         throw new Error(`获取候选人列表失败：${String(e)}`);
     }
+}
+export async function runGetCandidateList(opts = {}) {
+    return (await runGetCandidateListResult(opts)).text;
 }
 //# sourceMappingURL=list.js.map
