@@ -1,10 +1,10 @@
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
-import { closeRemoteBrowser, detachBrowserSession, probeRemoteHeadless, REMOTE_DEBUGGING_PORT, resolveHeadlessFromEnv, } from '../browser/index.js';
+import { closeRemoteBrowser, detachBrowserSession, probeManagedHeadless, REMOTE_DEBUGGING_PORT, resolveHeadlessFromEnv, } from '../browser/index.js';
 import { CHAT_LIST_TABS, parseChatListTab, implChatAction, implLogin, implListCandidates, implListUnreadCandidates, implOpenChatByIndex, implListPositions, implListPositionsWithOptions, implNormalSearch, runReload, runFavorite, parseFilterLabels, implOpenChat, implRecommend, implPreview, implRecommendGreet, implSetBaiduCredentials, implBossSearch, implSendMessage, } from '../toolset/index.js';
 import { printBossInteractiveBanner } from './banner.js';
 import { printPackageUpdateNoticeIfDue, printVersionInfo, runPackageUpdate, } from './version.js';
-import { acquireBusyLock, releaseBusyLock } from '../common/busy_lock.js';
+import { withBossCommand, withBossSessionLock } from '../common/boss_session_lock.js';
 class CliError extends Error {
     constructor(message) {
         super(message);
@@ -20,12 +20,6 @@ function configureHeadlessForCommand(cmd) {
         return;
     }
     process.env.BOSS_BROWSER_HEADLESS = shouldRunHeadless() ? 'true' : 'false';
-}
-async function cleanupAfterCommand(_cmd, nonInteractive) {
-    if (!nonInteractive) {
-        return;
-    }
-    await detachBrowserSession();
 }
 function die(msg) {
     throw new CliError(msg);
@@ -99,6 +93,7 @@ function printHelp() {
       通过 npm 全局更新当前安装包；本 fork 为 @viyzhu/boss-cli-fork
   boss shutdown
       关闭常驻浏览器，保留浏览器数据目录；登录是否有效以平台为准，下条业务命令会重新启动浏览器
+      仅复用和关闭端口、数据目录及实例身份匹配的受管浏览器，未登记时请手动退出原浏览器
       浏览器默认有头且跨命令常驻；BOSS_BROWSER_HEADLESS 优先于 RECRUIT_BROWSER_HIDDEN
       切换有头/无头配置后须先 boss shutdown，下条命令才按新配置启动
   boss reload
@@ -371,6 +366,9 @@ export async function executeCommand(argv) {
         die('❌ 空命令');
     }
     const cmd = normalizeSubcommand(argv[0]);
+    return withBossCommand(cmd, () => dispatch(cmd, argv));
+}
+async function dispatch(cmd, argv) {
     const tail = argv.slice(1);
     configureHeadlessForCommand(cmd);
     if (cmd === '_baidu-keys') {
@@ -395,15 +393,17 @@ export async function executeCommand(argv) {
         return runReload();
     }
     if (cmd === 'shutdown') {
-        const headless = await probeRemoteHeadless();
-        if (headless === null) {
-            return `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
-        }
-        await detachBrowserSession();
-        const closed = await closeRemoteBrowser();
-        return closed
-            ? `已关闭 Boss 浏览器（${headless ? '无头' : '有头'}，端口 ${REMOTE_DEBUGGING_PORT}）。登录态已保留，下条命令会自动重新拉起。`
-            : `关闭失败：端口 ${REMOTE_DEBUGGING_PORT} 上的浏览器没有响应关闭请求，可手动结束该 Chrome 主进程。`;
+        return withBossSessionLock(async (userDataDir) => {
+            const headless = await probeManagedHeadless(userDataDir);
+            if (headless === null) {
+                return `没有在跑的 Boss 浏览器（端口 ${REMOTE_DEBUGGING_PORT} 无响应），无需关闭`;
+            }
+            await detachBrowserSession();
+            const closed = await closeRemoteBrowser(userDataDir);
+            return closed
+                ? `已关闭 Boss 浏览器（${headless ? '无头' : '有头'}，端口 ${REMOTE_DEBUGGING_PORT}）。登录态已保留，下条命令会自动重新拉起。`
+                : `关闭失败：端口 ${REMOTE_DEBUGGING_PORT} 上的浏览器没有响应关闭请求，可手动结束该 Chrome 主进程。`;
+        });
     }
     if (cmd === 'update') {
         const { rest, opts, flags } = parseOpts(tail);
@@ -785,7 +785,6 @@ async function runInteractiveLoop() {
     }
     finally {
         rl.close();
-        await detachBrowserSession();
     }
 }
 export async function runCli(argv) {
@@ -813,21 +812,6 @@ export async function runCli(argv) {
         printHelp();
         return;
     }
-    acquireBusyLock(argv[0] ?? '');
-    try {
-        await runOneCommand(argv);
-    }
-    finally {
-        try {
-            await cleanupAfterCommand(argv[0] ?? '', true);
-        }
-        catch (error) {
-            console.error('[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。', error);
-            process.exitCode = 1;
-        }
-        finally {
-            releaseBusyLock();
-        }
-    }
+    await runOneCommand(argv);
 }
 //# sourceMappingURL=cliRouter.js.map

@@ -168,11 +168,12 @@ test('默认后台策略不影响登录的显式前置与有头模式', async ()
       },
     };
     const login = await loadSource('../src/toolset/login.ts', {
+      '../common/boss_session_lock.js': { withBossSessionLock: run => run() },
       '../browser/index.js': {
         ensureAndGetBrowser: async () => ({}),
         getPageRef: () => page,
         setSessionPage: () => undefined,
-        probeRemoteHeadless: async () => false,
+        probeManagedHeadless: async () => false,
         async detachBrowserSession() { calls.detached++; },
       },
     });

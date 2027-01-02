@@ -95,7 +95,7 @@ export async function ensureMenuListMountedAfterLoad(page) {
 export async function withBossSessionPage(callback, options = {}) {
     const shouldEnsureChatShell = options.ensureChatShell !== false;
     const shouldEnsureMenuList = options.ensureMenuList !== false;
-    return withBossSessionLock(async () => {
+    return withBossSessionLock(async (userDataDir) => {
         const isContextDestroyed = (e) => {
             const msg = e instanceof Error ? e.message : String(e);
             return (msg.includes('Execution context was destroyed') ||
@@ -107,7 +107,7 @@ export async function withBossSessionPage(callback, options = {}) {
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
             let page = null;
             try {
-                await ensureBrowserSession();
+                await ensureBrowserSession(userDataDir);
                 const browser = getBrowserRef();
                 if (!browser) {
                     throw new Error('无法获取浏览器实例。');

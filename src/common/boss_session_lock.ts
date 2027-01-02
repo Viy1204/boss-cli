@@ -1,144 +1,158 @@
-import { open, readFile, rm } from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  closeSync, fstatSync, lstatSync, mkdirSync, openSync, rmdirSync, unlinkSync,
+  writeFileSync, type BigIntStats,
+} from 'node:fs';
 import { join } from 'node:path';
-import { sleepRandom } from '../browser/timing.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { assertBrowserSessionConfig, detachBrowserSession } from '../browser/browser_session.js';
+import { unresolvedBrowserState, profileKey, REMOTE_DEBUGGING_PORT } from '../browser/cdp_browser.js';
 import { CACHE_DIR, ensureAppDataLayout } from '../config.js';
+import { acquireBusyLock, LOCK_ROOT, releaseBusyLock } from './busy_lock.js';
 
-const SESSION_LOCK_FILE = join(CACHE_DIR, 'session.lock');
-const SESSION_LOCK_WAIT_MAX_MS = 30_000;
-const SESSION_LOCK_POLL_MS = 250;
+const command = new AsyncLocalStorage<string>();
+const legacy = join(CACHE_DIR, 'session.lock');
+const hintGuard = join(LOCK_ROOT, 'boss-hint.lock');
 
-type SessionLockMeta = {
-  pid: number;
-  createdAt: number;
-  hostname: string;
-  cwd: string;
-  command: string;
-};
-
-function buildSessionLockMeta(): SessionLockMeta {
-  return {
-    pid: process.pid,
-    createdAt: Date.now(),
-    hostname: hostname(),
-    cwd: process.cwd(),
-    command: process.argv.join(' ').trim(),
-  };
+export function withBossCommand<T>(name: string, callback: () => Promise<T>): Promise<T> {
+  return command.run(name, callback);
 }
 
-async function readSessionLockMeta(): Promise<SessionLockMeta | null> {
-  try {
-    const raw = await readFile(SESSION_LOCK_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<SessionLockMeta>;
-    if (
-      typeof parsed.pid !== 'number' ||
-      typeof parsed.createdAt !== 'number' ||
-      typeof parsed.hostname !== 'string' ||
-      typeof parsed.cwd !== 'string' ||
-      typeof parsed.command !== 'string'
-    ) {
-      return null;
-    }
-    return {
-      pid: parsed.pid,
-      createdAt: parsed.createdAt,
-      hostname: parsed.hostname,
-      cwd: parsed.cwd,
-      command: parsed.command,
-    };
-  } catch {
-    return null;
+function resource(kind: string, value: string): string {
+  const hash = createHash('sha256').update(value).digest('hex');
+  return join(LOCK_ROOT, 'boss-' + kind + '-' + hash + '.lock');
+}
+
+function lockError(dir: string, cause: unknown): Error {
+  return new Error('Boss 浏览器锁不可用 ' + dir + '。请先确认所有相关任务和浏览器操作已停止，再人工核对遗留锁。' +
+    String(cause), { cause });
+}
+
+function assertOwned(path: string, created: BigIntStats): void {
+  const actual = lstatSync(path, { bigint: true });
+  if (!created.ino || actual.dev !== created.dev || actual.ino !== created.ino ||
+      actual.birthtimeNs !== created.birthtimeNs || actual.isSymbolicLink()) {
+    throw new Error('锁身份已改变或无法确认：' + path);
   }
 }
 
-async function processExists(pid: number): Promise<boolean> {
-  if (!Number.isInteger(pid) || pid <= 0) {
-    return false;
-  }
+function claim(dir: string): (() => void) | undefined {
   try {
-    process.kill(pid, 0);
-    return true;
+    mkdirSync(dir, { mode: 0o700 });
   } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
-    return code === 'EPERM';
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+    throw lockError(dir, error);
   }
-}
-
-async function clearStaleSessionLockIfNeeded(): Promise<void> {
-  const meta = await readSessionLockMeta();
-  if (!meta) {
-    await rm(SESSION_LOCK_FILE, { force: true }).catch(() => {});
-    return;
-  }
-  if (meta.hostname !== hostname()) {
-    if (!(await processExists(meta.pid))) {
-      await rm(SESSION_LOCK_FILE, { force: true }).catch(() => {});
+  const created = lstatSync(dir, { bigint: true });
+  if (!created.isDirectory()) throw lockError(dir, '锁目录身份不明');
+  const file = join(dir, randomUUID() + '.owner');
+  let owner: BigIntStats | undefined;
+  const release = () => {
+    assertOwned(dir, created);
+    if (owner) {
+      assertOwned(file, owner);
+      unlinkSync(file);
+      assertOwned(dir, created);
     }
-    return;
-  }
-  if (await processExists(meta.pid)) {
-    return;
-  }
-  await rm(SESSION_LOCK_FILE, { force: true }).catch(() => {});
-}
-
-function formatSessionLockOwner(meta: SessionLockMeta | null): string {
-  if (!meta) {
-    return 'unknown';
-  }
-  const ageSeconds = Math.max(0, Math.floor((Date.now() - meta.createdAt) / 1000));
-  return [
-    'pid=' + meta.pid,
-    'host=' + meta.hostname,
-    'age=' + ageSeconds + 's',
-    meta.command ? 'cmd=' + meta.command : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-}
-
-export async function withBossSessionLock<T>(callback: () => Promise<T>): Promise<T> {
-  ensureAppDataLayout();
-  const deadline = Date.now() + SESSION_LOCK_WAIT_MAX_MS;
-
-  while (true) {
+    rmdirSync(dir);
+  };
+  try {
+    const fd = openSync(file, 'wx', 0o600);
     try {
-      const handle = await open(SESSION_LOCK_FILE, 'wx');
-      let lockCreated = false;
-      try {
-        await handle.writeFile(JSON.stringify(buildSessionLockMeta()), 'utf8');
-        lockCreated = true;
-      } finally {
-        await handle.close().catch(() => {});
-      }
+      owner = fstatSync(fd, { bigint: true });
+      writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+    } finally {
+      closeSync(fd);
+    }
+    assertOwned(dir, created);
+    assertOwned(file, owner);
+  } catch (error) {
+    try {
+      release();
+    } catch (cleanup) {
+      throw new AggregateError([error, cleanup], '浏览器锁创建和回滚均失败：' + error + ' / ' + cleanup, { cause: error });
+    }
+    throw lockError(dir, error);
+  }
+  return release;
+}
 
-      if (!lockCreated) {
-        await rm(SESSION_LOCK_FILE, { force: true }).catch(() => {});
-        throw new Error('Boss session lock creation failed.');
-      }
-
+async function updateHint(update: () => void): Promise<void> {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    const release = claim(hintGuard);
+    if (release) {
       try {
-        return await callback();
-      } finally {
-        await rm(SESSION_LOCK_FILE, { force: true }).catch(() => {});
-      }
-    } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
-      if (code !== 'EEXIST') {
+        update();
+      } catch (error) {
+        try {
+          release();
+        } catch (cleanup) {
+          throw new AggregateError([error, cleanup], '占用标记更新和解锁均失败：' + error + ' / ' + cleanup, { cause: error });
+        }
         throw error;
       }
+      release();
+      return;
+    }
+    if (Date.now() >= deadline) throw lockError(hintGuard, '占用标记更新中或状态不明');
+    await delay(10);
+  }
+}
 
-      await clearStaleSessionLockIfNeeded();
-      if (Date.now() >= deadline) {
-        const meta = await readSessionLockMeta();
-        throw new Error(
-          'Boss session is busy for more than 30s. Lock owner: ' +
-            formatSessionLockOwner(meta) +
-            '. If stale, delete ' +
-            SESSION_LOCK_FILE,
-        );
+export async function withBossSessionLock<T>(callback: (userDataDir: string) => Promise<T>): Promise<T> {
+  const releases: (() => void)[] = [];
+  const owner = randomUUID();
+  try {
+    try {
+      mkdirSync(LOCK_ROOT, { recursive: true, mode: 0o700 });
+      if (!lstatSync(LOCK_ROOT).isDirectory()) throw new Error('锁根目录异常');
+    } catch (error) {
+      throw lockError(LOCK_ROOT, error);
+    }
+    if (lstatSync(legacy, { throwIfNoEntry: false })) throw lockError(legacy, '存在旧版会话锁');
+    const userDataDir = assertBrowserSessionConfig();
+    const locks = [resource('port', String(REMOTE_DEBUGGING_PORT)), resource('profile', profileKey(userDataDir))];
+    for (const dir of locks) {
+      const release = claim(dir);
+      if (!release) throw lockError(dir, '资源已占用或状态不明');
+      releases.push(release);
+    }
+    ensureAppDataLayout();
+    await updateHint(() => acquireBusyLock(command.getStore() ?? 'session', owner));
+    try {
+      assertBrowserSessionConfig(userDataDir);
+      return await callback(userDataDir);
+    } finally {
+      try {
+        await detachBrowserSession();
+      } catch (error) {
+        console.error('[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。', error);
+        process.exitCode = 1;
       }
-      await sleepRandom(SESSION_LOCK_POLL_MS, SESSION_LOCK_POLL_MS);
+      const unresolved = unresolvedBrowserState();
+      if (unresolved) {
+        releases.length = 0;
+        console.error('[boss-cli] ' + unresolved + '保留浏览器锁和占用标记，请停止操作，人工核对进程归属并确认退出后再隔离遗留锁。');
+        process.exitCode = 1;
+      } else {
+        try {
+          await updateHint(() => releaseBusyLock(owner));
+        } catch (error) {
+          console.error('[boss-cli] 无法释放浏览器占用标记，请人工核对', error);
+          process.exitCode = 1;
+        }
+      }
+    }
+  } finally {
+    for (const release of releases.reverse()) {
+      try {
+        release();
+      } catch (error) {
+        console.error('[boss-cli] 无法释放浏览器锁，请人工核对', error);
+        process.exitCode = 1;
+      }
     }
   }
 }

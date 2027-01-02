@@ -18,6 +18,7 @@ export {
   type ConnectBrowserOptions,
   closeRemoteBrowser,
   probeRemoteHeadless,
+  probeManagedHeadless,
   resolveHeadlessFromEnv,
   resolveNoForegroundFromEnv,
   REMOTE_DEBUGGING_PORT,

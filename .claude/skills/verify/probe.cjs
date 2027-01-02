@@ -24,14 +24,20 @@ module.exports = function probe(source, summary, finish, hygieneResult, failureC
       appendFileSync: (file, reason) => { assert.equal(file, join(work, 'blocked')); events.push(reason.trim()); },
       lstatSync: () => ({ isDirectory: () => true, isSymbolicLink: () => false }), realpathSync: p => p, readdirSync: () => [],
     },
-    'node:crypto': {}, 'node:module': { syncBuiltinESMExports() {} }, 'node:path': require('node:path'),
+    'node:url': require('node:url'), 'node:crypto': {}, 'node:module': { syncBuiltinESMExports() {} }, 'node:path': require('node:path'),
     'node:child_process': cp, 'node:net': net, 'node:dgram': udp, 'node:dns': sync, 'node:dns/promises': promises,
     [join(work, 'node_modules/puppeteer-core')]: { defaultArgs: () => ['--headless=new'] },
   };
   const global = { fetch: escaped };
   const module = {};
-  runInNewContext(source, { global, module, process, require: k => modules[k] });
+  runInNewContext(source, { global, module, process, AbortSignal, require: k => modules[k] });
   module.exports(work);
+  const signal = new AbortController().signal;
+  const localProbe = 'http://127.0.0.1:1/json/version';
+  module.exports.installSessionProbe(1, () => 'simulated CDP');
+  assert.equal(global.fetch(localProbe, { signal }), 'simulated CDP');
+  assert.equal(global.fetch(localProbe, { signal, redirect: 'error' }), 'simulated CDP');
+  assert.equal(events.length, 0);
   const pairs = Object.entries(env).map(([k, v]) => k + '=' + v);
   const spawn = (file, args = [], envPairs = pairs) => new cp.ChildProcess().spawn({ file, args: [file, ...args], envPairs });
   const profile = '--user-data-dir=' + join(work, 'puppeteer_dev_chrome_profile-ABC123');
@@ -43,6 +49,16 @@ module.exports = function probe(source, summary, finish, hygieneResult, failureC
     () => spawn(executable, ['--headless=new', '--remote-debugging-pipe', profile + '\\..\\outside']),
     ...['NODE_OPTIONS', 'TEMP', 'HOME', 'BOSS_BROWSER_REMOTE_DEBUGGING_PORT'].map(k =>
       () => spawn(process.execPath, [], pairs.filter(line => !line.startsWith(k + '=')))),
+    () => global.fetch('https://example.invalid/', { signal }),
+    () => global.fetch('http://127.0.0.1:2/json/version', { signal }),
+    () => global.fetch(localProbe, { signal, method: 'POST' }),
+    () => global.fetch(localProbe, { signal, redirect: 'follow' }),
+    () => global.fetch(localProbe),
+    () => {
+      process.argv[1] = join(work, 'tests/session_lock.test.mjs');
+      module.exports(work);
+      spawn(process.execPath, ['--import', 'file:///wrong.mjs', join(work, 'dist/cli/index.js'), 'login']);
+    },
     global.fetch, net.Socket.prototype.connect, net.Server.prototype.listen, udp.createSocket, udp.Socket.prototype.send,
     sync.lookup, promises.resolve4, sync.Resolver.prototype.reverse, promises.Resolver.prototype.reverse,
   ];
@@ -53,6 +69,7 @@ module.exports = function probe(source, summary, finish, hygieneResult, failureC
     assert.equal(events.length, i + 1);
   }
   assert.equal(events[5], 'browser arguments');
+  assert.ok(events.includes('session CLI fixture'));
   for (const key of ['NODE_OPTIONS', 'TEMP', 'HOME', 'BOSS_BROWSER_REMOTE_DEBUGGING_PORT'])
     assert.ok(events.includes('child environment ' + key));
   const valid = 'ℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1';

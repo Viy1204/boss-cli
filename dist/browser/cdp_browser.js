@@ -1,10 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, } from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import puppeteer from 'puppeteer-core';
-import { BROWSER_USER_DATA_DIR, ensureAppDataLayout } from '../config.js';
+import { BROWSER_USER_DATA_DIR, CACHE_DIR, ensureAppDataLayout } from '../config.js';
 const CDP_WEBSOCKET_ENDPOINT_REGEX = /^DevTools listening on (ws:\/\/.*)$/;
 const LAUNCH_READY_MS = 30_000;
 export const REMOTE_DEBUGGING_PORT = (() => {
@@ -34,67 +35,228 @@ export function resolveHeadlessFromEnv() {
     return false;
 }
 const LAUNCH_ARGS_HEADLESS_SCREEN = ['--screen-info={0,0 1920x1080 workAreaBottom=40}'];
-export async function probeRemoteHeadless(port = REMOTE_DEBUGGING_PORT, timeoutMs = 800) {
+async function remoteVersion(port, timeoutMs) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctrl.signal });
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctrl.signal, redirect: 'error' });
         if (!res.ok)
-            return null;
-        const data = (await res.json());
-        const ua = data['User-Agent'];
-        return typeof ua === 'string' ? /HeadlessChrome/i.test(ua) : null;
+            throw new Error('调试端口响应异常，HTTP ' + res.status);
+        const data = await res.json();
+        if (!data || typeof data !== 'object')
+            throw new Error('调试端口响应格式异常');
+        return data;
+    }
+    catch (error) {
+        if (error.cause?.code === 'ECONNREFUSED')
+            return;
+        throw new Error('无法核实调试端口状态，请手动退出原浏览器后重试。' + error, { cause: error });
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+function headlessMode(version) {
+    const ua = version?.['User-Agent'];
+    return typeof ua === 'string' ? /HeadlessChrome/i.test(ua) : null;
+}
+export async function probeRemoteHeadless(port = REMOTE_DEBUGGING_PORT, timeoutMs = 800) {
+    try {
+        return headlessMode(await remoteVersion(port, timeoutMs));
     }
     catch {
         return null;
     }
+}
+export function profileKey(dir) {
+    if (process.platform === 'darwin')
+        return dir.normalize('NFD').toLowerCase();
+    return process.platform === 'win32' ? dir.toLowerCase() : dir;
+}
+function digest(value) {
+    return createHash('sha256').update(value).digest('hex');
+}
+function registration() {
+    return path.join(CACHE_DIR, 'boss-browser-' + digest(String(REMOTE_DEBUGGING_PORT)) + '.sha256');
+}
+function identityError() {
+    return new Error('无法核实端口上的浏览器与当前数据目录属于同一受管实例，已停止。' +
+        '请恢复启动时的端口和数据目录，或手动退出原浏览器后重试。');
+}
+function endpoint(ws) {
+    const prefix = 'ws://127.0.0.1:' + REMOTE_DEBUGGING_PORT + '/devtools/browser/';
+    if (typeof ws !== 'string' || !ws.startsWith(prefix) ||
+        !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(ws.slice(prefix.length))) {
+        throw identityError();
+    }
+    return ws;
+}
+function binding(userDataDir, ws) {
+    return digest(JSON.stringify([REMOTE_DEBUGGING_PORT, profileKey(userDataDir), ws]));
+}
+function registerBrowser(userDataDir, ws) {
+    const file = registration();
+    const temp = file + '.' + randomUUID();
+    const fd = openSync(temp, 'wx', 0o600);
+    try {
+        try {
+            writeFileSync(fd, binding(userDataDir, ws));
+        }
+        finally {
+            closeSync(fd);
+        }
+        renameSync(temp, file);
+    }
+    catch (error) {
+        try {
+            unlinkSync(temp);
+        }
+        catch (cleanup) {
+            throw new AggregateError([error, cleanup], '登记和清理均失败：' + error + ' / ' + cleanup, { cause: error });
+        }
+        throw error;
+    }
+}
+async function managedBrowser(userDataDir) {
+    const version = await remoteVersion(REMOTE_DEBUGGING_PORT, 800);
+    if (!version)
+        return;
+    const ws = endpoint(version.webSocketDebuggerUrl);
+    let saved;
+    try {
+        saved = readFileSync(registration(), 'utf8');
+    }
+    catch (error) {
+        if (error.code === 'ENOENT')
+            throw identityError();
+        throw error;
+    }
+    if (saved !== binding(userDataDir, ws))
+        throw identityError();
+    return { ws, version };
+}
+export async function probeManagedHeadless(userDataDir) {
+    const current = await managedBrowser(userDataDir);
+    if (!current)
+        return null;
+    const mode = headlessMode(current.version);
+    if (mode === null)
+        throw identityError();
+    return mode;
+}
+let failedConnection;
+let unresolvedLaunch;
+export function unresolvedBrowserState() {
+    if (unresolvedLaunch)
+        return unresolvedLaunch;
+    if (failedConnection?.connected)
+        return '上次断开失败且 CDP 仍连接。';
+    failedConnection = undefined;
+}
+export async function endBrowserConnection(browser, close) {
+    try {
+        if (close)
+            await browser.close();
+        else
+            await browser.disconnect();
+    }
+    catch (error) {
+        if (browser.connected)
+            failedConnection = browser;
+        throw error;
+    }
+}
+export async function closeRemoteBrowser(userDataDir) {
+    const current = await managedBrowser(userDataDir);
+    if (!current)
+        return false;
+    const browser = await puppeteer.connect({ browserWSEndpoint: current.ws });
+    await endBrowserConnection(browser, true);
+    unlinkSync(registration());
+    return true;
+}
+function exited(proc) {
+    if (typeof proc !== 'number')
+        return !proc.pid || proc.exitCode != null || proc.signalCode != null;
+    try {
+        process.kill(proc, 0);
+        return false;
+    }
+    catch (error) {
+        if (error.code === 'ESRCH')
+            return true;
+        throw error;
+    }
+}
+async function endFailedLaunchConnection(browser, close) {
+    let timer;
+    try {
+        await Promise.race([
+            endBrowserConnection(browser, close),
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error(close ? '等待关闭浏览器超时' : '等待断开 CDP 超时')), 2000);
+            }),
+        ]);
+    }
     finally {
         clearTimeout(timer);
     }
 }
-export async function closeRemoteBrowser(port = REMOTE_DEBUGGING_PORT) {
-    const wsUrl = await probeRemoteDebuggingWsEndpoint(port, 800);
-    if (!wsUrl)
-        return false;
-    try {
-        const browser = await puppeteer.connect({ browserWSEndpoint: wsUrl });
-        await browser.close();
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-async function probeRemoteDebuggingWsEndpoint(port, timeoutMs) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
-            signal: ctrl.signal,
-        });
-        if (!res.ok)
-            return undefined;
-        const data = (await res.json());
-        const ws = data.webSocketDebuggerUrl;
-        return typeof ws === 'string' && ws.length > 0 ? ws : undefined;
-    }
-    catch {
-        return undefined;
-    }
-    finally {
-        clearTimeout(timer);
-    }
-}
-function abortLaunch(proc, cause) {
+async function abortLaunch(proc, cause, browser) {
     clearSpawnedChromeProcessRef();
-    if (proc.pid && proc.exitCode === null && proc.signalCode === null) {
+    const errors = [];
+    if (browser) {
+        try {
+            await endFailedLaunchConnection(browser, true);
+        }
+        catch (error) {
+            errors.push(error);
+            if (browser.connected) {
+                try {
+                    await endFailedLaunchConnection(browser, false);
+                }
+                catch (disconnect) {
+                    errors.push(disconnect);
+                    if (browser.connected)
+                        failedConnection = browser;
+                }
+            }
+        }
+    }
+    if (typeof proc !== 'number' && !exited(proc)) {
         try {
             if (!proc.kill())
                 throw new Error('未能终止浏览器进程 ' + proc.pid);
         }
         catch (error) {
-            throw new AggregateError([cause, error], '浏览器启动和清理均失败', { cause });
+            errors.push(error);
         }
+    }
+    const pid = typeof proc === 'number' ? proc : proc.pid;
+    try {
+        for (let i = 0; !exited(proc); i++) {
+            if (i === 60)
+                throw new Error('等待浏览器进程退出超时，PID ' + pid);
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+    }
+    catch (error) {
+        errors.push(error);
+        unresolvedLaunch = '上次启动失败，未确认浏览器进程退出（PID ' + pid + '）。';
+        if (typeof proc !== 'number') {
+            try {
+                proc.unref();
+                proc.stdout?.destroy();
+                proc.stderr?.destroy();
+            }
+            catch (cleanup) {
+                errors.push(cleanup);
+            }
+        }
+    }
+    if (errors.length) {
+        const cleanup = errors.length === 1 ? errors[0] : new AggregateError(errors, errors.join(' / '));
+        throw new AggregateError([cause, cleanup], '浏览器启动和清理均失败：' + cause + ' / ' + cleanup, { cause });
     }
     throw cause;
 }
@@ -195,6 +357,8 @@ export function shouldBreakawayFromJob() {
     const v = process.env.BOSS_SPAWN_BREAKAWAY?.trim().toLowerCase();
     return !(v === 'false' || v === '0' || v === 'no' || v === 'n');
 }
+class WmiCreationFailed extends Error {
+}
 export async function spawnViaWmi(commandLine, powershellExe = 'powershell.exe') {
     let stdout;
     try {
@@ -204,7 +368,7 @@ export async function spawnViaWmi(commandLine, powershellExe = 'powershell.exe')
             '-Command',
             '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create ' +
                 '-Arguments @{CommandLine=$env:BOSS_SPAWN_CMDLINE}; ' +
-                'if ($r.ReturnValue -ne 0) { exit 1 }; $r.ProcessId',
+                'if ($null -eq $r.ReturnValue) { exit 1 }; if ($r.ReturnValue -ne 0) { exit 42 }; $r.ProcessId',
         ], {
             env: { ...process.env, BOSS_SPAWN_CMDLINE: commandLine },
             timeout: 15_000,
@@ -212,12 +376,16 @@ export async function spawnViaWmi(commandLine, powershellExe = 'powershell.exe')
         }));
     }
     catch (e) {
-        throw new Error(`经 WMI 启动浏览器失败（${e instanceof Error ? e.message : String(e)}）。` +
+        const error = e;
+        if (error.code !== 42 && !error.syscall?.startsWith('spawn ')) {
+            throw new Error('未能确认 WMI 是否已创建浏览器，已停止启动。' + e, { cause: e });
+        }
+        throw new WmiCreationFailed(`经 WMI 启动浏览器失败（${e instanceof Error ? e.message : String(e)}）。` +
             'WMI 用于让浏览器脱离调用方的 Job Object，否则 CLI 一退出 Chrome 就被连带杀掉、登录态丢失。' +
             '若本机禁用了 WMI/PowerShell，可显式设 BOSS_SPAWN_BREAKAWAY=false 退回普通启动（届时 #43 会复现）。');
     }
-    const pid = Number.parseInt(stdout.trim(), 10);
-    if (!Number.isFinite(pid) || pid <= 0) {
+    const pid = Number(stdout.trim());
+    if (!/^\d+$/.test(stdout.trim()) || !Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) {
         throw new Error(`WMI 已受理启动请求但未返回有效 PID（stdout: ${JSON.stringify(stdout)}）。`);
     }
     return pid;
@@ -246,22 +414,33 @@ export function warnBreakawayUnavailable(cause) {
         '',
     ].join('\n'));
 }
-function isProcessAlive(pid) {
+async function verifyWmiListener(pid, ws) {
+    let stdout;
     try {
-        process.kill(pid, 0);
-        return true;
+        ({ stdout } = await execFileAsync('powershell.exe', [
+            '-NoProfile', '-NonInteractive', '-Command',
+            'Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort ' + REMOTE_DEBUGGING_PORT +
+                ' -ErrorAction Stop | Select-Object -ExpandProperty OwningProcess',
+        ], { timeout: 15_000, windowsHide: true }));
     }
-    catch {
-        return false;
+    catch (error) {
+        throw new Error('无法核实监听进程，请手动退出原浏览器并检查 Get-NetTCPConnection 权限。' + error, { cause: error });
+    }
+    if (stdout.trim() !== String(pid) ||
+        (await remoteVersion(REMOTE_DEBUGGING_PORT, 800))?.webSocketDebuggerUrl !== ws) {
+        throw identityError();
     }
 }
 async function waitForRemoteDebuggingWsEndpoint(pid, userDataDir, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const wsUrl = await probeRemoteDebuggingWsEndpoint(REMOTE_DEBUGGING_PORT, 800);
-        if (wsUrl)
-            return wsUrl;
-        if (!isProcessAlive(pid)) {
+        const version = await remoteVersion(REMOTE_DEBUGGING_PORT, 800);
+        if (version) {
+            const ws = endpoint(version.webSocketDebuggerUrl);
+            await verifyWmiListener(pid, ws);
+            return ws;
+        }
+        if (exited(pid)) {
             throw new Error(`浏览器进程在就绪前退出：user-data-dir「${userDataDir}」可能正被另一只「无远程调试端口」的 Chrome 持有（Chrome 单例锁会让新进程把命令行交还给它后立刻退出）。请关闭占用该目录的 Chrome 窗口后重试。`);
         }
         await new Promise((r) => setTimeout(r, 300));
@@ -321,16 +500,42 @@ function launchViewportFromEnv() {
     }
     return defaultViewportFromEnv();
 }
+function checkWindowsPath(dir) {
+    if (process.platform === 'win32' &&
+        dir.split(/[\\/]/).some(part => part !== '.' && part !== '..' && /[. ]$/.test(part))) {
+        throw new Error('浏览器数据目录含尾点或尾空格，请使用无歧义的路径。');
+    }
+}
+export function resolveUserDataDir(override) {
+    const configured = override?.trim() ? override : process.env.BOSS_BROWSER_USER_DATA_DIR;
+    if (configured?.trim())
+        checkWindowsPath(configured);
+    let dir = path.resolve(configured?.trim() || BROWSER_USER_DATA_DIR);
+    const missing = [];
+    while (!lstatSync(dir, { throwIfNoEntry: false })) {
+        const parent = path.dirname(dir);
+        if (parent === dir)
+            throw new Error('无法定位浏览器数据目录的根路径');
+        missing.unshift(path.basename(dir));
+        dir = parent;
+    }
+    if (!statSync(dir).isDirectory())
+        throw new Error('浏览器数据目录路径被文件占用：' + dir);
+    const resolved = path.join(realpathSync.native(dir), ...missing);
+    checkWindowsPath(resolved);
+    return resolved;
+}
 export async function connectBrowser(options = {}) {
+    const unresolved = unresolvedBrowserState();
+    if (unresolved)
+        throw new Error(unresolved + '请停止操作并人工核对浏览器锁。');
     const executablePath = options.executablePath?.trim() ||
         process.env.CHROME_PATH?.trim() ||
         process.env.PUPPETEER_EXECUTABLE_PATH?.trim() ||
         findLocalChromiumExecutable();
-    const envUserData = process.env.BOSS_BROWSER_USER_DATA_DIR?.trim();
-    if (!envUserData) {
+    const userDataDir = resolveUserDataDir(options.userDataDir);
+    if (!process.env.BOSS_BROWSER_USER_DATA_DIR?.trim())
         ensureAppDataLayout();
-    }
-    const userDataDir = options.userDataDir?.trim() || envUserData || BROWSER_USER_DATA_DIR;
     const profileDirectory = options.profileDirectory?.trim() || process.env.BOSS_BROWSER_PROFILE_DIRECTORY?.trim();
     if (!executablePath) {
         throw new Error('未找到本机 Chrome/Edge：请设置 CHROME_PATH / PUPPETEER_EXECUTABLE_PATH（可执行文件路径）。');
@@ -339,10 +544,10 @@ export async function connectBrowser(options = {}) {
     const allowAllCors = options.allowAllCors ?? process.env.BOSS_BROWSER_ALLOW_ALL_CORS === 'true';
     const disableGpu = process.env.BOSS_BROWSER_DISABLE_GPU === 'true';
     clearSpawnedChromeProcessRef();
-    const existingWsUrl = await probeRemoteDebuggingWsEndpoint(REMOTE_DEBUGGING_PORT, 800);
-    if (existingWsUrl) {
+    const current = await managedBrowser(userDataDir);
+    if (current) {
         return await puppeteer.connect({
-            browserWSEndpoint: existingWsUrl,
+            browserWSEndpoint: current.ws,
             defaultViewport: launchViewportFromEnv(),
         });
     }
@@ -367,53 +572,51 @@ export async function connectBrowser(options = {}) {
     if (!chromeArgs.some((a) => a.startsWith('--remote-debugging-'))) {
         chromeArgs.push(`--remote-debugging-port=${REMOTE_DEBUGGING_PORT}`);
     }
-    let breakawayPid = null;
+    let breakawayPid;
     if (shouldBreakawayFromJob()) {
         try {
             breakawayPid = await spawnViaWmi(toWindowsCommandLine(executablePath, chromeArgs));
         }
-        catch (e) {
-            warnBreakawayUnavailable(e);
+        catch (error) {
+            if (!(error instanceof WmiCreationFailed)) {
+                unresolvedLaunch = '上次启动的 WMI 创建结果不明，未确认浏览器进程退出。';
+                throw error;
+            }
+            warnBreakawayUnavailable(error);
         }
     }
-    if (breakawayPid !== null) {
-        // WMI 已创建进程，端口超时再启动会争用同一 profile。
-        const wsUrl = await waitForRemoteDebuggingWsEndpoint(breakawayPid, userDataDir, LAUNCH_READY_MS);
-        return await puppeteer.connect({
-            browserWSEndpoint: wsUrl,
-            defaultViewport: launchViewportFromEnv(),
-        });
-    }
-    const proc = spawn(executablePath, chromeArgs, {
+    const proc = breakawayPid ?? spawn(executablePath, chromeArgs, {
         detached: true,
         env: process.env,
         stdio: ['ignore', 'pipe', 'pipe'],
     });
-    spawnedChromeChild = proc;
-    let wsUrl;
+    let browser;
     try {
-        wsUrl = await waitForDevToolsWebSocketUrl(proc, userDataDir, LAUNCH_READY_MS);
-    }
-    catch (e) {
-        abortLaunch(proc, e);
-    }
-    // proc.unref() 不释放 stdio，管道还必须排空并单独 unref。
-    try {
-        for (const stream of [proc.stdout, proc.stderr]) {
-            stream.resume();
-            stream.unref();
+        let wsUrl;
+        if (typeof proc === 'number') {
+            wsUrl = await waitForRemoteDebuggingWsEndpoint(proc, userDataDir, LAUNCH_READY_MS);
         }
-        if (proc.exitCode === null && proc.signalCode === null)
+        else {
+            spawnedChromeChild = proc;
+            wsUrl = endpoint(await waitForDevToolsWebSocketUrl(proc, userDataDir, LAUNCH_READY_MS));
+            // proc.unref() 不释放 stdio，管道还必须排空并单独 unref。
+            for (const stream of [proc.stdout, proc.stderr]) {
+                stream.resume();
+                stream.unref();
+            }
+            if (exited(proc))
+                throw new Error('浏览器进程在连接前退出。');
             proc.unref();
-        else
-            clearSpawnedChromeProcessRef();
-        return await puppeteer.connect({
+        }
+        browser = await puppeteer.connect({
             browserWSEndpoint: wsUrl,
             defaultViewport: launchViewportFromEnv(),
         });
+        registerBrowser(userDataDir, wsUrl);
+        return browser;
     }
-    catch (e) {
-        abortLaunch(proc, e);
+    catch (error) {
+        return abortLaunch(proc, error, browser);
     }
 }
 export function resolveNoForegroundFromEnv() {

@@ -6,7 +6,7 @@
 
 | URL / Path | 页面功能 | 相关命令 | 当前行为 |
 | --- | --- | --- | --- |
-| `https://www.zhipin.com/web/user/?ka=header-login` | 登录入口 | `boss login` | 打开可见登录页后立即返回，交还给人工扫码/验证；不等待或确认登录成功。已有无头实例时会关闭并以有头模式重启，保留浏览器数据目录。 |
+| `https://www.zhipin.com/web/user/?ka=header-login` | 登录入口 | `boss login` | 打开可见登录页后立即返回，交还给人工扫码/验证；不等待或确认登录成功。已有与登记匹配的无头实例时会关闭并以有头模式重启，保留浏览器数据目录。 |
 | 当前 `/web/chat/*` | 已登录主壳页 | `boss reload` | 显式刷新当前主标签页，不接受参数；刷新前作废搜索 iframe 的旧快照，`load` 后校验仍在主壳且侧栏就绪。不主动关闭或新建浏览器、不导航至其他业务页、不执行查询。登录页、验证页、风险熔断或侧栏加载失败均拒绝成功输出。 |
 | `/web/chat/index` | 沟通列表、候选人会话页 | `boss list [--unread] [--all \| --limit <数量>] [--tab <全部\|新招呼\|沟通中\|已约面>]`、`boss chat <姓名>`、`boss chat [姓名] --index <序号> [--unread]`、`boss send`、`boss action` | `list` / `chat` 会先检查当前位置，不在该页时直接进入；`list` 默认切回顶部「全部」分类并读取首屏虚拟窗口（不滚动），传 `--tab` 时先切到对应顶部分类（忽略括号数量后缀），传 `--all` 或 `--limit <数量>` 时向下滚动虚拟列表容器并等待触底懒加载、按 `data-id`（无 ID 时按复合文本）去重后返回扩展列表，再在客户端按未读角标过滤 `--unread`；`chat --index` 使用 `boss list` 输出的 1-based 序号，两者都从「全部」列表的非空姓名卡片编号，带 `--unread` 时按未读角标大于零筛选，不切平台未读页签；同时提供姓名时会校验序号对应候选人姓名，适合处理同名候选人；序号指当前加载窗口，不能沿用其他分类或滚动扩展后的序号，列表变化后应重新读取。`send` / `action` 要求当前会话已打开。 |
 | `/web/chat/recommend` | 推荐候选人列表 | `boss recommend`、`boss preview <姓名>`、`boss preview [姓名] --index <序号>`、`boss greet <姓名>` | `recommend` 会先检查当前位置，不在该页时直接进入；以 `.candidate-card-wrap:not(.anonymous-geek-guide-card)` 为唯一候选根，不把外层 `.card-item` 重复计数，不把“热搜牛人推荐”跳转引导卡当作候选人。工作/教育从 `.work-exps` / `.edu-exps` 时间线读取日期、公司/岗位、院校/专业/学历，并纳入快照校验。`preview` 要求最近一次推荐列表快照有效，姓名须唯一匹配，或用全列表统一序号定位；`greet` 要求当前列表已加载，`greet --dry-run` 会在任何按钮点击前拒绝。 |
@@ -24,6 +24,7 @@
 
 ## CLI 帮助与本地行为
 
+- 需要浏览器的命令（含 `login`、`shutdown` 和交互模式中的各次操作）在首次探测或连接前独占端口和数据目录，清理后释放。竞争、锁状态不明、Windows 数据路径含歧义尾点或尾空格、会话期间切换数据目录时停止。断开失败且仍连接则保留锁。这些限制不影响帮助和 JD 缓存命中。详见[会话管理](browser-session.md#跨进程互斥)。
 - 安装后的 `boss` 无参数会报错退出；交互模式仅由源码开发命令 `npm run dev` 启动，输入 `exit` / `quit` 或按 Ctrl+C 结束。`boss help`、`boss --help`、`boss -h` 输出同一份帮助。
 - `version` 显示当前安装包名和版本并检查 npm；`update` 通过 npm 全局更新当前安装包，本 fork 为 `@viyzhu/boss-cli-fork`。
 - 浏览器默认有头且跨命令常驻。`BOSS_BROWSER_HEADLESS` 的有效值优先于 `RECRUIT_BROWSER_HIDDEN`；修改配置不影响已运行的实例，须先 `boss shutdown` 再执行下一条业务命令。`shutdown` 保留浏览器数据目录，登录是否仍有效以平台为准。
@@ -90,4 +91,4 @@
 - 公开 `boss search` 不提供关键词时只进入表单并清除旧搜索快照，不应用岗位/筛选参数、不输出候选结果；暖页面已有关键词或结果也不会复用。所有候选结果输出必须来自本轮显式关键词的匹配业务响应，并通过 results-ready 和平台ID顺序校验后创建快照。
 - 搜索 iframe URL 参数全空、零卡片和「按回车键搜索」可以是合法初始表单，不作为页面故障判据。
 - 仅 `search` / `recommend` 的只读初始化入口对 Puppeteer `TimeoutError` 增补阶段、当前页面、原始 message 与 cause，并提示确认登录/验证后显式 `boss reload`，再重新执行原只读命令；非超时错误原样传播，不自动刷新或重试。`preview` / `greet` 的就绪判断不附该恢复提示。`reload` 成功仅表示主壳与侧栏就绪，旧搜索快照已失效，不能据此认定搜索结果已恢复。
-- `boss shutdown` 实际关闭端口上的浏览器并保留 profile；`boss reload` 使用现有会话生命周期，只刷新当前主壳页，不通过关闭或另建浏览器恢复。
+- `boss shutdown` 仅关闭端口、数据目录与当前实例身份都匹配的受管浏览器并保留 profile。未登记或身份不明时，登录、复用和关闭均停止，请手动退出原实例后再试；`boss reload` 使用现有会话生命周期，只刷新当前主壳页，不通过关闭或另建浏览器恢复。
