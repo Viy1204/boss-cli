@@ -20,7 +20,7 @@ function checkDocs(load) {
   assert.ok(readme.includes('npm install -g ' + pkg.name + '@latest'));
   assert.doesNotMatch(readme, /当前源码版本为|NPM_TOKEN/);
   assert.match(readme, /OIDC Trusted Publishing/);
-  assert.match(load('.github/workflows/tag-publish.yml'), /^  id-token: write$/m);
+  assert.match(load('.github/workflows/tag-publish.yml'), /^      id-token: write$/m);
   const ci = load('.github/workflows/ci.yml');
   assert.match(ci, /^          npm test$[\s\S]*git diff --exit-code HEAD -- dist\s+changes="\$\(git ls-files --others --exclude-standard -- dist\)"[\s\S]*if \[\[ -n "\$changes" \]\]; then[\s\S]*exit 1/m);
   assert.equal(pkg.scripts.test, 'npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs');
