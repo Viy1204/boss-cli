@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as errors from '../dist/common/errors.js';
@@ -16,7 +17,7 @@ const { outputText: cliRouterCode } = ts.transpileModule(cliRouterSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
 
-const CLI_ENTRY = new URL('../dist/cli/index.js', import.meta.url).pathname;
+const CLI_ENTRY = fileURLToPath(new URL('../dist/cli/index.js', import.meta.url));
 
 function withTempRiskStop(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'boss-cli-risk-test-'));
