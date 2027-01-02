@@ -471,33 +471,54 @@ export async function runOpenCandidateChat(page, candidateName, exact = true) {
         if (!isBossChatIndexUrl(page.url())) {
             throw new Error('当前不在沟通列表页（/web/chat/index），无法打开候选人聊天。');
         }
-        const norm = (v) => (v ?? '').replace(/\s+/g, ' ').trim();
-        const matcher = (value) => exact ? value === targetName : value.includes(targetName);
-        let targetWrap = null;
-        let foundName = '';
+        const targetNameLiteral = JSON.stringify(targetName);
+        const exactLiteral = JSON.stringify(exact);
+        let matched = null;
         const maxScrollRounds = 120;
         let stuckRounds = 0;
-        for (let round = 0; round < maxScrollRounds && !targetWrap; round++) {
-            const wraps = await page.$$('.geek-item-wrap');
-            for (const wrap of wraps) {
-                const nameText = await wrap
-                    .$eval('.geek-name', (el) => (el.textContent ?? '').trim())
-                    .catch(() => '');
-                const candidate = norm(nameText);
-                if (!candidate)
-                    continue;
-                if (matcher(candidate)) {
-                    targetWrap = wrap;
-                    foundName = candidate;
-                    break;
-                }
-            }
-            if (targetWrap)
-                break;
-            const scrollState = (await page.evaluate(`(() => {
+        for (let round = 0; round < maxScrollRounds; round++) {
+            const step = (await page.evaluate(`(() => {
+        const targetName = ${targetNameLiteral};
+        const exactMatch = ${exactLiteral};
+        const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
+        const matches = (value) => exactMatch ? value === targetName : value.includes(targetName);
+        const wraps = Array.from(document.querySelectorAll(".geek-item-wrap"));
+        let matchedWrap = null;
+        let matchedName = "";
+        for (const wrap of wraps) {
+          const candidate = norm(wrap.querySelector(".geek-name")?.textContent);
+          if (!candidate) continue;
+          if (matches(candidate)) {
+            matchedWrap = wrap;
+            matchedName = candidate;
+            break;
+          }
+        }
         ${FIND_CHAT_LIST_SCROLLER_JS}
+        if (matchedWrap) {
+          const row = matchedWrap.querySelector(".geek-item") || matchedWrap;
+          const scroller = findChatListScroller(row);
+          if (scroller) {
+            const rowRect = row.getBoundingClientRect();
+            const scrollerRect = scroller.getBoundingClientRect();
+            scroller.scrollTop += rowRect.top - scrollerRect.top - (scroller.clientHeight - rowRect.height) / 2;
+            scroller.dispatchEvent(new Event("scroll"));
+          } else {
+            row.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+          }
+          const rect = row.getBoundingClientRect();
+          if (!(rect.width > 0 && rect.height > 0)) {
+            return { found: true, name: matchedName, x: null, y: null };
+          }
+          return {
+            found: true,
+            name: matchedName,
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          };
+        }
         const scroller = findChatListScroller();
-        if (!scroller) return { moved: false, atEnd: true, noScroller: true };
+        if (!scroller) return { found: false, moved: false, atEnd: true, noScroller: true };
         const prev = scroller.scrollTop;
         const step = Math.max(160, Math.floor(scroller.clientHeight * 0.8));
         scroller.scrollTop = Math.min(scroller.scrollTop + step, scroller.scrollHeight);
@@ -506,12 +527,16 @@ export async function runOpenCandidateChat(page, candidateName, exact = true) {
           scroller.dispatchEvent(new Event("scroll"));
         }
         const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
-        return { moved, atEnd };
+        return { found: false, moved, atEnd, noScroller: false };
       })()`));
-            if (scrollState.noScroller) {
+            if (step.found) {
+                matched = { name: step.name, x: step.x, y: step.y };
                 break;
             }
-            if (!scrollState.moved) {
+            if (step.noScroller) {
+                break;
+            }
+            if (!step.moved) {
                 stuckRounds += 1;
                 if (stuckRounds >= 3) {
                     break;
@@ -520,60 +545,22 @@ export async function runOpenCandidateChat(page, candidateName, exact = true) {
             else {
                 stuckRounds = 0;
             }
-            if (scrollState.atEnd) {
+            if (step.atEnd) {
                 await sleepRandom(LIST_LAZY_LOAD_WAIT_MS.min, LIST_LAZY_LOAD_WAIT_MS.max);
             }
             await sleepRandom(OPEN_CHAT_SCROLL_GAP_MS.min, OPEN_CHAT_SCROLL_GAP_MS.max);
         }
-        if (!targetWrap) {
+        if (!matched) {
             throw new Error(`未在聊天列表中找到候选人：${targetName}`);
         }
-        const clickNameLiteral = JSON.stringify(foundName || targetName);
-        const clickExactLiteral = JSON.stringify(exact);
-        const scrolledToTarget = (await page.evaluate(`(() => {
-      const targetName = ${clickNameLiteral};
-      const exactMatch = ${clickExactLiteral};
-      const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-      const matches = (value) => exactMatch ? value === targetName : value.includes(targetName);
-      const wraps = Array.from(document.querySelectorAll(".geek-item-wrap"));
-      const wrap = wraps.find((el) => matches(norm(el.querySelector(".geek-name")?.textContent)));
-      if (!wrap) return false;
-      const row = wrap.querySelector(".geek-item") || wrap;
-      ${FIND_CHAT_LIST_SCROLLER_JS}
-      const scroller = findChatListScroller(row);
-      if (scroller) {
-        const rowRect = row.getBoundingClientRect();
-        const scrollerRect = scroller.getBoundingClientRect();
-        scroller.scrollTop += rowRect.top - scrollerRect.top - (scroller.clientHeight - rowRect.height) / 2;
-        scroller.dispatchEvent(new Event("scroll"));
-      } else {
-        row.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
-      }
-      return true;
-    })()`));
-        if (!scrolledToTarget) {
-            throw new Error(`未能重新定位候选人行：${foundName || targetName}`);
+        const foundName = matched.name || targetName;
+        if (matched.x === null ||
+            matched.y === null ||
+            !Number.isFinite(matched.x) ||
+            !Number.isFinite(matched.y)) {
+            throw new Error(`未能重新定位候选人行：${foundName}`);
         }
-        await sleepRandom(120, 220);
-        const clickPoint = (await page.evaluate(`(() => {
-      const targetName = ${clickNameLiteral};
-      const exactMatch = ${clickExactLiteral};
-      const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-      const matches = (value) => exactMatch ? value === targetName : value.includes(targetName);
-      const wraps = Array.from(document.querySelectorAll(".geek-item-wrap"));
-      const wrap = wraps.find((el) => matches(norm(el.querySelector(".geek-name")?.textContent)));
-      if (!wrap) return null;
-      const row = wrap.querySelector(".geek-item") || wrap;
-      const rect = row.getBoundingClientRect();
-      return {
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
-      };
-    })()`));
-        if (!clickPoint) {
-            throw new Error(`未能重新定位候选人行：${foundName || targetName}`);
-        }
-        await page.mouse.click(clickPoint.x, clickPoint.y, { delay: 40 });
+        await page.mouse.click(matched.x, matched.y, { delay: 40 });
         await sleepRandom(OPEN_CHAT_AFTER_ROW_CLICK_MS.min, OPEN_CHAT_AFTER_ROW_CLICK_MS.max);
         try {
             await waitForOpenedCandidateChat(page, foundName);

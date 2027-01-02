@@ -96,7 +96,19 @@ function messageElement(kind) {
 }
 
 function fixture(config = {}) {
-  const state = { now: 0, scheduled: [], clicked: [], tabs: [], tab: 'all', url: 'https://www.zhipin.com/web/chat/index' };
+  const state = {
+    now: 0,
+    scheduled: [],
+    clicked: [],
+    tabs: [],
+    tab: 'all',
+    url: 'https://www.zhipin.com/web/chat/index',
+    evaluateCalls: 0,
+    queryAllCalls: 0,
+    afterReadyEvalCount: 0,
+    beforeClickEvalCount: 0,
+    scrollEvents: 0,
+  };
   const advance = milliseconds => {
     const deadline = state.now + milliseconds;
     while (state.scheduled.some(event => event.at <= deadline)) {
@@ -115,8 +127,7 @@ function fixture(config = {}) {
   document.visibilityState = config.background ? 'hidden' : 'visible';
   const list = new Element('user-list');
   document.append(list);
-  const candidates = config.rows ?? [{ name: '梁伟佳', badge: '1' }];
-  const rows = candidates.map((candidate, index) => {
+  const makeRow = (candidate, index, baseTopOffset = 100) => {
     const hasBadge = candidate.badge !== null;
     const badge = hasBadge
       ? new Element('badge-count', candidate.badgeTextDelay === undefined ? candidate.badge ?? '' : '')
@@ -129,7 +140,11 @@ function fixture(config = {}) {
     ];
     if (hasBadge && candidate.badgeDelay === undefined) children.push(badge);
     const row = new Element('geek-item', '', children);
-    row.rect = { left: 0, top: 100 + index * 40, width: 300, height: 30 };
+    const baseTop = baseTopOffset + index * 40;
+    row.rect = candidate.rect ?? { left: 0, top: baseTop, width: 300, height: 30 };
+    if (config.scrollPages && !candidate.rect) {
+      row.getBoundingClientRect = () => ({ left: 0, top: baseTop - list.scrollTop, width: 300, height: 30 });
+    }
     if (hasBadge) {
       if (candidate.badgeDelay !== undefined) {
         schedule(candidate.badgeDelay, () => row.append(badge));
@@ -142,8 +157,44 @@ function fixture(config = {}) {
       }
     }
     return row;
-  });
-  const wraps = rows.map(row => new Element('geek-item-wrap', '', [row]));
+  };
+  let rows;
+  let wraps;
+  let scrollPageWraps = null;
+  if (config.scrollPages) {
+    list.style.overflowY = 'auto';
+    list.clientHeight = config.scrollerClientHeight ?? 200;
+    list.scrollHeight = config.scrollerScrollHeight ?? (list.clientHeight + (config.scrollPages.length - 1) * 160);
+    list.rect = { left: 0, top: 0, width: 300, height: list.clientHeight };
+    let currentScrollTop = 0;
+    Object.defineProperty(list, 'scrollTop', {
+      get: () => currentScrollTop,
+      set: value => {
+        const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+        currentScrollTop = Math.max(0, Math.min(value, maxScroll));
+      },
+    });
+    scrollPageWraps = config.scrollPages.map((pageRows, pageIndex) =>
+      pageRows.map((candidate, rowIndex) => {
+        const row = makeRow(candidate, rowIndex, pageIndex * 160 + 100);
+        return new Element('geek-item-wrap', '', [row]);
+      }),
+    );
+    rows = scrollPageWraps.flat().map(wrap => wrap.querySelector('.geek-item'));
+    wraps = scrollPageWraps[0] ?? [];
+    list.dispatchEvent = event => {
+      if (event.type === 'scroll') {
+        state.scrollEvents += 1;
+        const pageIndex = Math.min(scrollPageWraps.length - 1, Math.floor(list.scrollTop / 160));
+        wraps = scrollPageWraps[pageIndex] ?? [];
+        refreshList();
+      }
+    };
+  } else {
+    const candidates = config.rows ?? [{ name: '梁伟佳', badge: '1' }];
+    rows = candidates.map((candidate, index) => makeRow(candidate, index));
+    wraps = rows.map(row => new Element('geek-item-wrap', '', [row]));
+  }
   const refreshList = () => {
     list.children = [];
     const visible = state.tab === 'unread' && !config.unreadTabShowsAll
@@ -183,7 +234,10 @@ function fixture(config = {}) {
   const page = {
     url: () => state.url,
     goto: async () => { throw new Error('当前页面已在聊天页，不应重新导航'); },
-    evaluate: async script => evaluate(script),
+    evaluate: async script => {
+      state.evaluateCalls += 1;
+      return evaluate(script);
+    },
     waitForFunction: async (script, options = {}) => {
       if (evaluate(script)) return;
       const timeout = options.timeout ?? 30_000;
@@ -196,15 +250,19 @@ function fixture(config = {}) {
       advance(deadline - state.now);
       throw new Error(`Waiting failed: ${timeout}ms exceeded`);
     },
-    $$: async selector => document.querySelectorAll(selector).map(element => ({
-      $eval: async (childSelector, callback) => {
-        const child = element.querySelector(childSelector);
-        if (!child) throw new Error('未找到元素：' + childSelector);
-        return callback(child);
-      },
-    })),
+    $$: async selector => {
+      state.queryAllCalls += 1;
+      return document.querySelectorAll(selector).map(element => ({
+        $eval: async (childSelector, callback) => {
+          const child = element.querySelector(childSelector);
+          if (!child) throw new Error('未找到元素：' + childSelector);
+          return callback(child);
+        },
+      }));
+    },
     mouse: {
       click: async (x, y) => {
+        state.beforeClickEvalCount = state.evaluateCalls;
         const row = list.querySelectorAll('.geek-item').find(item => {
           const rect = item.getBoundingClientRect();
           return x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height;
@@ -265,10 +323,18 @@ function fixture(config = {}) {
       getBossPageRiskState: () => null,
     },
   });
+  const trackedListModule = {
+    ...listModule,
+    ensureChatListReady: async (...args) => {
+      const result = await listModule.ensureChatListReady(...args);
+      state.afterReadyEvalCount = state.evaluateCalls;
+      return result;
+    },
+  };
   const chat = loadSource('../src/toolset/chat.ts', {
     '../browser/index.js': browser,
     '../common/auth.js': auth,
-    './list.js': listModule,
+    './list.js': trackedListModule,
   });
   return { state, page, list: listModule, chat };
 }
@@ -491,4 +557,80 @@ test('角标持续变化达到超时时报错而非返回未就绪数据', async
   }));
   const f = fixture({ rows: [{ name: '变动候选人', badge: 'start', badgeUpdates }] });
   await assert.rejects(f.list.runGetCandidateList(), /未稳定/);
+});
+
+test('按姓名精确匹配在单次 evaluate 内完成查找与坐标读取且零 page.$$ 调用', async () => {
+  const f = fixture({
+    rows: [{ name: '张三' }, { name: '梁伟佳' }, { name: '李四' }],
+  });
+  const output = await f.chat.runOpenCandidateChat(f.page, '梁伟佳', true);
+  assert.match(output, /成功进入候选人聊天：梁伟佳/);
+  assert.deepEqual(f.state.clicked, ['梁伟佳']);
+  assert.equal(f.state.queryAllCalls, 0);
+  assert.equal(f.state.beforeClickEvalCount - f.state.afterReadyEvalCount, 1);
+});
+
+test('按姓名包含匹配在单次 evaluate 内完成查找与坐标读取且零 page.$$ 调用', async () => {
+  const f = fixture({
+    rows: [{ name: '张三' }, { name: '  梁伟佳  ' }, { name: '李四' }],
+  });
+  const output = await f.chat.runOpenCandidateChat(f.page, '伟佳', false);
+  assert.match(output, /姓名: 梁伟佳/);
+  assert.deepEqual(f.state.clicked, ['梁伟佳']);
+  assert.equal(f.state.queryAllCalls, 0);
+  assert.equal(f.state.beforeClickEvalCount - f.state.afterReadyEvalCount, 1);
+});
+
+test('多轮滚动查找每轮仅执行一次 page.evaluate 且零 page.$$ 调用', async () => {
+  const f = fixture({
+    scrollPages: [
+      [{ name: '候选人一' }, { name: '候选人二' }],
+      [{ name: '候选人三' }, { name: '候选人四' }],
+      [{ name: '候选人五' }, { name: '梁伟佳' }],
+    ],
+  });
+  const output = await f.chat.runOpenCandidateChat(f.page, '梁伟佳', true);
+  assert.match(output, /成功进入候选人聊天：梁伟佳/);
+  assert.deepEqual(f.state.clicked, ['梁伟佳']);
+  assert.equal(f.state.queryAllCalls, 0);
+  assert.equal(f.state.beforeClickEvalCount - f.state.afterReadyEvalCount, 3);
+});
+
+test('候选人不存在时无滚动容器仅查一轮，有滚动容器在触底停滞三轮后结束且零 page.$$ 调用', async () => {
+  const noScroller = fixture({ rows: [{ name: '张三' }] });
+  await assert.rejects(
+    noScroller.chat.runOpenCandidateChat(noScroller.page, '不存在', true),
+    /未在聊天列表中找到候选人：不存在/,
+  );
+  assert.equal(noScroller.state.queryAllCalls, 0);
+  assert.equal(noScroller.state.evaluateCalls - noScroller.state.afterReadyEvalCount, 1);
+  assert.deepEqual(noScroller.state.clicked, []);
+
+  const scrollable = fixture({
+    scrollPages: [
+      [{ name: '候选人一' }],
+      [{ name: '候选人二' }],
+      [{ name: '候选人三' }],
+    ],
+  });
+  await assert.rejects(
+    scrollable.chat.runOpenCandidateChat(scrollable.page, '不存在', true),
+    /未在聊天列表中找到候选人：不存在/,
+  );
+  assert.equal(scrollable.state.queryAllCalls, 0);
+  assert.equal(scrollable.state.evaluateCalls - scrollable.state.afterReadyEvalCount, 5);
+  assert.deepEqual(scrollable.state.clicked, []);
+});
+
+test('命中候选人行尺寸无效时抛出未能重新定位错误且零点击', async () => {
+  const f = fixture({
+    rows: [{ name: '梁伟佳', rect: { left: 0, top: 0, width: 0, height: 0 } }],
+  });
+  await assert.rejects(
+    f.chat.runOpenCandidateChat(f.page, '梁伟佳', true),
+    /未能重新定位候选人行：梁伟佳/,
+  );
+  assert.equal(f.state.queryAllCalls, 0);
+  assert.equal(f.state.evaluateCalls - f.state.afterReadyEvalCount, 1);
+  assert.deepEqual(f.state.clicked, []);
 });
