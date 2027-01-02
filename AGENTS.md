@@ -26,6 +26,7 @@ Windows 的 Job Object 可能在 CLI 退出时连带杀掉浏览器。仅 WMI �
 
 - 页面 URL、命令功能和当前位置要求记录在 `docs/boss-url-map.md`。
 - 修改导航、命令入口、当前位置校验或 help 文案前，先查阅并同步更新该文档。
+- 修改 `landing/` 后，在仓库根目录运行 `npm --prefix landing run lint` 做本地 lint 检查。
 
 ## 浏览器与离线验证
 
