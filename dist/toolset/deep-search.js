@@ -257,7 +257,7 @@ async function fillAutoResizeTextareaInRow(page, titleKeyword, rowIndex, value) 
     })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)}, ${JSON.stringify(value)})`);
 }
 async function clickFormContentWordCenter(page, titleKeyword, rowIndex) {
-    const pos = await page.evaluate(`((kw, idx) => {
+    const pos = (await page.evaluate(`((kw, idx) => {
       function norm(v) {
         return (v ?? '').replace(/\\s+/g, ' ').trim();
       }
@@ -277,7 +277,7 @@ async function clickFormContentWordCenter(page, titleKeyword, rowIndex) {
       word.scrollIntoView({ block: 'center', inline: 'nearest' });
       const r = word.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`);
+    })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`));
     if (!pos || !(pos.x > 0 && pos.y > 0)) {
         return false;
     }
@@ -405,7 +405,7 @@ async function fillRowAtIndexInSection(page, titleKeyword, rowIndex, text) {
     const contentClicked = await clickFormContentListItemContent(page, titleKeyword, rowIndex);
     let clickedIndex = rowIndex;
     if (!contentClicked) {
-        clickedIndex = await page.evaluate(`((kw, idx) => {
+        clickedIndex = (await page.evaluate(`((kw, idx) => {
         function norm(v) {
           return (v ?? '').replace(/\\s+/g, ' ').trim();
         }
@@ -433,7 +433,7 @@ async function fillRowAtIndexInSection(page, titleKeyword, rowIndex, text) {
           );
         titleEl.click();
         return idx;
-      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`);
+      })(${JSON.stringify(titleKeyword)}, ${JSON.stringify(rowIndex)})`));
         if (clickedIndex < 0) {
             return false;
         }
@@ -1312,8 +1312,12 @@ export async function clickGreetDeepSearch(page, target) {
     }
 }
 function renderFormSnapshotOnly(snap) {
-    const core = snap.coreRequirements.length > 0 ? snap.coreRequirements.join('｜') : '（空）';
-    const bonus = snap.bonusRequirements.length > 0 ? snap.bonusRequirements.join('｜') : '（空）';
+    const core = snap.coreRequirements.length > 0
+        ? snap.coreRequirements.join('｜')
+        : '（空）';
+    const bonus = snap.bonusRequirements.length > 0
+        ? snap.bonusRequirements.join('｜')
+        : '（空）';
     return [
         '已更新深度搜索表单（未触发「立即匹配」）。',
         `职位：${snap.selectedJob || '未知职位'}`,
@@ -1324,8 +1328,12 @@ function renderFormSnapshotOnly(snap) {
     ].join('\n');
 }
 function renderSearchFormSummary(snap, actionLine) {
-    const core = snap.coreRequirements.length > 0 ? snap.coreRequirements.join('；') : '（空）';
-    const bonus = snap.bonusRequirements.length > 0 ? snap.bonusRequirements.join('；') : '（空）';
+    const core = snap.coreRequirements.length > 0
+        ? snap.coreRequirements.join('；')
+        : '（空）';
+    const bonus = snap.bonusRequirements.length > 0
+        ? snap.bonusRequirements.join('；')
+        : '（空）';
     return [
         actionLine,
         `职位：${snap.selectedJob || '未知职位'}`,
@@ -1450,7 +1458,9 @@ export async function runBossSearch(opts = {}) {
                 return renderSearchFormSummary(snap, actionLine);
             }
             const geeks = (await readDeepSearchGeekList(page)).slice(0, 20);
-            const listTitle = shouldMatch ? '本次新增推荐简历（最新20条）' : '推荐简历';
+            const listTitle = shouldMatch
+                ? '本次新增推荐简历（最新20条）'
+                : '推荐简历';
             return renderDeepSearchOutput(snap, geeks, actionLine, listTitle);
         });
     }

@@ -13,16 +13,28 @@ const SHOULD_ALLOW_VERBOSE_CONSOLE =
 const BLOCKED_SECURITY_SCRIPT_PATTERNS = [
   { urlPattern: '*zhipin-security/web/boss/*', requestStage: 'Request' },
   { urlPattern: '*zhipin-boss*risk-detection*', requestStage: 'Request' },
-  { urlPattern: '*bosszhipin.com/static/zhipin/geek/sdk/*', requestStage: 'Request' },
+  {
+    urlPattern: '*bosszhipin.com/static/zhipin/geek/sdk/*',
+    requestStage: 'Request',
+  },
 ] as const;
 
 const REPORT_REQUEST_PATTERNS = [
   { urlPattern: '*logapi.zhipin.com/dap/api/json*', requestStage: 'Request' },
-  { urlPattern: '*logapi-dev.weizhipin.com/dap/api/json*', requestStage: 'Request' },
+  {
+    urlPattern: '*logapi-dev.weizhipin.com/dap/api/json*',
+    requestStage: 'Request',
+  },
   { urlPattern: '*apm-fe.zhipin.com/wapi/zpApm/*', requestStage: 'Request' },
-  { urlPattern: '*apm-fe-qa.weizhipin.com/wapi/zpApm/*', requestStage: 'Request' },
+  {
+    urlPattern: '*apm-fe-qa.weizhipin.com/wapi/zpApm/*',
+    requestStage: 'Request',
+  },
   { urlPattern: '*warlock.zhipin.com/wapi/warlock/*', requestStage: 'Request' },
-  { urlPattern: '*shink.zhipin.com/wapi/dapCommon/json*', requestStage: 'Request' },
+  {
+    urlPattern: '*shink.zhipin.com/wapi/dapCommon/json*',
+    requestStage: 'Request',
+  },
 ] as const;
 
 const SHOULD_ALLOW_RISK_NAV =
@@ -38,7 +50,10 @@ const RISK_NAVIGATION_PATTERNS = [
   { urlPattern: '*/web/passport/zp/security.html*', requestStage: 'Request' },
   { urlPattern: '*/web/passport/cm/403.html*', requestStage: 'Request' },
   { urlPattern: '*/web/passport/cm/verify.html*', requestStage: 'Request' },
-  { urlPattern: '*/web/passport/cm/security-check.html*', requestStage: 'Request' },
+  {
+    urlPattern: '*/web/passport/cm/security-check.html*',
+    requestStage: 'Request',
+  },
 ] as const;
 
 const REPORT_REQUEST_RE =
@@ -91,25 +106,37 @@ function logToPageConsole(cdp: CDPSession, message: string): void {
     })
     .catch((error) => {
       if (isFrameNavigationError(error)) return;
-      console.error('[boss-cli] CDP 诊断写入失败', error instanceof Error ? error.name : 'unknown');
+      console.error(
+        '[boss-cli] CDP 诊断写入失败',
+        error instanceof Error ? error.name : 'unknown',
+      );
     });
 }
 
-function readRequestHeader(headers: RequestHeaders, name: string): string | undefined {
+function readRequestHeader(
+  headers: RequestHeaders,
+  name: string,
+): string | undefined {
   const lowerName = name.toLowerCase();
-  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === lowerName);
+  const entry = Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === lowerName,
+  );
   return entry?.[1];
 }
 
 function buildNoContentResponseHeaders(headers: RequestHeaders) {
-  const origin = readRequestHeader(headers, 'origin') ?? 'https://www.zhipin.com';
+  const origin =
+    readRequestHeader(headers, 'origin') ?? 'https://www.zhipin.com';
   const requestedHeaders =
     readRequestHeader(headers, 'access-control-request-headers') ??
     'content-type,x-requested-with,traceid,zp_token,__zp_stoken__';
   return [
     { name: 'access-control-allow-origin', value: origin },
     { name: 'access-control-allow-credentials', value: 'true' },
-    { name: 'access-control-allow-methods', value: 'GET,POST,PUT,PATCH,DELETE,OPTIONS' },
+    {
+      name: 'access-control-allow-methods',
+      value: 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    },
     { name: 'access-control-allow-headers', value: requestedHeaders },
     { name: 'cache-control', value: 'no-store' },
   ];
@@ -343,9 +370,13 @@ const BOSS_PAGE_GUARD_SCRIPT_TEMPLATE = `(function() {
 })();`;
 
 function buildPageGuardScript(): string {
-  return BOSS_PAGE_GUARD_SCRIPT_TEMPLATE
-    .replace('__SHOULD_ALLOW_CONSOLE_CLEAR__', SHOULD_ALLOW_CONSOLE_CLEAR ? 'true' : 'false')
-    .replace('__SHOULD_ALLOW_VERBOSE_CONSOLE__', SHOULD_ALLOW_VERBOSE_CONSOLE ? 'true' : 'false');
+  return BOSS_PAGE_GUARD_SCRIPT_TEMPLATE.replace(
+    '__SHOULD_ALLOW_CONSOLE_CLEAR__',
+    SHOULD_ALLOW_CONSOLE_CLEAR ? 'true' : 'false',
+  ).replace(
+    '__SHOULD_ALLOW_VERBOSE_CONSOLE__',
+    SHOULD_ALLOW_VERBOSE_CONSOLE ? 'true' : 'false',
+  );
 }
 
 const browsersWithTargetGuard = new WeakSet<Browser>();
@@ -383,10 +414,9 @@ export function clearBossPageRiskState(page: Page): void {
 async function relaxRiskNavigationBlocking(page: Page): Promise<void> {
   const cdp = cdpSessionByPage.get(page);
   if (!cdp) return;
-  await cdp
-    .send('Fetch.enable', {
-      patterns: [...BLOCKED_SECURITY_SCRIPT_PATTERNS, ...REPORT_REQUEST_PATTERNS],
-    });
+  await cdp.send('Fetch.enable', {
+    patterns: [...BLOCKED_SECURITY_SCRIPT_PATTERNS, ...REPORT_REQUEST_PATTERNS],
+  });
 }
 
 function tripPageRisk(page: Page, state: BossPageRiskState): void {
@@ -413,7 +443,11 @@ function ensurePageNavigationGuard(page: Page): void {
   const bounceAt: number[] = [];
   const commitAt = new Map<string, number[]>();
 
-  const withinWindow = (stamps: number[], now: number, windowMs: number): number[] => {
+  const withinWindow = (
+    stamps: number[],
+    now: number,
+    windowMs: number,
+  ): number[] => {
     const kept = stamps.filter((t) => now - t <= windowMs);
     stamps.length = 0;
     stamps.push(...kept);
@@ -452,14 +486,19 @@ function ensurePageNavigationGuard(page: Page): void {
       void relaxRiskNavigationBlocking(page)
         .then(() => page.goto(url, { waitUntil: 'load', timeout: 60_000 }))
         .catch((error) => {
-          console.error('[boss-cli] 熔断后恢复验证页失败', error instanceof Error ? error.name : 'unknown');
+          console.error(
+            '[boss-cli] 熔断后恢复验证页失败',
+            error instanceof Error ? error.name : 'unknown',
+          );
         });
       return;
     }
 
-    void page.goto(BOSS_CHAT_INDEX_URL, { waitUntil: 'load', timeout: 60_000 }).catch(() => {
-      console.error(`[boss-cli] 风险页导航恢复失败：${url}`);
-    });
+    void page
+      .goto(BOSS_CHAT_INDEX_URL, { waitUntil: 'load', timeout: 60_000 })
+      .catch(() => {
+        console.error(`[boss-cli] 风险页导航恢复失败：${url}`);
+      });
   });
   pagesWithNavigationGuard.add(page);
 }
@@ -495,7 +534,9 @@ async function ensurePageRequestGuard(page: Page): Promise<void> {
           requestId: params.requestId,
           responseCode: 204,
           responsePhrase: 'No Content',
-          responseHeaders: buildNoContentResponseHeaders(params.request.headers),
+          responseHeaders: buildNoContentResponseHeaders(
+            params.request.headers,
+          ),
         })
         .catch(() => {
           console.error(`[boss-cli] 日志上报请求拦截响应失败：${url}`);
@@ -556,8 +597,15 @@ async function installBackgroundPageGuards(page: Page): Promise<void> {
   try {
     await installBossPageGuards(page);
   } catch (error) {
-    if (!pagesWithPreload.has(page) || pagesWithInitGuard.has(page) || !isFrameNavigationError(error)) throw error;
-    console.error('[boss-cli] 其他标签页正在导航，当前文档上下文已销毁，新文档守卫已注册。');
+    if (
+      !pagesWithPreload.has(page) ||
+      pagesWithInitGuard.has(page) ||
+      !isFrameNavigationError(error)
+    )
+      throw error;
+    console.error(
+      '[boss-cli] 其他标签页正在导航，当前文档上下文已销毁，新文档守卫已注册。',
+    );
   }
 }
 
@@ -568,7 +616,10 @@ async function installTargetPageGuards(target: Target): Promise<void> {
   await installBackgroundPageGuards(page);
 }
 
-export async function installBossBrowserPageGuards(browser: Browser, active?: Page): Promise<void> {
+export async function installBossBrowserPageGuards(
+  browser: Browser,
+  active?: Page,
+): Promise<void> {
   if (!browsersWithTargetGuard.has(browser)) {
     browser.on('targetcreated', (target) => {
       void installTargetPageGuards(target).catch((e) => {
@@ -581,6 +632,7 @@ export async function installBossBrowserPageGuards(browser: Browser, active?: Pa
 
   if (active) await installBossPageGuards(active);
   for (const page of await browser.pages()) {
-    if (page !== active && !page.isClosed()) await installBackgroundPageGuards(page);
+    if (page !== active && !page.isClosed())
+      await installBackgroundPageGuards(page);
   }
 }

@@ -17,7 +17,7 @@ async function pickExistingPage(browser: Browser): Promise<Page | null> {
   const pages = (await browser.pages()).filter((p) => !p.isClosed());
   if (pages.length === 0) return null;
 
-  const urls = pages.map(page => page.url());
+  const urls = pages.map((page) => page.url());
 
   const zhipin = pages.find((p, i) => {
     const u = urls[i] ?? '';
@@ -36,12 +36,13 @@ export async function runLogin(): Promise<string> {
   process.env.BOSS_BROWSER_HEADLESS = 'false';
   if ((await probeRemoteHeadless()) === true) {
     if (getBrowserRef()) await disconnectBrowserSession();
-    else if (!await closeRemoteBrowser()) throw new Error('无法关闭无头浏览器，已停止登录。');
+    else if (!(await closeRemoteBrowser()))
+      throw new Error('无法关闭无头浏览器，已停止登录。');
   }
 
   let browser: Browser | null = null;
   try {
-    browser = (await ensureAndGetBrowser()) ?? (getBrowserRef() ?? null);
+    browser = (await ensureAndGetBrowser()) ?? getBrowserRef() ?? null;
     if (!browser) {
       await ensureBrowserSession();
       browser = getBrowserRef() ?? null;
@@ -70,4 +71,3 @@ export async function runLogin(): Promise<string> {
     'Agent调用方：把控制权交还给人类，不要在这一步自行 sleep / poll / retry',
   ].join('\n');
 }
-

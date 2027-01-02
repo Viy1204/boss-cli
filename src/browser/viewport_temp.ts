@@ -12,11 +12,19 @@ function resolvedTempHeightPx(heightPx?: number): number {
   if (heightPx !== undefined) {
     return heightPx;
   }
-  const envH = Number.parseInt(process.env.BOSS_RESUME_SCREENSHOT_VIEWPORT_HEIGHT?.trim() ?? '', 10);
-  return Number.isFinite(envH) && envH > 0 ? envH : DEFAULT_TEMP_VIEWPORT_HEIGHT_PX;
+  const envH = Number.parseInt(
+    process.env.BOSS_RESUME_SCREENSHOT_VIEWPORT_HEIGHT?.trim() ?? '',
+    10,
+  );
+  return Number.isFinite(envH) && envH > 0
+    ? envH
+    : DEFAULT_TEMP_VIEWPORT_HEIGHT_PX;
 }
 
-function dimensionsForTempHeight(prev: ViewportState, heightPx?: number): ViewportNonNull {
+function dimensionsForTempHeight(
+  prev: ViewportState,
+  heightPx?: number,
+): ViewportNonNull {
   const height = resolvedTempHeightPx(heightPx);
   const base = defaultViewportFromEnv();
   return {
@@ -44,7 +52,9 @@ function dimensionsAfterResume(prev: ViewportState): ViewportNonNull {
   };
 }
 
-export async function snapshotBossPageViewport(page: Page): Promise<BossViewportSnapshot> {
+export async function snapshotBossPageViewport(
+  page: Page,
+): Promise<BossViewportSnapshot> {
   const v = await page.viewport();
   if (v) {
     return {
@@ -56,11 +66,11 @@ export async function snapshotBossPageViewport(page: Page): Promise<BossViewport
       isLandscape: v.isLandscape ?? false,
     };
   }
-  const dims = await page.evaluate(`(() => ({
+  const dims = (await page.evaluate(`(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
     dpr: window.devicePixelRatio || 1,
-  }))()`) as { width: number; height: number; dpr: number };
+  }))()`)) as { width: number; height: number; dpr: number };
   const width = Math.max(320, Math.round(dims.width));
   const height = Math.max(240, Math.round(dims.height));
   return {
@@ -81,6 +91,9 @@ export async function setTempHeight(
   await page.setViewport(dimensionsForTempHeight(prev, heightPx));
 }
 
-export async function resumeHeight(page: Page, prev: ViewportState): Promise<void> {
+export async function resumeHeight(
+  page: Page,
+  prev: ViewportState,
+): Promise<void> {
   await page.setViewport(dimensionsAfterResume(prev));
 }

@@ -4,7 +4,7 @@ function apiKey() {
     return process.env.API_KEY?.trim() || process.env.BOSS_BAIDU_API_KEY?.trim();
 }
 function secretKey() {
-    return process.env.SECRET_KEY?.trim() || process.env.BOSS_BAIDU_SECRET_KEY?.trim();
+    return (process.env.SECRET_KEY?.trim() || process.env.BOSS_BAIDU_SECRET_KEY?.trim());
 }
 export function isBaiduOcrConfigured() {
     return !!(apiKey() && secretKey());

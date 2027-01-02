@@ -8,8 +8,15 @@ import * as auth from '../dist/common/auth.js';
 import * as foreground from '../dist/browser/cdp_browser.js';
 
 async function withEnv(vars, run) {
-  const names = ['BOSS_BROWSER_NO_FOREGROUND', 'BOSS_BROWSER_HEADLESS', 'RECRUIT_BROWSER_HIDDEN', 'BOSS_BROWSER_DISABLE_JS'];
-  const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  const names = [
+    'BOSS_BROWSER_NO_FOREGROUND',
+    'BOSS_BROWSER_HEADLESS',
+    'RECRUIT_BROWSER_HIDDEN',
+    'BOSS_BROWSER_DISABLE_JS',
+  ];
+  const saved = Object.fromEntries(
+    names.map((name) => [name, process.env[name]]),
+  );
   try {
     for (const name of names) delete process.env[name];
     for (const [name, value] of Object.entries(vars)) process.env[name] = value;
@@ -25,16 +32,28 @@ async function withEnv(vars, run) {
 async function loadSource(relative, imports) {
   const source = await readFile(new URL(relative, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
   });
   const exports = {};
-  vm.runInNewContext(outputText, {
-    exports, process, URL,
-    require(specifier) {
-      assert.ok(Object.hasOwn(imports, specifier), `未隔离的依赖：${specifier}`);
-      return imports[specifier];
+  vm.runInNewContext(
+    outputText,
+    {
+      exports,
+      process,
+      URL,
+      require(specifier) {
+        assert.ok(
+          Object.hasOwn(imports, specifier),
+          `未隔离的依赖：${specifier}`,
+        );
+        return imports[specifier];
+      },
     },
-  }, { filename: relative });
+    { filename: relative },
+  );
   return exports;
 }
 
@@ -42,25 +61,45 @@ async function readFixture(windowState = 'normal') {
   const calls = { raised: 0 };
   const noDelay = async () => undefined;
   const tab = {
-    textContent: '全部', className: 'active',
+    textContent: '全部',
+    className: 'active',
     dispatchEvent: () => true,
-    click() { this.className = 'active'; },
+    click() {
+      this.className = 'active';
+    },
     getAttribute: () => 'true',
-    closest() { return this; },
+    closest() {
+      return this;
+    },
   };
-  const link = { textContent: '沟通', getAttribute: () => '/web/chat/index', querySelector: () => null };
+  const link = {
+    textContent: '沟通',
+    getAttribute: () => '/web/chat/index',
+    querySelector: () => null,
+  };
   const items = [
-    { '.geek-name': '虚构候选甲', '.source-job': '虚构岗位', '.badge-count': '2' },
-    { '.geek-name': '虚构候选乙', '.source-job': '虚构岗位', '.badge-count': '' },
-  ].map(fields => ({
+    {
+      '.geek-name': '虚构候选甲',
+      '.source-job': '虚构岗位',
+      '.badge-count': '2',
+    },
+    {
+      '.geek-name': '虚构候选乙',
+      '.source-job': '虚构岗位',
+      '.badge-count': '',
+    },
+  ].map((fields) => ({
     getAttribute: () => null,
-    querySelector: selector => ({ textContent: fields[selector] || '' }),
+    querySelector: (selector) => ({ textContent: fields[selector] || '' }),
   }));
   const document = {
     readyState: 'complete',
     querySelector(selector) {
       if (selector === '.menu-list') return { querySelectorAll: () => [link] };
-      if (selector === '.chat-message-filter-left') return { querySelectorAll: () => [tab, { ...tab, textContent: '未读' }] };
+      if (selector === '.chat-message-filter-left')
+        return {
+          querySelectorAll: () => [tab, { ...tab, textContent: '未读' }],
+        };
       return null;
     },
     querySelectorAll(selector) {
@@ -68,13 +107,20 @@ async function readFixture(windowState = 'normal') {
       return items;
     },
   };
-  const evaluate = script => vm.runInNewContext(script, { document, MouseEvent: class {} });
+  const evaluate = (script) =>
+    vm.runInNewContext(script, { document, MouseEvent: class {} });
   const page = {
     url: () => auth.BOSS_CHAT_INDEX_URL,
     isClosed: () => false,
-    async evaluate(script) { return evaluate(script); },
-    async waitForFunction(script) { assert.ok(evaluate(script), '页面就绪条件不满足'); },
-    async bringToFront() { calls.raised++; },
+    async evaluate(script) {
+      return evaluate(script);
+    },
+    async waitForFunction(script) {
+      assert.ok(evaluate(script), '页面就绪条件不满足');
+    },
+    async bringToFront() {
+      calls.raised++;
+    },
     async createCDPSession() {
       return {
         async send(method) {
@@ -94,10 +140,15 @@ async function readFixture(windowState = 'normal') {
       setSessionPage: () => undefined,
     },
     '../browser/cdp_browser.js': foreground,
-    '../browser/human_delay.js': { CONTEXT_DESTROY_RETRY_MS: { min: 0, max: 0 } },
+    '../browser/human_delay.js': {
+      CONTEXT_DESTROY_RETRY_MS: { min: 0, max: 0 },
+    },
     '../browser/timing.js': { sleepRandom: noDelay },
-    './boss_page_guards.js': { getBossPageRiskState: () => null, installBossPageGuards: noDelay },
-    './boss_session_lock.js': { withBossSessionLock: callback => callback() },
+    './boss_page_guards.js': {
+      getBossPageRiskState: () => null,
+      installBossPageGuards: noDelay,
+    },
+    './boss_session_lock.js': { withBossSessionLock: (callback) => callback() },
   });
   const list = await loadSource('../src/toolset/list.ts', {
     '../browser/index.js': {
@@ -110,7 +161,9 @@ async function readFixture(windowState = 'normal') {
     },
     '../common/auth.js': auth,
     '../common/ensure_page.js': {
-      async ensurePage(current, options) { assert.ok(options.matches(current.url())); },
+      async ensurePage(current, options) {
+        assert.ok(options.matches(current.url()));
+      },
     },
     '../common/boss_session_page.js': session,
   });
@@ -119,7 +172,11 @@ async function readFixture(windowState = 'normal') {
 
 test('默认有头且普通列表与未读读取都不前置，仍返回实际列表结果', async () => {
   await withEnv({}, async () => {
-    assert.equal(foreground.resolveHeadlessFromEnv(), false, 'READ_MUST_STAY_HEADFUL');
+    assert.equal(
+      foreground.resolveHeadlessFromEnv(),
+      false,
+      'READ_MUST_STAY_HEADFUL',
+    );
     for (const windowState of ['normal', 'minimized']) {
       const { calls, list } = await readFixture(windowState);
       const all = await list.runGetCandidateList();
@@ -129,7 +186,11 @@ test('默认有头且普通列表与未读读取都不前置，仍返回实际�
       assert.ok(unread.includes('虚构候选甲'));
       assert.ok(!unread.includes('虚构候选乙'));
       assert.equal(calls.raised, 0, `READ_MUST_NOT_RAISE_${windowState}`);
-      assert.equal(foreground.resolveHeadlessFromEnv(), false, 'READ_MUST_STAY_HEADFUL');
+      assert.equal(
+        foreground.resolveHeadlessFromEnv(),
+        false,
+        'READ_MUST_STAY_HEADFUL',
+      );
     }
   });
 });
@@ -140,7 +201,11 @@ test('显式不前置仍使用有头模式，读取未读人选成功', async ()
     const unread = await list.runGetCandidateList({ unreadOnly: true });
     assert.ok(unread.startsWith('未读筛选：共 1 人'));
     assert.equal(calls.raised, 0);
-    assert.equal(foreground.resolveHeadlessFromEnv(), false, 'NO_FOREGROUND_IS_NOT_HEADLESS');
+    assert.equal(
+      foreground.resolveHeadlessFromEnv(),
+      false,
+      'NO_FOREGROUND_IS_NOT_HEADLESS',
+    );
   });
 });
 
@@ -161,7 +226,9 @@ test('默认后台策略不影响登录的显式前置与有头模式', async ()
     const calls = { raised: 0, navigated: 0, detached: 0 };
     const page = {
       isClosed: () => false,
-      async bringToFront() { calls.raised++; },
+      async bringToFront() {
+        calls.raised++;
+      },
       async goto(url) {
         assert.equal(url, 'https://www.zhipin.com/web/user/?ka=header-login');
         calls.navigated++;
@@ -173,7 +240,9 @@ test('默认后台策略不影响登录的显式前置与有头模式', async ()
         getPageRef: () => page,
         setSessionPage: () => undefined,
         probeRemoteHeadless: async () => false,
-        async detachBrowserSession() { calls.detached++; },
+        async detachBrowserSession() {
+          calls.detached++;
+        },
       },
     });
     const output = await login.runLogin();

@@ -33,12 +33,16 @@ export function resolveHeadlessFromEnv() {
         return false;
     return false;
 }
-const LAUNCH_ARGS_HEADLESS_SCREEN = ['--screen-info={0,0 1920x1080 workAreaBottom=40}'];
+const LAUNCH_ARGS_HEADLESS_SCREEN = [
+    '--screen-info={0,0 1920x1080 workAreaBottom=40}',
+];
 export async function probeRemoteHeadless(port = REMOTE_DEBUGGING_PORT, timeoutMs = 800) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctrl.signal });
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+            signal: ctrl.signal,
+        });
         if (!res.ok)
             return null;
         const data = (await res.json());
@@ -93,7 +97,9 @@ function abortLaunch(proc, cause) {
                 throw new Error('未能终止浏览器进程 ' + proc.pid);
         }
         catch (error) {
-            throw new AggregateError([cause, error], '浏览器启动和清理均失败', { cause });
+            throw new AggregateError([cause, error], '浏览器启动和清理均失败', {
+                cause,
+            });
         }
     }
     throw cause;
@@ -113,7 +119,7 @@ function waitForDevToolsWebSocketUrl(proc, userDataDir, timeoutMs) {
                     rl.close();
                 }
                 catch (error) {
-                    console.error("[boss-cli] 关闭浏览器启动日志流失败", error);
+                    console.error('[boss-cli] 关闭浏览器启动日志流失败', error);
                 }
             }
             rls.length = 0;
@@ -298,9 +304,7 @@ function findLocalChromiumExecutable() {
     }
     return undefined;
 }
-export const LAUNCH_ARGS_LESS_AUTOMATION = [
-    '--disable-infobars',
-];
+export const LAUNCH_ARGS_LESS_AUTOMATION = ['--disable-infobars'];
 export const LAUNCH_ARGS_ALLOW_ALL_CORS = [
     '--disable-web-security',
     '--allow-running-insecure-content',
@@ -331,7 +335,8 @@ export async function connectBrowser(options = {}) {
         ensureAppDataLayout();
     }
     const userDataDir = options.userDataDir?.trim() || envUserData || BROWSER_USER_DATA_DIR;
-    const profileDirectory = options.profileDirectory?.trim() || process.env.BOSS_BROWSER_PROFILE_DIRECTORY?.trim();
+    const profileDirectory = options.profileDirectory?.trim() ||
+        process.env.BOSS_BROWSER_PROFILE_DIRECTORY?.trim();
     if (!executablePath) {
         throw new Error('未找到本机 Chrome/Edge：请设置 CHROME_PATH / PUPPETEER_EXECUTABLE_PATH（可执行文件路径）。');
     }
@@ -346,7 +351,8 @@ export async function connectBrowser(options = {}) {
             defaultViewport: launchViewportFromEnv(),
         });
     }
-    const disableWasm = process.env.BOSS_BROWSER_DISABLE_WASM === 'true' || process.env.BOSS_BROWSER_DISABLE_WASM === '1';
+    const disableWasm = process.env.BOSS_BROWSER_DISABLE_WASM === 'true' ||
+        process.env.BOSS_BROWSER_DISABLE_WASM === '1';
     const userArgs = [
         ...LAUNCH_ARGS_LESS_AUTOMATION,
         '--hide-crash-restore-bubble',
@@ -455,7 +461,10 @@ export async function withWindowVisible(page, fn) {
         windowId = info.windowId;
         wasMinimized = info.bounds.windowState === 'minimized';
         if (wasMinimized) {
-            await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+            await cdp.send('Browser.setWindowBounds', {
+                windowId,
+                bounds: { windowState: 'normal' },
+            });
         }
     }
     catch (e) {
@@ -468,7 +477,10 @@ export async function withWindowVisible(page, fn) {
     finally {
         try {
             if (wasMinimized) {
-                await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+                await cdp.send('Browser.setWindowBounds', {
+                    windowId,
+                    bounds: { windowState: 'minimized' },
+                });
             }
         }
         finally {

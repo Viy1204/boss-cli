@@ -28,7 +28,8 @@ export type RecommendCandidate = {
 };
 const sessionGreetProducedGeekIds = new Set<string>();
 
-const RECOMMEND_CARD_ROOT_SELECTOR = '.candidate-card-wrap:not(.anonymous-geek-guide-card)';
+const RECOMMEND_CARD_ROOT_SELECTOR =
+  '.candidate-card-wrap:not(.anonymous-geek-guide-card)';
 const RECOMMEND_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
 
 export type CandidateListSource = 'recommend' | 'favorites';
@@ -42,13 +43,21 @@ export type CandidateListSelection = {
 
 const CANDIDATE_LISTS = {
   recommend: {
-    label: '推荐', command: 'recommend', path: '/web/chat/recommend',
-    frame: 'recommendFrame', framePath: '/web/frame/recommend', snapshot: '__bossCliRecommendSnapshot',
+    label: '推荐',
+    command: 'recommend',
+    path: '/web/chat/recommend',
+    frame: 'recommendFrame',
+    framePath: '/web/frame/recommend',
+    snapshot: '__bossCliRecommendSnapshot',
     root: RECOMMEND_CARD_ROOT_SELECTOR,
   },
   favorites: {
-    label: '收藏', command: 'favorite --list', path: '/web/chat/interaction',
-    frame: 'interactionFrame', framePath: '/web/frame/recommend/interaction', snapshot: '__bossCliFavoriteSnapshot',
+    label: '收藏',
+    command: 'favorite --list',
+    path: '/web/chat/interaction',
+    frame: 'interactionFrame',
+    framePath: '/web/frame/recommend/interaction',
+    snapshot: '__bossCliFavoriteSnapshot',
     root: '.candidate-card-wrap',
   },
 } as const;
@@ -133,7 +142,10 @@ function candidateReaderScript(source: CandidateListSource): string {
 `;
 }
 
-function candidateSnapshotScript(source: CandidateListSource, validateList = true): string {
+function candidateSnapshotScript(
+  source: CandidateListSource,
+  validateList = true,
+): string {
   const list = CANDIDATE_LISTS[source];
   return `
     ${candidateReaderScript(source)}
@@ -142,24 +154,39 @@ function candidateSnapshotScript(source: CandidateListSource, validateList = tru
     if (Date.now() - snapshot.createdAt > ${RECOMMEND_SNAPSHOT_MAX_AGE_MS}) throw new Error(${JSON.stringify(`${list.label}列表快照已超过 15 分钟；请重新执行 boss ${list.command}。`)});
     const currentJob = norm(document.querySelector(".job-selecter-wrap .ui-dropmenu-label")?.textContent);
     if (currentJob !== snapshot.job) throw new Error(${JSON.stringify(`${list.label}岗位已变化；请重新执行 boss ${list.command}。`)});
-    ${source === 'favorites' ? `
+    ${
+      source === 'favorites'
+        ? `
       if (!document.querySelector('li.tab-item[title="收藏牛人"].curr')) throw new Error("当前已离开收藏牛人标签；请重新执行 boss favorite --list。");
-      ${validateList ? `
+      ${
+        validateList
+          ? `
         const state = ${FAVORITE_LIST_STATE_SCRIPT};
         if (!state.ready) throw new Error("收藏列表尚未就绪；停止操作。");
-      ` : ''}
-    ` : ''}
+      `
+          : ''
+      }
+    `
+        : ''
+    }
     const cards = Array.from(document.querySelectorAll(${JSON.stringify(list.root)}));
-    ${validateList ? `
+    ${
+      validateList
+        ? `
       if (cards.length !== snapshot.cards.length || cards.some((card, index) =>
         card !== snapshot.cards[index] || JSON.stringify(readIdentity(card)) !== snapshot.fingerprints[index])) {
         throw new Error(${JSON.stringify(`${list.label}列表与快照身份、资料或顺序不一致；请重新执行 boss ${list.command}。`)});
       }
-    ` : ''}
+    `
+        : ''
+    }
   `;
 }
 
-export function validatedCandidateListSelectionScript(selection: CandidateListSelection, validateList = true): string {
+export function validatedCandidateListSelectionScript(
+  selection: CandidateListSelection,
+  validateList = true,
+): string {
   const list = CANDIDATE_LISTS[selection.source];
   return `
     const topWindow = window.top;
@@ -183,11 +210,15 @@ export function validatedCandidateListSelectionScript(selection: CandidateListSe
       const window = listDocument.defaultView;
       ${candidateSnapshotScript(selection.source, validateList)}
       if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) throw new Error("候选列表快照已更换；停止操作。");
-      ${validateList ? `
+      ${
+        validateList
+          ? `
         const picked = snapshot.cards[${selection.index - 1}];
         const identity = picked && readIdentity(picked);
         if (!identity || identity.name !== ${JSON.stringify(selection.name)} || identity.geekId !== ${JSON.stringify(selection.geekId)}) throw new Error("候选人身份已变化；停止操作。");
-      ` : ''}
+      `
+          : ''
+      }
     })();
     const expectedId = ${JSON.stringify(selection.geekId)};
   `;
@@ -206,14 +237,19 @@ export function isBossChatRecommendUrl(url: string): boolean {
   }
 }
 
-export async function getCandidateListFrame(page: Page, source: CandidateListSource): Promise<Frame> {
+export async function getCandidateListFrame(
+  page: Page,
+  source: CandidateListSource,
+): Promise<Frame> {
   const list = CANDIDATE_LISTS[source];
   const timeoutMs = 18_000;
   const iframe = await page.waitForSelector(`iframe[name="${list.frame}"]`, {
     timeout: timeoutMs,
   });
   if (!iframe) {
-    throw new Error(`未找到${list.label} iframe（iframe[name="${list.frame}"]）。`);
+    throw new Error(
+      `未找到${list.label} iframe（iframe[name="${list.frame}"]）。`,
+    );
   }
 
   const deadline = Date.now() + timeoutMs;
@@ -225,9 +261,13 @@ export async function getCandidateListFrame(page: Page, source: CandidateListSou
       try {
         currentUrl = new URL(frameUrl);
       } catch (error) {
-        throw new Error(`${list.label} iframe 的 frame URL 无效：${frameUrl}；无法确认 ${list.framePath}。`, { cause: error });
+        throw new Error(
+          `${list.label} iframe 的 frame URL 无效：${frameUrl}；无法确认 ${list.framePath}。`,
+          { cause: error },
+        );
       }
-      if (currentUrl.pathname.replace(/\/+$/, '') === list.framePath) return frame;
+      if (currentUrl.pathname.replace(/\/+$/, '') === list.framePath)
+        return frame;
     }
     await sleepRandom(120, 220);
   }
@@ -235,7 +275,10 @@ export async function getCandidateListFrame(page: Page, source: CandidateListSou
   const iframeSrc = (await page.evaluate(
     `(() => document.querySelector(${JSON.stringify(`iframe[name="${list.frame}"]`)})?.getAttribute("src") ?? "")()`,
   )) as string;
-  const frameUrls = page.frames().map((f) => f.url()).join(' | ');
+  const frameUrls = page
+    .frames()
+    .map((f) => f.url())
+    .join(' | ');
   throw new Error(
     `已检测到${list.label} iframe，但无法获取其页面上下文。iframe src：${iframeSrc || 'unknown'}；frames：${frameUrls || 'empty'}`,
   );
@@ -276,7 +319,10 @@ async function waitForRecommendJobDropdownReady(frame: Frame): Promise<void> {
   );
 }
 
-async function waitForRecommendJobSearchResults(frame: Frame, keyword: string): Promise<void> {
+async function waitForRecommendJobSearchResults(
+  frame: Frame,
+  keyword: string,
+): Promise<void> {
   await frame.waitForFunction(
     `(() => {
       const kw = ${JSON.stringify(keyword)};
@@ -293,7 +339,10 @@ async function waitForRecommendJobSearchResults(frame: Frame, keyword: string): 
   );
 }
 
-async function waitForRecommendJobSelected(frame: Frame, expectedLabel: string): Promise<void> {
+async function waitForRecommendJobSelected(
+  frame: Frame,
+  expectedLabel: string,
+): Promise<void> {
   await frame.waitForFunction(
     `(() => {
       const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
@@ -305,7 +354,10 @@ async function waitForRecommendJobSelected(frame: Frame, expectedLabel: string):
   await ensureRecommendFrameReady(frame);
 }
 
-export async function selectRecommendJob(frame: Frame, keyword: string): Promise<string> {
+export async function selectRecommendJob(
+  frame: Frame,
+  keyword: string,
+): Promise<string> {
   const kw = keyword.trim();
   if (!kw) {
     return readCurrentRecommendJobLabel(frame);
@@ -320,7 +372,9 @@ export async function selectRecommendJob(frame: Frame, keyword: string): Promise
     return true;
   })()`)) as boolean;
   if (!opened) {
-    throw new Error('未找到岗位下拉入口（.job-selecter-wrap .ui-dropmenu-label）。');
+    throw new Error(
+      '未找到岗位下拉入口（.job-selecter-wrap .ui-dropmenu-label）。',
+    );
   }
   await sleepRandom(JOB_SELECT_ACTION_GAP_MS.min, JOB_SELECT_ACTION_GAP_MS.max);
   await waitForRecommendJobDropdownReady(frame);
@@ -382,7 +436,10 @@ export async function ensureInRecommendPage(page: Page): Promise<Frame> {
     return frame;
   } catch (error) {
     if (!(error instanceof TimeoutError)) throw error;
-    throw new Error(`recommend 初始化超时（阶段：${stage}；当前页面：${page.url()}）。${error.message}\n请先在浏览器中确认登录和验证状态，再显式执行 boss reload；主壳刷新成功后重新执行原 boss recommend 命令。`, { cause: error });
+    throw new Error(
+      `recommend 初始化超时（阶段：${stage}；当前页面：${page.url()}）。${error.message}\n请先在浏览器中确认登录和验证状态，再显式执行 boss reload；主壳刷新成功后重新执行原 boss recommend 命令。`,
+      { cause: error },
+    );
   }
 }
 
@@ -391,24 +448,33 @@ export async function assertRecommendPageReady(
   actionName: string,
 ): Promise<Frame> {
   if (!isBossChatRecommendUrl(page.url())) {
-    throw new Error(`当前不在推荐列表页（/web/chat/recommend），无法${actionName}。`);
+    throw new Error(
+      `当前不在推荐列表页（/web/chat/recommend），无法${actionName}。`,
+    );
   }
   const frame = await getCandidateListFrame(page, 'recommend');
   await ensureRecommendFrameReady(frame);
   return frame;
 }
 
-export async function assertRecommendPageReadyForPreview(page: Page): Promise<Frame> {
+export async function assertRecommendPageReadyForPreview(
+  page: Page,
+): Promise<Frame> {
   return assertRecommendPageReady(page, '预览候选人');
 }
 
-export async function readRecommendList(frame: Frame, source: CandidateListSource = 'recommend'): Promise<RecommendCandidate[]> {
+export async function readRecommendList(
+  frame: Frame,
+  source: CandidateListSource = 'recommend',
+): Promise<RecommendCandidate[]> {
   const list = CANDIDATE_LISTS[source];
   return (await frame.evaluate(`(async () => {
     delete window[${JSON.stringify(list.snapshot)}];
     ${candidateReaderScript(source)}
     let cards = Array.from(document.querySelectorAll(${JSON.stringify(list.root)}));
-    ${source === 'recommend' ? `
+    ${
+      source === 'recommend'
+        ? `
       const deadline = Date.now() + 18_000;
       while (true) {
         const view = document.querySelector(".list-wrap.card-list-wrap")?.__vue__?.$props;
@@ -420,16 +486,22 @@ export async function readRecommendList(frame: Frame, source: CandidateListSourc
         await new Promise(resolve => setTimeout(resolve, 100));
         cards = Array.from(document.querySelectorAll(${JSON.stringify(list.root)}));
       }
-    ` : ''}
+    `
+        : ''
+    }
     const identities = cards.map(readIdentity);
     if (identities.some(item => !item.name)) throw new Error(${JSON.stringify(`${list.label}候选人缺少姓名；无法创建列表快照。`)});
     if (new Set(identities.map(item => item.geekId)).size !== identities.length) throw new Error(${JSON.stringify(`${list.label}候选人平台标识重复；无法创建列表快照。`)});
-    ${source === 'favorites' ? `
+    ${
+      source === 'favorites'
+        ? `
       const state = ${FAVORITE_LIST_STATE_SCRIPT};
       const settled = window.__bossCliFavoriteRead;
       if (!state.ready || !settled || settled.signature !== state.signature || Date.now() - settled.since < 500) throw new Error("收藏列表尚未稳定；未创建快照。");
       delete window.__bossCliFavoriteRead;
-    ` : ''}
+    `
+        : ''
+    }
     const candidates = cards.map((item, index) => {
       const inner = item.querySelector(".card-inner");
       const greetBtn = item.querySelector(".button-chat-wrap .btn.btn-greet");
@@ -470,7 +542,10 @@ export function renderRecommendList(candidates: RecommendCandidate[]): string {
     }
   });
 
-  const renderItems = (title: string, items: RecommendCandidate[]): string[] => {
+  const renderItems = (
+    title: string,
+    items: RecommendCandidate[],
+  ): string[] => {
     const lines: string[] = [];
     lines.push(`${title}（${items.length}）`);
     if (items.length === 0) {
@@ -480,7 +555,9 @@ export function renderRecommendList(candidates: RecommendCandidate[]): string {
     items.forEach((m) => {
       const advantageText =
         m.advantage ||
-        (m.highlights.length > 0 ? m.highlights.slice(0, 3).join(' / ') : '（无）');
+        (m.highlights.length > 0
+          ? m.highlights.slice(0, 3).join(' / ')
+          : '（无）');
       const fields = [
         m.salary ? `薪资:${m.salary}` : '',
         m.baseInfo ? `信息:${m.baseInfo}` : '',
@@ -636,7 +713,10 @@ export async function openCandidateListResumeDetail(
     if (targetCard.querySelector(".card-inner") !== inner) throw new Error("候选人简历入口已变化；未点击。");
     inner.click();
   })()`);
-  await sleepRandom(RESUME_PREVIEW_OPEN_GAP_MS.min, RESUME_PREVIEW_OPEN_GAP_MS.max);
+  await sleepRandom(
+    RESUME_PREVIEW_OPEN_GAP_MS.min,
+    RESUME_PREVIEW_OPEN_GAP_MS.max,
+  );
   return selected;
 }
 
@@ -644,7 +724,10 @@ export async function runRecommend(jobKeyword?: string): Promise<string> {
   try {
     return await withBossSessionPage(async (page) => {
       const frame = await ensureInRecommendPage(page);
-      const selectedJob = await selectRecommendJob(frame, (jobKeyword ?? '').trim());
+      const selectedJob = await selectRecommendJob(
+        frame,
+        (jobKeyword ?? '').trim(),
+      );
       const candidates = await readRecommendList(frame);
       const title = selectedJob ? `当前岗位：${selectedJob}` : '当前岗位：默认';
       return [title, '', renderRecommendList(candidates)].join('\n');
@@ -654,4 +737,3 @@ export async function runRecommend(jobKeyword?: string): Promise<string> {
     throw new Error(`读取推荐列表失败：${message}`, { cause: e });
   }
 }
-

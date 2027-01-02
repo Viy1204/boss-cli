@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { probeRemoteHeadless, resolveHeadlessFromEnv } from '../dist/browser/cdp_browser.js';
+import {
+  probeRemoteHeadless,
+  resolveHeadlessFromEnv,
+} from '../dist/browser/cdp_browser.js';
 
 const HEADLESS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36';
@@ -29,28 +32,39 @@ test('默认有头：无头的 HeadlessChrome UA 会被判成第三方辅助工�
 
 test('无头必须显式开启，各种真值写法都认', () => {
   for (const v of ['true', 'TRUE', '1', 'yes', 'y']) {
-    withEnv({ RECRUIT_BROWSER_HIDDEN: v }, () => assert.equal(resolveHeadlessFromEnv(), true), v);
+    withEnv(
+      { RECRUIT_BROWSER_HIDDEN: v },
+      () => assert.equal(resolveHeadlessFromEnv(), true),
+      v,
+    );
   }
 });
 
 test('共读变量给假值或无意义值都保持有头（无意义值回落到 BOSS 自己的默认）', () => {
   for (const v of ['false', 'FALSE', '0', 'no', 'maybe', '']) {
-    withEnv({ RECRUIT_BROWSER_HIDDEN: v }, () => assert.equal(resolveHeadlessFromEnv(), false), v);
+    withEnv(
+      { RECRUIT_BROWSER_HIDDEN: v },
+      () => assert.equal(resolveHeadlessFromEnv(), false),
+      v,
+    );
   }
 });
 
 test('BOSS_BROWSER_HEADLESS 优先级高于共读变量，两个方向都生效', () => {
-  withEnv({ BOSS_BROWSER_HEADLESS: 'false', RECRUIT_BROWSER_HIDDEN: 'true' }, () =>
-    assert.equal(resolveHeadlessFromEnv(), false),
+  withEnv(
+    { BOSS_BROWSER_HEADLESS: 'false', RECRUIT_BROWSER_HIDDEN: 'true' },
+    () => assert.equal(resolveHeadlessFromEnv(), false),
   );
-  withEnv({ BOSS_BROWSER_HEADLESS: 'true', RECRUIT_BROWSER_HIDDEN: 'false' }, () =>
-    assert.equal(resolveHeadlessFromEnv(), true),
+  withEnv(
+    { BOSS_BROWSER_HEADLESS: 'true', RECRUIT_BROWSER_HIDDEN: 'false' },
+    () => assert.equal(resolveHeadlessFromEnv(), true),
   );
 });
 
 test('无法识别的值不当作覆盖，回落到共读变量', () => {
-  withEnv({ BOSS_BROWSER_HEADLESS: 'maybe', RECRUIT_BROWSER_HIDDEN: 'false' }, () =>
-    assert.equal(resolveHeadlessFromEnv(), false),
+  withEnv(
+    { BOSS_BROWSER_HEADLESS: 'maybe', RECRUIT_BROWSER_HIDDEN: 'false' },
+    () => assert.equal(resolveHeadlessFromEnv(), false),
   );
 });
 

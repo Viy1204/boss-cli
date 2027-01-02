@@ -5,7 +5,9 @@ function resolvedTempHeightPx(heightPx) {
         return heightPx;
     }
     const envH = Number.parseInt(process.env.BOSS_RESUME_SCREENSHOT_VIEWPORT_HEIGHT?.trim() ?? '', 10);
-    return Number.isFinite(envH) && envH > 0 ? envH : DEFAULT_TEMP_VIEWPORT_HEIGHT_PX;
+    return Number.isFinite(envH) && envH > 0
+        ? envH
+        : DEFAULT_TEMP_VIEWPORT_HEIGHT_PX;
 }
 function dimensionsForTempHeight(prev, heightPx) {
     const height = resolvedTempHeightPx(heightPx);
@@ -45,11 +47,11 @@ export async function snapshotBossPageViewport(page) {
             isLandscape: v.isLandscape ?? false,
         };
     }
-    const dims = await page.evaluate(`(() => ({
+    const dims = (await page.evaluate(`(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
     dpr: window.devicePixelRatio || 1,
-  }))()`);
+  }))()`));
     const width = Math.max(320, Math.round(dims.width));
     const height = Math.max(240, Math.round(dims.height));
     return {

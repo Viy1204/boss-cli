@@ -72,19 +72,26 @@ export async function runPreview(options) {
                 throw new Error('在线简历 iframe 已出现，但内容未在预期时间内渲染完成。');
             }
             ensureAppDataLayout();
-            const targetLabel = selected.index === undefined ? selected.name : `#${selected.index} ${selected.name}`;
+            const targetLabel = selected.index === undefined
+                ? selected.name
+                : `#${selected.index} ${selected.name}`;
             const fileName = `preview-${safeResumeScreenshotFileBase(targetLabel)}-${Date.now()}.png`;
             const absPath = join(RESUME_SCREENSHOTS_DIR, fileName);
             const capture = await captureCResumeIframeToFile(page, savedOriginal, absPath);
             if (!capture.ok) {
-                const closed = capture.panelClosed ?? await closeCResumePanel(page);
+                const closed = capture.panelClosed ?? (await closeCResumePanel(page));
                 const reason = capture.detail ?? '在线简历 iframe 截图失败。';
                 throw new Error(closed ? reason : reason + ' 在线简历弹层未确认关净。');
             }
             if (isBossChatSearchUrl(url) && capture.panelClosed !== true) {
                 throw new Error(`简历预览截图已保存：${absPath}\n在线简历弹层未确认关净，已停止搜索池预览。`);
             }
-            const head = [jobLine, `目标：${targetLabel}`, `简历预览截图：${absPath}`, ''];
+            const head = [
+                jobLine,
+                `目标：${targetLabel}`,
+                `简历预览截图：${absPath}`,
+                '',
+            ];
             if (capture.detail) {
                 head.push(`⚠️ ${capture.detail}`, '');
             }
@@ -93,12 +100,7 @@ export async function runPreview(options) {
             }
             try {
                 const ocr = await ocrResumePngToTextFile(absPath);
-                return [
-                    ...head,
-                    '在线简历 OCR 正文：',
-                    '',
-                    ocr.text,
-                ].join('\n');
+                return [...head, '在线简历 OCR 正文：', '', ocr.text].join('\n');
             }
             catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);

@@ -7,7 +7,10 @@ export type EnsurePageOptions = {
   timeoutMs?: number;
 };
 
-export async function ensurePage(page: Page, opts: EnsurePageOptions): Promise<void> {
+export async function ensurePage(
+  page: Page,
+  opts: EnsurePageOptions,
+): Promise<void> {
   const startUrl = page.url();
   if (!opts.matches(startUrl)) {
     await page.goto(opts.targetUrl, {

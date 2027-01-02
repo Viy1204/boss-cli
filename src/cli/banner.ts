@@ -15,9 +15,7 @@ const BANNER_ART = [
 function padCenter(line: string, width: number): string {
   const t = line.length > width ? line.slice(0, width) : line;
   if (t.length >= width) return t;
-  return t
-    .padStart(Math.floor((width + t.length) / 2), ' ')
-    .padEnd(width, ' ');
+  return t.padStart(Math.floor((width + t.length) / 2), ' ').padEnd(width, ' ');
 }
 
 const BANNER_LINES = BANNER_ART.map((line) => padCenter(line, BANNER_WIDTH));
@@ -41,7 +39,9 @@ function blankBannerLine(useAnsi: boolean): void {
 
 export function printBossInteractiveBanner(): void {
   const useAnsi =
-    !process.env.NO_COLOR && process.env.TERM !== 'dumb' && (process.stderr.isTTY ?? false);
+    !process.env.NO_COLOR &&
+    process.env.TERM !== 'dumb' &&
+    (process.stderr.isTTY ?? false);
   const repoUrl = 'https://github.com/joohw/boss-cli';
 
   console.error('');

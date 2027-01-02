@@ -17,7 +17,9 @@ export type SendChatMessageOptions = {
   signal?: AbortSignal;
 };
 
-export async function runSendChatMessage(options: SendChatMessageOptions): Promise<string> {
+export async function runSendChatMessage(
+  options: SendChatMessageOptions,
+): Promise<string> {
   const messageText = (options.text ?? '').trim();
   const signal = options.signal;
   const requestResume = options.requestResume ?? false;
@@ -30,7 +32,9 @@ export async function runSendChatMessage(options: SendChatMessageOptions): Promi
     return await withBossSessionPage(async (page) => {
       const currentUrl = page.url();
       if (!isBossChatIndexUrl(currentUrl)) {
-        throw new Error('请先进入聊天列表页（/web/chat/index）并打开候选人聊天。');
+        throw new Error(
+          '请先进入聊天列表页（/web/chat/index）并打开候选人聊天。',
+        );
       }
 
       const input = await page.$('#boss-chat-editor-input');
@@ -39,7 +43,10 @@ export async function runSendChatMessage(options: SendChatMessageOptions): Promi
       }
 
       await input.click({
-        delay: randomIntInclusive(SEND_INPUT_CLICK_MS.min, SEND_INPUT_CLICK_MS.max),
+        delay: randomIntInclusive(
+          SEND_INPUT_CLICK_MS.min,
+          SEND_INPUT_CLICK_MS.max,
+        ),
       });
       await sleepRandom(60, 220, signal);
       const selectAllMod = selectAllModifierKey();
@@ -60,7 +67,11 @@ export async function runSendChatMessage(options: SendChatMessageOptions): Promi
       await page.keyboard.press('Enter');
       const submitted = `文本已提交发送（未确认送达，请核对聊天记录）：${messageText}`;
       try {
-        await sleepRandom(SEND_AFTER_ENTER_MS.min, SEND_AFTER_ENTER_MS.max, signal);
+        await sleepRandom(
+          SEND_AFTER_ENTER_MS.min,
+          SEND_AFTER_ENTER_MS.max,
+          signal,
+        );
         if (!requestResume) {
           return submitted;
         }
@@ -70,7 +81,10 @@ export async function runSendChatMessage(options: SendChatMessageOptions): Promi
         return `${submitted}\n${resumeResult}`;
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
-        throw new Error(`${submitted}\n后续操作失败：${reason}。请先核对聊天记录，不要直接重跑 send。`, { cause: e });
+        throw new Error(
+          `${submitted}\n后续操作失败：${reason}。请先核对聊天记录，不要直接重跑 send。`,
+          { cause: e },
+        );
       }
     });
   } catch (e) {

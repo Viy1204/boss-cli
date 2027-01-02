@@ -4,7 +4,7 @@ async function pickExistingPage(browser) {
     const pages = (await browser.pages()).filter((p) => !p.isClosed());
     if (pages.length === 0)
         return null;
-    const urls = pages.map(page => page.url());
+    const urls = pages.map((page) => page.url());
     const zhipin = pages.find((p, i) => {
         const u = urls[i] ?? '';
         return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
@@ -22,12 +22,12 @@ export async function runLogin() {
     if ((await probeRemoteHeadless()) === true) {
         if (getBrowserRef())
             await disconnectBrowserSession();
-        else if (!await closeRemoteBrowser())
+        else if (!(await closeRemoteBrowser()))
             throw new Error('无法关闭无头浏览器，已停止登录。');
     }
     let browser = null;
     try {
-        browser = (await ensureAndGetBrowser()) ?? (getBrowserRef() ?? null);
+        browser = (await ensureAndGetBrowser()) ?? getBrowserRef() ?? null;
         if (!browser) {
             await ensureBrowserSession();
             browser = getBrowserRef() ?? null;

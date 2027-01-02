@@ -9,14 +9,17 @@ import {
 function fixture() {
   const state = { visible: [], full: ['测试院校', '广告投放', '数据分析'] };
   const card = {
-    __vue__: { $props: { geek: { geekCard: { encryptGeekId: 'fixture-person' } } } },
-    querySelector: selector => selector === '.name-label' ? { textContent: '张**' } : null,
-    querySelectorAll: selector => {
+    __vue__: {
+      $props: { geek: { geekCard: { encryptGeekId: 'fixture-person' } } },
+    },
+    querySelector: (selector) =>
+      selector === '.name-label' ? { textContent: '张**' } : null,
+    querySelectorAll: (selector) => {
       if (selector === '.info-tags:not(.info-tags-measure) .info-tags-item') {
-        return state.visible.map(textContent => ({ textContent }));
+        return state.visible.map((textContent) => ({ textContent }));
       }
       if (selector === '.info-tags-measure .info-tags-item') {
-        return state.full.map(textContent => ({ textContent }));
+        return state.full.map((textContent) => ({ textContent }));
       }
       return [];
     },
@@ -24,13 +27,29 @@ function fixture() {
   const searchDocument = { querySelectorAll: () => [card] };
   const searchWindow = {};
   const context = { card, searchDocument, searchWindow };
-  const read = () => vm.runInNewContext(`(() => { ${SEARCH_CANDIDATE_READER_SCRIPT} return readCandidate(card); })()`, context);
+  const read = () =>
+    vm.runInNewContext(
+      `(() => { ${SEARCH_CANDIDATE_READER_SCRIPT} return readCandidate(card); })()`,
+      context,
+    );
   const capture = () => {
     searchWindow.__bossCliSearchSnapshot = {
-      id: 'fixture', createdAt: Date.now(), cards: [card], fingerprints: [vm.runInNewContext(`(() => { ${SEARCH_CANDIDATE_READER_SCRIPT} return stableFingerprint(readCandidate(card)); })()`, context)],
+      id: 'fixture',
+      createdAt: Date.now(),
+      cards: [card],
+      fingerprints: [
+        vm.runInNewContext(
+          `(() => { ${SEARCH_CANDIDATE_READER_SCRIPT} return stableFingerprint(readCandidate(card)); })()`,
+          context,
+        ),
+      ],
     };
   };
-  const validate = () => vm.runInNewContext(`(() => { ${validateSearchSnapshotScript('测试')} })()`, context);
+  const validate = () =>
+    vm.runInNewContext(
+      `(() => { ${validateSearchSnapshotScript('测试')} })()`,
+      context,
+    );
   return { state, read, capture, validate };
 }
 

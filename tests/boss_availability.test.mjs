@@ -9,8 +9,12 @@ import {
 } from '../dist/common/boss_availability.js';
 
 const SNAPSHOT_ROOT = path.resolve('docs/research/boss-online-js/2026-07-17');
-const manifest = JSON.parse(await readFile(path.join(SNAPSHOT_ROOT, 'manifest.json'), 'utf8'));
-const entryPageByUrl = new Map(manifest.entryPages.map((entry) => [entry.url, entry]));
+const manifest = JSON.parse(
+  await readFile(path.join(SNAPSHOT_ROOT, 'manifest.json'), 'utf8'),
+);
+const entryPageByUrl = new Map(
+  manifest.entryPages.map((entry) => [entry.url, entry]),
+);
 const assetByUrl = new Map(manifest.entries.map((entry) => [entry.url, entry]));
 const originalFetch = globalThis.fetch;
 
@@ -27,7 +31,10 @@ function installSnapshotFetch({ corruptUrl } = {}) {
 
     const asset = assetByUrl.get(url);
     if (!asset) {
-      return new Response('not found', { status: 404, statusText: 'Not Found' });
+      return new Response('not found', {
+        status: 404,
+        statusText: 'Not Found',
+      });
     }
     let body = await readFile(path.join(SNAPSHOT_ROOT, asset.localPath));
     if (url === corruptUrl) {
@@ -47,7 +54,8 @@ test('accepts the archived 2026-07-17 Boss frontend snapshot', async () => {
 });
 
 test('rejects a guarded script whose archived hash changes', async () => {
-  const guardedUrl = 'https://static.zhipin.com/zhipin-boss/index/v10753/static/js/app.js';
+  const guardedUrl =
+    'https://static.zhipin.com/zhipin-boss/index/v10753/static/js/app.js';
   installSnapshotFetch({ corruptUrl: guardedUrl });
   await assert.rejects(
     assertBossCliAvailable(),

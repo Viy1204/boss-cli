@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { decideBringToFront, resolveNoForegroundFromEnv } from '../dist/browser/cdp_browser.js';
+import {
+  decideBringToFront,
+  resolveNoForegroundFromEnv,
+} from '../dist/browser/cdp_browser.js';
 
 function withEnv(value, fn) {
   const saved = process.env.BOSS_BROWSER_NO_FOREGROUND;
@@ -32,7 +35,9 @@ test('人把窗口最小化了，即使显式允许前置也不能把它拽回�
 
 test('BOSS_BROWSER_NO_FOREGROUND 真值与未识别值都保持不前置', () => {
   for (const value of ['true', '1', 'yes', 'Y', 'maybe']) {
-    withEnv(value, () => assert.equal(resolveNoForegroundFromEnv(), true, value));
+    withEnv(value, () =>
+      assert.equal(resolveNoForegroundFromEnv(), true, value),
+    );
   }
   assert.equal(decideBringToFront('normal', true), 'skipped-env');
 });
@@ -44,7 +49,10 @@ test('显式关闭不前置策略时保留原有激活行为，且仍尊重已�
       assert.equal(noForeground, false, value);
       assert.equal(decideBringToFront('normal', noForeground), 'raised');
       assert.equal(decideBringToFront(undefined, noForeground), 'raised');
-      assert.equal(decideBringToFront('minimized', noForeground), 'skipped-minimized');
+      assert.equal(
+        decideBringToFront('minimized', noForeground),
+        'skipped-minimized',
+      );
     });
   }
 });

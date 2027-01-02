@@ -114,7 +114,9 @@ function createDiagnosticsFixture(config = {}) {
       }
       const tagMatch = /^([a-z0-9]+)/i.exec(s);
       if (tagMatch && el._tag !== tagMatch[1].toLowerCase()) return false;
-      const clsMatches = [...s.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+      const clsMatches = [...s.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map(
+        (m) => m[1],
+      );
       if (clsMatches.length > 0) {
         const classes = (el.className || '').split(/\s+/).filter(Boolean);
         return clsMatches.every((c) => classes.includes(c));
@@ -149,8 +151,15 @@ function createDiagnosticsFixture(config = {}) {
   }
 
   function buildGreetDialog({ card = false, exhausted = false } = {}) {
-    const dlg = makeEl('div', '', 'boss-popup__wrapper boss-dialog__wrapper common-job-list-dialog');
-    const title = makeEl('h3', card ? '选择该牛人开聊职位' : '使用VVIP账号沟通权益联系牛人');
+    const dlg = makeEl(
+      'div',
+      '',
+      'boss-popup__wrapper boss-dialog__wrapper common-job-list-dialog',
+    );
+    const title = makeEl(
+      'h3',
+      card ? '选择该牛人开聊职位' : '使用VVIP账号沟通权益联系牛人',
+    );
     const list = makeEl('ul', '', 'select-list');
     const li = makeEl('li', '', 'active');
     li.appendChild(makeEl('h3', '高级项目经理'));
@@ -205,7 +214,7 @@ function createDiagnosticsFixture(config = {}) {
   const close = makeEl('div', '×', 'boss-popup__close');
   close.click = () => {
     state.detail = false;
-    state.topOverlays = state.topOverlays.filter(el => el !== detailDrawer);
+    state.topOverlays = state.topOverlays.filter((el) => el !== detailDrawer);
   };
   detailDrawer.appendChild(close);
   const detail = makeEl('div', '', 'resume-simple-box');
@@ -213,7 +222,10 @@ function createDiagnosticsFixture(config = {}) {
   const rightSide = makeEl('div', '', 'resume-right-side');
   const modesWrap = makeEl('div', '', 'change-chat-mode-wrap');
   for (const mode of ['account', 'card']) {
-    const el = makeEl('div', mode === 'account' ? '使用账号权益进行沟通' : '使用畅聊卡进行沟通');
+    const el = makeEl(
+      'div',
+      mode === 'account' ? '使用账号权益进行沟通' : '使用畅聊卡进行沟通',
+    );
     Object.defineProperty(el, 'className', {
       get: () => 'chat-mode' + (state.mode === mode ? ' checked' : ''),
     });
@@ -234,8 +246,16 @@ function createDiagnosticsFixture(config = {}) {
       state.topOverlays.push(detailDrawer);
     }
   };
-  const summary = makeEl('div', config.candidateSummary ?? '高级架构师', 'info-detail');
-  const contact = makeEl('button', config.buttonText ?? '畅聊卡 2/38', 'btn position-rights');
+  const summary = makeEl(
+    'div',
+    config.candidateSummary ?? '高级架构师',
+    'info-detail',
+  );
+  const contact = makeEl(
+    'button',
+    config.buttonText ?? '畅聊卡 2/38',
+    'btn position-rights',
+  );
   contact.click = () => {
     state.contacts++;
     if (config.onClick) {
@@ -253,8 +273,12 @@ function createDiagnosticsFixture(config = {}) {
   const card = makeEl('div', '', 'geek-info-card');
   card.__vue__ = {
     $props: { geek: { geekCard: { encryptGeekId: 'candidate-1' } } },
-    ...(config.onlineJobs !== undefined ? { onlineJobList$: config.onlineJobs } : {}),
-    ...(config.currChatMode !== undefined ? { currChatMode: config.currChatMode } : {}),
+    ...(config.onlineJobs !== undefined
+      ? { onlineJobList$: config.onlineJobs }
+      : {}),
+    ...(config.currChatMode !== undefined
+      ? { currChatMode: config.currChatMode }
+      : {}),
   };
   card.appendChild(name);
   card.appendChild(summary);
@@ -265,13 +289,16 @@ function createDiagnosticsFixture(config = {}) {
   const pageDoc = {
     elementFromPoint: (x) => {
       if (!state.dialog) return null;
-      const buttons = state.dialog.querySelectorAll("button");
-      return x >= 120 ? buttons.find(b => b.textContent !== "取消") : buttons.find(b => b.textContent === "取消");
+      const buttons = state.dialog.querySelectorAll('button');
+      return x >= 120
+        ? buttons.find((b) => b.textContent !== '取消')
+        : buttons.find((b) => b.textContent === '取消');
     },
     querySelector: (sel) => pageDoc.querySelectorAll(sel)[0] ?? null,
     querySelectorAll: (sel) => {
       const results = [];
-      if (sel.includes('iframe[name="searchFrame"]')) results.push(searchIframe);
+      if (sel.includes('iframe[name="searchFrame"]'))
+        results.push(searchIframe);
       const candidates = [
         ...(state.dialog ? [state.dialog] : []),
         ...state.topOverlays,
@@ -302,7 +329,9 @@ function createDiagnosticsFixture(config = {}) {
 
   const topWindow = { document: pageDoc, getComputedStyle: (el) => el.style };
   topWindow.top = topWindow;
-  Object.defineProperty(topWindow, 'location', { get: () => new URL(state.url) });
+  Object.defineProperty(topWindow, 'location', {
+    get: () => new URL(state.url),
+  });
   if (config.iBossRoot !== undefined) {
     topWindow.iBossRoot = config.iBossRoot;
   }
@@ -377,7 +406,11 @@ function createDiagnosticsFixture(config = {}) {
 
 const greet = async (f, dryRun = false) => {
   const [row] = await searchPool.captureSearchPoolSnapshot(f.frame);
-  return greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: row.snapshotRef, dryRun });
+  return greetSearchPoolOnPage(f.page, {
+    index: 1,
+    snapshotRef: row.snapshotRef,
+    dryRun,
+  });
 };
 
 test('none 分支输出脱敏诊断并提示使用 boss list --all 核对（dry-run 与正式执行）', async () => {
@@ -388,7 +421,10 @@ test('none 分支输出脱敏诊断并提示使用 boss list --all 核对（dry-
     });
     let out;
     if (dryRun) {
-      await assert.rejects(greet(f, true), err => { out = err.message; return true; });
+      await assert.rejects(greet(f, true), (err) => {
+        out = err.message;
+        return true;
+      });
     } else {
       out = await greet(f, false);
     }
@@ -404,7 +440,8 @@ test('none 分支输出脱敏诊断并提示使用 boss list --all 核对（dry-
     assert.match(out, /接口=\[无相关响应\]/);
     assert.match(out, /boss list --all/);
     assert.doesNotMatch(out, /13812345678|alice@example\.com|高级架构师/);
-    const diagLine = out.split('\n').find((line) => line.startsWith('脱敏诊断：')) ?? '';
+    const diagLine =
+      out.split('\n').find((line) => line.startsWith('脱敏诊断：')) ?? '';
     assert.ok(diagLine);
     assert.doesNotMatch(diagLine, /张\*\*/);
   }
@@ -418,7 +455,10 @@ test('等待窗口期瞬时出现的 toast（.boss-toast / .toast-con）会被�
       onClick: ({ state, makeToast }) => {
         clickPoll = state.pollCount;
         state.topToasts.push(
-          makeToast('候选人张**（13812345678，alice@example.com，高级架构师）今日权益校验失败', cls),
+          makeToast(
+            '候选人张**（13812345678，alice@example.com，高级架构师）今日权益校验失败',
+            cls,
+          ),
         );
       },
       onEvaluate: (state) => {
@@ -433,7 +473,8 @@ test('等待窗口期瞬时出现的 toast（.boss-toast / .toast-con）会被�
     assert.match(out, /提示=\[.*今日权益校验失败/);
     assert.doesNotMatch(out, /提示=\[无\]/);
     assert.doesNotMatch(out, /13812345678|alice@example\.com|高级架构师/);
-    const diagLine = out.split('\n').find((line) => line.startsWith('脱敏诊断：')) ?? '';
+    const diagLine =
+      out.split('\n').find((line) => line.startsWith('脱敏诊断：')) ?? '';
     assert.doesNotMatch(diagLine, /张\*\*/);
   }
 });
@@ -544,17 +585,14 @@ test('切卡重试命中 none 时抛出包含脱敏诊断信息的 Error', async
       }
     },
   });
-  await assert.rejects(
-    greet(f, false),
-    (err) => {
-      assert.match(err.message, /点击前可见弹层=/);
-      assert.match(err.message, /接口=/);
-      assert.match(err.message, /提示=/);
-      assert.match(err.message, /畅聊卡校验异常/);
-      assert.doesNotMatch(err.message, /13812345678/);
-      return true;
-    },
-  );
+  await assert.rejects(greet(f, false), (err) => {
+    assert.match(err.message, /点击前可见弹层=/);
+    assert.match(err.message, /接口=/);
+    assert.match(err.message, /提示=/);
+    assert.match(err.message, /畅聊卡校验异常/);
+    assert.doesNotMatch(err.message, /13812345678/);
+    return true;
+  });
   assert.equal(f.state.contacts, 2);
   assert.equal(f.state.listeners.response.size, 0);
 });
@@ -565,7 +603,10 @@ test('--dry-run 前置直发保护：单在线职位、默认职位记忆或已�
     buttonText: '畅聊卡 2/38',
   });
   let singleOut;
-  await assert.rejects(greet(singleJob, true), err => { singleOut = err.message; return true; });
+  await assert.rejects(greet(singleJob, true), (err) => {
+    singleOut = err.message;
+    return true;
+  });
   assert.equal(singleJob.state.contacts, 0);
   assert.match(singleOut, /在线职位|跳过确认弹层/);
   assert.match(singleOut, /未点击联系入口/);
@@ -578,7 +619,10 @@ test('--dry-run 前置直发保护：单在线职位、默认职位记忆或已�
     buttonText: '畅聊卡 2/38',
   });
   let defaultOut;
-  await assert.rejects(greet(defaultJob, true), err => { defaultOut = err.message; return true; });
+  await assert.rejects(greet(defaultJob, true), (err) => {
+    defaultOut = err.message;
+    return true;
+  });
   assert.equal(defaultJob.state.contacts, 0);
   assert.match(defaultOut, /默认.*职位|记忆/);
   assert.match(defaultOut, /跳过确认弹层/);
@@ -590,7 +634,10 @@ test('--dry-run 前置直发保护：单在线职位、默认职位记忆或已�
       buttonText: label,
     });
     let out;
-    await assert.rejects(greet(existing, true), err => { out = err.message; return true; });
+    await assert.rejects(greet(existing, true), (err) => {
+      out = err.message;
+      return true;
+    });
     assert.equal(existing.state.contacts, 0, `${label} 不应点击联系按钮`);
     assert.match(out, /未点击联系入口/);
   }

@@ -5,10 +5,13 @@ import { assertNormalSearchPageReadyForPreview, isBossChatSearchUrl, openNormalS
 import { assertRecommendPageReady, FAVORITE_LIST_STATE_SCRIPT, getCandidateListFrame, isBossChatRecommendUrl, openCandidateListResumeDetail, readRecommendList, validatedCandidateListSelectionScript, } from './recommend.js';
 export async function runFavorite(command) {
     if (command.kind === 'set') {
-        if (command.candidateIndex !== undefined && (!Number.isSafeInteger(command.candidateIndex) || command.candidateIndex < 1)) {
+        if (command.candidateIndex !== undefined &&
+            (!Number.isSafeInteger(command.candidateIndex) ||
+                command.candidateIndex < 1)) {
             throw new Error('候选人序号必须是从 1 开始的整数。');
         }
-        if (!command.candidateTarget.trim() && command.candidateIndex === undefined) {
+        if (!command.candidateTarget.trim() &&
+            command.candidateIndex === undefined) {
             throw new Error('请提供候选人姓名或 --index <序号>。');
         }
     }
@@ -18,7 +21,7 @@ export async function runFavorite(command) {
         if (url.origin !== 'https://www.zhipin.com')
             throw new Error(`当前不在 Boss 主壳页，无法操作收藏。当前页面：${page.url()}`);
         try {
-            if (!await closeCResumePanel(page))
+            if (!(await closeCResumePanel(page)))
                 throw new Error('未确认已有在线简历弹层关净。');
         }
         catch (error) {
@@ -34,9 +37,13 @@ export async function runFavorite(command) {
             }
             const frame = await getCandidateListFrame(page, 'favorites');
             await frame.evaluate('delete window.__bossCliFavoriteSnapshot; window.__bossCliFavoriteRead = { signature: null, since: 0 }');
-            await frame.waitForSelector('li.tab-item[title="收藏牛人"]', { visible: true, timeout: 18_000 });
+            await frame.waitForSelector('li.tab-item[title="收藏牛人"]', {
+                visible: true,
+                timeout: 18_000,
+            });
             await frame.click('li.tab-item[title="收藏牛人"]');
-            const ready = await frame.waitForFunction(`(() => {
+            const ready = await frame
+                .waitForFunction(`(() => {
         try {
           const state = ${FAVORITE_LIST_STATE_SCRIPT};
           const settled = window.__bossCliFavoriteRead;
@@ -46,11 +53,12 @@ export async function runFavorite(command) {
         } catch (error) {
           return { kind: "error", message: error instanceof Error ? error.message : String(error) };
         }
-      })()`, { timeout: 18_000, polling: 100 }).catch(error => {
+      })()`, { timeout: 18_000, polling: 100 })
+                .catch((error) => {
                 const message = error instanceof Error ? error.message : String(error);
                 throw new Error(`收藏列表未加载完成：${message}；未创建收藏快照。`, { cause: error });
             });
-            const state = await ready.jsonValue();
+            const state = (await ready.jsonValue());
             await ready.dispose();
             if (state.kind === 'error')
                 throw new Error(state.message);
@@ -61,9 +69,11 @@ export async function runFavorite(command) {
                 `收藏牛人：当前已加载 ${candidates.length} 人${state.finished ? '（平台已加载完成）' : '（尚有未加载结果）'}`,
                 '序号仅用于当前收藏列表；取消后须重新执行 boss favorite --list。',
                 '',
-                ...candidates.map(candidate => [
+                ...candidates.map((candidate) => [
                     `${candidate.index}. ${candidate.name}`,
-                    ...[candidate.baseInfo, candidate.salary, candidate.expect].filter(Boolean).map(value => `   ${value}`),
+                    ...[candidate.baseInfo, candidate.salary, candidate.expect]
+                        .filter(Boolean)
+                        .map((value) => `   ${value}`),
                 ].join('\n')),
             ].join('\n');
         }
@@ -88,7 +98,9 @@ export async function runFavorite(command) {
             }
             else if (isBossChatRecommendUrl(page.url()) || fromFavorites) {
                 const source = fromFavorites ? 'favorites' : 'recommend';
-                const frame = fromFavorites ? await getCandidateListFrame(page, source) : await assertRecommendPageReady(page, '操作收藏');
+                const frame = fromFavorites
+                    ? await getCandidateListFrame(page, source)
+                    : await assertRecommendPageReady(page, '操作收藏');
                 const selection = await openCandidateListResumeDetail(frame, target, command.candidateIndex, source);
                 selected = selection;
                 context = frame;
@@ -116,7 +128,9 @@ export async function runFavorite(command) {
         const component = root.__vue__;
         const id = ${searchDetail ? 'component?.$props?.geekInfo?.encryptGeekId' : 'component?.$props?.personInfo?.encryptGeekId'};
         if (typeof id !== "string" || !id || id !== expectedId) throw new Error("详情候选人标识与来源不一致；未继续操作收藏。");
-        ${searchDetail ? '' : `
+        ${searchDetail
+                ? ''
+                : `
           const loading = component?.$data?.isLikeLoading;
           if (typeof loading !== "boolean") throw new Error("无法识别详情收藏加载状态。");
           if (loading) return { root, loading: true };
@@ -140,14 +154,14 @@ export async function runFavorite(command) {
             return { kind: "error", message: error instanceof Error ? error.message : String(error) };
           }
         })()`, { timeout: 8_000, polling: 100 });
-                const outcome = await handle.jsonValue();
+                const outcome = (await handle.jsonValue());
                 await handle.dispose();
                 if (outcome.kind === 'error')
                     throw new Error(outcome.message);
             };
             const readDetail = detailScript(sourceScript);
             await waitForDetail(readDetail);
-            const action = await context.evaluate(`(() => {
+            const action = (await context.evaluate(`(() => {
         const before = ${readDetail};
         if (!before || before.loading) throw new Error("详情尚未就绪；未点击收藏。");
         if (before.current === ${JSON.stringify(command.desired)}) return "unchanged";
@@ -157,7 +171,7 @@ export async function runFavorite(command) {
         if (after.icon.classList.contains("disabled") || after.icon.getAttribute("disabled") !== null || window.getComputedStyle(after.icon).pointerEvents === "none") throw new Error("收藏按钮不可用；未点击。");
         after.icon.click();
         return "clicked";
-      })()`);
+      })()`));
             const confirmedDetail = detailScript(action === 'clicked' ? confirmationSourceScript : sourceScript);
             try {
                 await waitForDetail(confirmedDetail, command.desired);
@@ -174,25 +188,41 @@ export async function runFavorite(command) {
             confirmedResult = `#${selected.index} ${selected.name}：${result}${action === 'unchanged' ? '（原状态已满足，未重复点击）' : '（已确认）'}`;
             if (fromFavorites && command.desired === 'unsaved') {
                 await context.evaluate('delete window.__bossCliFavoriteSnapshot');
-                confirmedResult += '\n收藏列表快照已失效，请重新执行 boss favorite --list。';
+                confirmedResult +=
+                    '\n收藏列表快照已失效，请重新执行 boss favorite --list。';
             }
             return confirmedResult;
         }
         catch (error) {
-            operationError = error instanceof Error ? error : new Error(String(error));
+            operationError =
+                error instanceof Error ? error : new Error(String(error));
             throw operationError;
         }
         finally {
             try {
-                if (!await closeCResumePanel(page))
+                if (!(await closeCResumePanel(page)))
                     throw new Error('在线简历弹层未确认关净。');
             }
             catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
-                const detail = [confirmedResult, operationError?.message, `关闭在线简历弹层失败：${message}`].filter(Boolean).join('\n');
-                throw new Error(detail, { cause: operationError ? new AggregateError([operationError, error], '收藏操作与详情收尾均失败。') : error });
+                const detail = [
+                    confirmedResult,
+                    operationError?.message,
+                    `关闭在线简历弹层失败：${message}`,
+                ]
+                    .filter(Boolean)
+                    .join('\n');
+                throw new Error(detail, {
+                    cause: operationError
+                        ? new AggregateError([operationError, error], '收藏操作与详情收尾均失败。')
+                        : error,
+                });
             }
         }
-    }, { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
+    }, {
+        ensureChatShell: false,
+        ensureMenuList: false,
+        retryOnContextDestroyed: false,
+    });
 }
 //# sourceMappingURL=favorite.js.map

@@ -62,7 +62,10 @@ export async function frameHasVisibleCResumeIframe(frame) {
     }
 }
 export function safeResumeScreenshotFileBase(name) {
-    const t = name.replace(/[/\\?%*:|"<>]/g, '_').trim().slice(0, 64);
+    const t = name
+        .replace(/[/\\?%*:|"<>]/g, '_')
+        .trim()
+        .slice(0, 64);
     return t.length > 0 ? t : 'candidate';
 }
 const FLUSH_STALLED_C_RESUME_LEAVE_SCRIPT = `(() => {
@@ -170,12 +173,12 @@ async function collectVisibleCResumeIframeHandles(page) {
         return { handles: found, interrupted };
     }
     finally {
-        await Promise.all(Array.from(pending, handle => handle.dispose()));
+        await Promise.all(Array.from(pending, (handle) => handle.dispose()));
     }
 }
 async function visibleResumeState(page) {
     const { handles, interrupted } = await collectVisibleCResumeIframeHandles(page);
-    await Promise.all(handles.map(handle => handle.dispose()));
+    await Promise.all(handles.map((handle) => handle.dispose()));
     return { count: handles.length, interrupted };
 }
 export async function countVisibleCResumeIframes(page) {
@@ -254,13 +257,17 @@ export function classifyResumeCaptureDensity(byteLength, pixels, threshold = bla
 export async function captureCResumeIframeToFile(page, preOpenViewport, absPath) {
     try {
         await setTempHeight(page, preOpenViewport);
-        if (!await waitForVisibleCResumeIframeReady(page, 2_000)) {
+        if (!(await waitForVisibleCResumeIframeReady(page, 2_000))) {
             return { ok: false, detail: '调整视口后简历正文未就绪，未截图。' };
         }
         const visibleIframes = await countVisibleCResumeIframes(page);
         const iframe = await findVisibleCResumeIframeHandle(page);
         if (!iframe) {
-            return { ok: false, detail: '页面上已没有可见的在线简历 iframe。', visibleIframes };
+            return {
+                ok: false,
+                detail: '页面上已没有可见的在线简历 iframe。',
+                visibleIframes,
+            };
         }
         let box;
         let png;
@@ -268,7 +275,11 @@ export async function captureCResumeIframeToFile(page, preOpenViewport, absPath)
             await iframe.scrollIntoView();
             box = await iframe.boundingBox();
             if (!box)
-                return { ok: false, detail: '在线简历 iframe 取不到 boundingBox。', visibleIframes };
+                return {
+                    ok: false,
+                    detail: '在线简历 iframe 取不到 boundingBox。',
+                    visibleIframes,
+                };
             // 拉高视口后 canvas 正文需要时间重绘；这段等待缺失时容易截到白图。
             await sleepRandom(ONLINE_RESUME_IFRAME_SETTLE_MS.min, ONLINE_RESUME_IFRAME_SETTLE_MS.max);
             png = await iframe.screenshot({
@@ -299,7 +310,13 @@ export async function captureCResumeIframeToFile(page, preOpenViewport, absPath)
             ]
                 .filter(Boolean)
                 .join('\n');
-            return { ok: false, blankShell: true, detail, visibleIframes, panelClosed: closed };
+            return {
+                ok: false,
+                blankShell: true,
+                detail,
+                visibleIframes,
+                panelClosed: closed,
+            };
         }
         if (verdict === 'borderline') {
             return {

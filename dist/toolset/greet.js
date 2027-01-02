@@ -1,5 +1,5 @@
 import { GREET_PAYWALL_WAIT_MAX_MS, resumeHeight, setTempHeight, sleepRandom, snapshotBossPageViewport, } from '../browser/index.js';
-import { closeBossModalIfPresent, waitAndCloseBossModalIfPresent } from '../common/boss_modal.js';
+import { closeBossModalIfPresent, waitAndCloseBossModalIfPresent, } from '../common/boss_modal.js';
 import { closeBossPaywallPopupIfPresent, describeBossPaywallPopupIfPresent, waitForBossPaywallPopup, } from '../common/boss_paywall_popup.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { clickGreetDeepSearch, ensureInDeepSearchPage, isBossChatAiFormUrl, readDeepSearchGeekList, renderGeekListSection, selectAiFormJob, } from './deep-search.js';
@@ -27,7 +27,11 @@ export async function runRecommendGreet(options) {
         throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号> --snapshot-ref <引用>。');
     }
     try {
-        return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
+        return await withBossSessionPage((page) => greetOnPage(page, options), {
+            ensureChatShell: false,
+            ensureMenuList: false,
+            retryOnContextDestroyed: false,
+        });
     }
     catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -41,7 +45,8 @@ export async function greetOnPage(page, options) {
     if (options.dryRun && !isBossChatSearchUrl(url)) {
         throw new Error(`--dry-run 仅支持搜索池 /web/chat/search；当前 URL：${url}。未点击任何按钮。`);
     }
-    if ((options.snapshotRef !== undefined || options.index !== undefined) && !isBossChatSearchUrl(url)) {
+    if ((options.snapshotRef !== undefined || options.index !== undefined) &&
+        !isBossChatSearchUrl(url)) {
         throw new Error('搜索池定位参数不能用于其他页面；未点击任何按钮。');
     }
     if (isBossChatSearchUrl(url)) {
@@ -91,7 +96,13 @@ export async function greetOnPage(page, options) {
         const after = await readRecommendList(frame);
         markGreetProduced(before, after);
         await cleanupGreetModalIfPresent(page);
-        return [jobLine, greetResult.message, '', '当前推荐列表（来源分组）：', renderRecommendList(after)].join('\n');
+        return [
+            jobLine,
+            greetResult.message,
+            '',
+            '当前推荐列表（来源分组）：',
+            renderRecommendList(after),
+        ].join('\n');
     }
     finally {
         await resumeHeight(page, savedViewport);

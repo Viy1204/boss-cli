@@ -59,7 +59,8 @@ async function processExists(pid: number): Promise<boolean> {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
+    const code =
+      error && typeof error === 'object' && 'code' in error ? error.code : '';
     return code === 'EPERM';
   }
 }
@@ -86,7 +87,10 @@ function formatSessionLockOwner(meta: SessionLockMeta | null): string {
   if (!meta) {
     return 'unknown';
   }
-  const ageSeconds = Math.max(0, Math.floor((Date.now() - meta.createdAt) / 1000));
+  const ageSeconds = Math.max(
+    0,
+    Math.floor((Date.now() - meta.createdAt) / 1000),
+  );
   return [
     'pid=' + meta.pid,
     'host=' + meta.hostname,
@@ -97,7 +101,9 @@ function formatSessionLockOwner(meta: SessionLockMeta | null): string {
     .join(', ');
 }
 
-export async function withBossSessionLock<T>(callback: () => Promise<T>): Promise<T> {
+export async function withBossSessionLock<T>(
+  callback: () => Promise<T>,
+): Promise<T> {
   ensureAppDataLayout();
   const deadline = Date.now() + SESSION_LOCK_WAIT_MAX_MS;
 
@@ -123,7 +129,8 @@ export async function withBossSessionLock<T>(callback: () => Promise<T>): Promis
         await rm(SESSION_LOCK_FILE, { force: true }).catch(() => {});
       }
     } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
+      const code =
+        error && typeof error === 'object' && 'code' in error ? error.code : '';
       if (code !== 'EEXIST') {
         throw error;
       }

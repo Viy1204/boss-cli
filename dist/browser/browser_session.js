@@ -17,7 +17,7 @@ async function pickOrCreatePage(b) {
     if (pages.length === 0) {
         return b.newPage();
     }
-    const urls = pages.map(page => page.url());
+    const urls = pages.map((page) => page.url());
     const zhipin = pages.find((p, i) => {
         const u = urls[i] ?? '';
         return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
@@ -38,7 +38,7 @@ async function closeRedundantBlankPages(b, keep) {
     const pages = (await b.pages()).filter((p) => !p.isClosed());
     if (pages.length <= 1)
         return;
-    const urls = pages.map(page => page.url());
+    const urls = pages.map((page) => page.url());
     const blankPages = pages.filter((_, i) => {
         const u = urls[i] ?? '';
         return u === '' || u === 'about:blank';
@@ -86,7 +86,10 @@ export async function ensureAndGetBrowser() {
 }
 export async function ensureBrowserSession() {
     if (browserRef?.connected) {
-        if (!pageRef || pageRef.isClosed() || pageRef.url() === 'about:blank' || !pageRef.url()) {
+        if (!pageRef ||
+            pageRef.isClosed() ||
+            pageRef.url() === 'about:blank' ||
+            !pageRef.url()) {
             pageRef = await pickOrCreatePage(browserRef);
         }
         await installBossBrowserPageGuards(browserRef, pageRef);

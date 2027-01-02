@@ -176,8 +176,10 @@ export const CARD_DIALOG_CONFIRM_PATTERN = /^搜索畅聊卡(?:[（(]\d+\/\d+[�
 export function isKnownGreetCardDialog(state) {
     if (!state.present)
         return false;
-    return ((ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) && state.confirmLabel === '立即沟通') ||
-        (state.title === '选择该牛人开聊职位' && CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel)));
+    return ((ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) &&
+        state.confirmLabel === '立即沟通') ||
+        (state.title === '选择该牛人开聊职位' &&
+            CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel)));
 }
 const GREET_DIALOG_DOM = `
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
@@ -280,7 +282,9 @@ export async function readGreetCardDialog(page) {
     return (await page.evaluate(READ_DIALOG_SCRIPT));
 }
 function isDialogReady(state) {
-    return state.present && state.confirmLabel.length > 0 && (state.jobs.length > 0 || state.confirmDisabled);
+    return (state.present &&
+        state.confirmLabel.length > 0 &&
+        (state.jobs.length > 0 || state.confirmDisabled));
 }
 export async function waitForGreetCardDialog(page, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
@@ -598,7 +602,10 @@ export async function waitForSearchPoolPostClickOutcome(page, timeoutMs, opts) {
             if (promo) {
                 if (overlays.length !== 1)
                     throw new Error('推广层与其他可见弹层并存；停止操作。');
-                return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
+                return {
+                    kind: 'promo',
+                    overlay: sanitizeOverlayDiagnostic(promo.raw, redactions),
+                };
             }
         }
         await collectToasts();
@@ -617,11 +624,17 @@ export async function waitForSearchPoolPostClickOutcome(page, timeoutMs, opts) {
     if (promo) {
         if (overlays.length !== 1)
             throw new Error('推广层与其他可见弹层并存；停止操作。');
-        return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
+        return {
+            kind: 'promo',
+            overlay: sanitizeOverlayDiagnostic(promo.raw, redactions),
+        };
     }
     const unknown = overlays.find((o) => !o.isPromo && !ignore.has(o.key));
     if (unknown) {
-        return { kind: 'unknown_overlay', overlay: sanitizeOverlayDiagnostic(unknown.raw, redactions) };
+        return {
+            kind: 'unknown_overlay',
+            overlay: sanitizeOverlayDiagnostic(unknown.raw, redactions),
+        };
     }
     return {
         kind: 'none',

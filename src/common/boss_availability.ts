@@ -131,14 +131,18 @@ function extractAssetUrls(html: string, baseUrl: string): string[] {
   return Array.from(urls).sort();
 }
 
-async function fetchBufferStrict(url: string): Promise<{ buffer: Buffer; finalUrl: string }> {
+async function fetchBufferStrict(
+  url: string,
+): Promise<{ buffer: Buffer; finalUrl: string }> {
   const res = await fetch(url, {
     headers: CHECK_HEADERS,
     redirect: 'follow',
     signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
   });
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} ${res.statusText} while fetching ${url}`);
+    throw new Error(
+      `HTTP ${res.status} ${res.statusText} while fetching ${url}`,
+    );
   }
   const body = Buffer.from(await res.arrayBuffer());
   return { buffer: body, finalUrl: res.url || url };
@@ -152,8 +156,13 @@ const VERSIONED_SCRIPT_RE = /\/(?:zhipin-boss\/index|zhipin-sign)\/v\d+\//;
 
 function toStableScriptIdentity(url: string): string {
   return url
-    .replace(VERSIONED_SCRIPT_RE, (segment) => segment.replace(/\/v\d+\//, '/v*/'))
-    .replace(/\/static\/js\/([^/.]+(?:~[^/.]+)?)\.[a-f0-9]{8,}\.js$/i, '/static/js/$1.*.js');
+    .replace(VERSIONED_SCRIPT_RE, (segment) =>
+      segment.replace(/\/v\d+\//, '/v*/'),
+    )
+    .replace(
+      /\/static\/js\/([^/.]+(?:~[^/.]+)?)\.[a-f0-9]{8,}\.js$/i,
+      '/static/js/$1.*.js',
+    );
 }
 
 function findCurrentScriptUrl(
@@ -169,7 +178,9 @@ function findCurrentScriptUrl(
     return { url: null, reason: null };
   }
 
-  const matches = assetUrls.filter((url) => toStableScriptIdentity(url) === expectedIdentity);
+  const matches = assetUrls.filter(
+    (url) => toStableScriptIdentity(url) === expectedIdentity,
+  );
   if (matches.length === 0) {
     return { url: null, reason: null };
   }
@@ -203,7 +214,9 @@ async function assertEntryPageMatches(params: {
     const reasons: string[] = [];
     const { buffer, finalUrl } = await fetchBufferStrict(params.url);
     if (finalUrl !== params.url) {
-      reasons.push(`${params.pageLabel} 发生跳转：${params.url} -> ${finalUrl}`);
+      reasons.push(
+        `${params.pageLabel} 发生跳转：${params.url} -> ${finalUrl}`,
+      );
     }
     const assetUrls = extractAssetUrls(buffer.toString('utf8'), params.url);
 
@@ -221,7 +234,10 @@ async function assertEntryPageMatches(params: {
     return { reasons, assetUrls };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { reasons: [`无法读取 ${params.pageLabel} ${params.url}：${msg}`], assetUrls: [] };
+    return {
+      reasons: [`无法读取 ${params.pageLabel} ${params.url}：${msg}`],
+      assetUrls: [],
+    };
   }
 }
 

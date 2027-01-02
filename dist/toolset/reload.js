@@ -1,7 +1,7 @@
 import { isBossChatShellUrl } from '../common/auth.js';
 import { assertNoPageRisk, ensureMenuListMountedAfterLoad, withBossSessionPage, } from '../common/boss_session_page.js';
 function isReloadableBossShell(url) {
-    return isBossChatShellUrl(url) && new URL(url).origin === 'https://www.zhipin.com';
+    return (isBossChatShellUrl(url) && new URL(url).origin === 'https://www.zhipin.com');
 }
 export async function runReload(withSessionPage = withBossSessionPage) {
     return withSessionPage(async (page) => {
@@ -25,6 +25,10 @@ export async function runReload(withSessionPage = withBossSessionPage) {
             throw new Error(`刷新期间已离开 Boss 主壳页。当前页面：${page.url()}；请先在浏览器中完成登录或验证。`);
         }
         return '已刷新当前 Boss 主壳页，侧栏已就绪。旧搜索快照已失效，请重新执行 boss search 或原只读命令。';
-    }, { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
+    }, {
+        ensureChatShell: false,
+        ensureMenuList: false,
+        retryOnContextDestroyed: false,
+    });
 }
 //# sourceMappingURL=reload.js.map

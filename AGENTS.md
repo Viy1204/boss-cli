@@ -27,6 +27,14 @@ Windows 的 Job Object 可能在 CLI 退出时连带杀掉浏览器。仅 WMI �
 - 页面 URL、命令功能和当前位置要求记录在 `docs/boss-url-map.md`。
 - 修改导航、命令入口、当前位置校验或 help 文案前，先查阅并同步更新该文档。
 
+## 代码检查与格式化
+
+提交前运行本地代码检查与格式化校验（已通过 Lefthook 在 `pre-commit` 自动拦截暂存区问题，并联动 `scripts/check-comments.mjs`）：
+
+- `npm run lint`：运行 Biome 静态检查。
+- `npm run format`：使用 Biome 自动格式化代码（2 空格缩进）。
+- `npm run format:check`：校验格式漂移（不写入文件）。
+
 ## 浏览器与离线验证
 
 浏览器默认有头，普通命令不主动前置，结束只断开 CDP。仅 `boss shutdown` 显式关闭，扫码登录可重启无头实例。环境变量、远端探测与启动限制见 [会话管理](docs/browser-session.md)。

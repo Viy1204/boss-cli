@@ -36,7 +36,10 @@ export async function clickBossSidebarMenuToPath(
   )) as { x: number; y: number } | null;
   if (!point) throw new Error('无法唯一定位可点击的侧边栏菜单：' + menuLabel);
   await page.mouse.click(point.x, point.y);
-  await sleepRandom(SIDEBAR_NAV_AFTER_CLICK_MS.min, SIDEBAR_NAV_AFTER_CLICK_MS.max);
+  await sleepRandom(
+    SIDEBAR_NAV_AFTER_CLICK_MS.min,
+    SIDEBAR_NAV_AFTER_CLICK_MS.max,
+  );
   await page.waitForFunction(
     `(location.pathname.replace(/\\/+$/, "") || "/") === ${JSON.stringify(path)}`,
     { timeout: SIDEBAR_NAV_WAIT_MS, polling: 100 },

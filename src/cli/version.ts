@@ -10,7 +10,12 @@ const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const UPDATE_CHECK_STATE_FILE = join(CACHE_DIR, 'version-check.json');
 
 function getPackageJsonPath(): string {
-  return join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
+  return join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+    'package.json',
+  );
 }
 
 export function getPackageMeta(): { name: string; version: string } {
@@ -26,10 +31,16 @@ export function getPackageMeta(): { name: string; version: string } {
 
 export function compareSemver(a: string, b: string): number {
   const core = (s: string) => s.split('-')[0] ?? '';
-  const pa = core(a).split('.').map((x) => parseInt(x, 10));
-  const pb = core(b).split('.').map((x) => parseInt(x, 10));
+  const pa = core(a)
+    .split('.')
+    .map((x) => parseInt(x, 10));
+  const pb = core(b)
+    .split('.')
+    .map((x) => parseInt(x, 10));
   if (pa.some((n) => Number.isNaN(n)) || pb.some((n) => Number.isNaN(n))) {
-    throw new Error(`无法解析的版本号: ${JSON.stringify(a)} / ${JSON.stringify(b)}`);
+    throw new Error(
+      `无法解析的版本号: ${JSON.stringify(a)} / ${JSON.stringify(b)}`,
+    );
   }
   const len = Math.max(pa.length, pb.length);
   for (let i = 0; i < len; i++) {
@@ -66,7 +77,9 @@ type CheckPackageUpdateOptions = {
   statePath?: string;
 };
 
-export async function fetchNpmLatestVersion(packageName: string): Promise<string> {
+export async function fetchNpmLatestVersion(
+  packageName: string,
+): Promise<string> {
   const path = `${encodeURIComponent(packageName)}/latest`;
   const url = `https://registry.npmjs.org/${path}`;
   const res = await fetch(url, {
@@ -83,7 +96,10 @@ export async function fetchNpmLatestVersion(packageName: string): Promise<string
 }
 
 function getUpdateCheckStatePath(): string {
-  return process.env.BOSS_CLI_UPDATE_CHECK_STATE_PATH?.trim() || UPDATE_CHECK_STATE_FILE;
+  return (
+    process.env.BOSS_CLI_UPDATE_CHECK_STATE_PATH?.trim() ||
+    UPDATE_CHECK_STATE_FILE
+  );
 }
 
 function shouldCheckFromState(
@@ -101,7 +117,9 @@ function shouldCheckFromState(
   return now.getTime() - checkedAtMs > intervalMs;
 }
 
-async function readUpdateCheckState(statePath: string): Promise<PackageUpdateCheckState | null> {
+async function readUpdateCheckState(
+  statePath: string,
+): Promise<PackageUpdateCheckState | null> {
   if (!existsSync(statePath)) {
     return null;
   }
@@ -133,7 +151,9 @@ async function writeUpdateCheckState(
   await rename(tmpPath, statePath);
 }
 
-export function formatPackageUpdateNotice(result: PackageUpdateCheckResult): string {
+export function formatPackageUpdateNotice(
+  result: PackageUpdateCheckResult,
+): string {
   if (!result.updateAvailable || !result.latest) {
     throw new Error('没有可用更新，无法生成升级提示');
   }
@@ -149,7 +169,8 @@ export async function checkPackageUpdate(
   const now = options.now ?? new Date();
   const intervalMs = options.intervalMs ?? UPDATE_CHECK_INTERVAL_MS;
   const statePath = options.statePath ?? getUpdateCheckStatePath();
-  const fetchLatestVersion = options.fetchLatestVersion ?? fetchNpmLatestVersion;
+  const fetchLatestVersion =
+    options.fetchLatestVersion ?? fetchNpmLatestVersion;
   const state = await readUpdateCheckState(statePath);
 
   if (!options.force && !shouldCheckFromState(state, now, intervalMs)) {
@@ -197,7 +218,9 @@ export async function printVersionInfo(): Promise<void> {
   if (result.updateAvailable) {
     console.log(formatPackageUpdateNotice(result));
   } else if (result.latest) {
-    console.log(`未发现更新：当前 ${result.current}，npm latest ${result.latest}`);
+    console.log(
+      `未发现更新：当前 ${result.current}，npm latest ${result.latest}`,
+    );
   }
 }
 

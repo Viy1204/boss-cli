@@ -1,12 +1,15 @@
 const BAIDU_TOKEN_URL = 'https://aip.baidubce.com/oauth/2.0/token';
-const BAIDU_OCR_ACCURATE_BASIC = 'https://aip.baidubce.com/rest/2.0/ocr/v1/accurate_basic';
+const BAIDU_OCR_ACCURATE_BASIC =
+  'https://aip.baidubce.com/rest/2.0/ocr/v1/accurate_basic';
 
 function apiKey(): string | undefined {
   return process.env.API_KEY?.trim() || process.env.BOSS_BAIDU_API_KEY?.trim();
 }
 
 function secretKey(): string | undefined {
-  return process.env.SECRET_KEY?.trim() || process.env.BOSS_BAIDU_SECRET_KEY?.trim();
+  return (
+    process.env.SECRET_KEY?.trim() || process.env.BOSS_BAIDU_SECRET_KEY?.trim()
+  );
 }
 
 export function isBaiduOcrConfigured(): boolean {
@@ -23,7 +26,9 @@ export async function getBaiduAccessToken(): Promise<string> {
   const client_id = apiKey();
   const client_secret = secretKey();
   if (!client_id || !client_secret) {
-    throw new Error('缺少百度 OCR 凭证：请设置 API_KEY 与 SECRET_KEY（或 BOSS_BAIDU_API_KEY / BOSS_BAIDU_SECRET_KEY）');
+    throw new Error(
+      '缺少百度 OCR 凭证：请设置 API_KEY 与 SECRET_KEY（或 BOSS_BAIDU_API_KEY / BOSS_BAIDU_SECRET_KEY）',
+    );
   }
 
   const now = Date.now();
@@ -57,7 +62,8 @@ export async function getBaiduAccessToken(): Promise<string> {
     );
   }
 
-  const expiresInSec = typeof data.expires_in === 'number' ? data.expires_in : 2592000;
+  const expiresInSec =
+    typeof data.expires_in === 'number' ? data.expires_in : 2592000;
   cachedToken = {
     token: data.access_token,
     expiresAtMs: now + expiresInSec * 1000,
@@ -67,7 +73,9 @@ export async function getBaiduAccessToken(): Promise<string> {
 
 type BaiduOcrLine = { words?: string };
 
-export async function baiduOcrImageBase64(imageBase64: string): Promise<string> {
+export async function baiduOcrImageBase64(
+  imageBase64: string,
+): Promise<string> {
   const token = await getBaiduAccessToken();
   const url = new URL(BAIDU_OCR_ACCURATE_BASIC);
   url.searchParams.set('access_token', token);
@@ -92,7 +100,9 @@ export async function baiduOcrImageBase64(imageBase64: string): Promise<string> 
   };
 
   if (!res.ok || (data.error_code !== undefined && data.error_code !== 0)) {
-    throw new Error(`百度 OCR 失败: ${res.status} ${data.error_msg ?? JSON.stringify(data)}`);
+    throw new Error(
+      `百度 OCR 失败: ${res.status} ${data.error_msg ?? JSON.stringify(data)}`,
+    );
   }
 
   const lines = (data.words_result ?? [])

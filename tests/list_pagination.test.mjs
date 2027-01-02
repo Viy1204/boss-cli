@@ -7,15 +7,20 @@ import ts from 'typescript';
 
 const compiled = new Map(
   await Promise.all(
-    ['../src/common/ensure_page.ts', '../src/toolset/list.ts', '../src/cli/cliRouter.ts'].map(
-      async path => {
-        const source = await readFile(new URL(path, import.meta.url), 'utf8');
-        const { outputText } = ts.transpileModule(source, {
-          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-        });
-        return [path, outputText];
-      },
-    ),
+    [
+      '../src/common/ensure_page.ts',
+      '../src/toolset/list.ts',
+      '../src/cli/cliRouter.ts',
+    ].map(async (path) => {
+      const source = await readFile(new URL(path, import.meta.url), 'utf8');
+      const { outputText } = ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2022,
+        },
+      });
+      return [path, outputText];
+    }),
   ),
 );
 
@@ -27,14 +32,24 @@ class BossPageRiskError extends Error {
 }
 
 class Element {
-  constructor(className = '', textContent = '', children = [], tagName = 'DIV', attrs = {}) {
+  constructor(
+    className = '',
+    textContent = '',
+    children = [],
+    tagName = 'DIV',
+    attrs = {},
+  ) {
     this.className = className;
     this.ownText = textContent;
     this.children = [];
     this.parentElement = null;
     this.tagName = tagName;
     this.attrs = { ...attrs };
-    this.style = { display: 'block', visibility: 'visible', overflowY: 'visible' };
+    this.style = {
+      display: 'block',
+      visibility: 'visible',
+      overflowY: 'visible',
+    };
     this.clientHeight = 0;
     this.scrollHeight = 0;
     this._scrollTop = 0;
@@ -48,20 +63,23 @@ class Element {
     this._scrollTop = Math.max(0, Math.min(val, maxTop));
   }
   append(...children) {
-    children.forEach(child => {
+    children.forEach((child) => {
       child.parentElement = this;
       this.children.push(child);
     });
   }
   get textContent() {
-    return this.ownText + this.children.map(child => child.textContent).join('');
+    return (
+      this.ownText + this.children.map((child) => child.textContent).join('')
+    );
   }
   get classList() {
-    return { contains: name => this.className.split(/\s+/).includes(name) };
+    return { contains: (name) => this.className.split(/\s+/).includes(name) };
   }
   getAttribute(name) {
     if (Object.hasOwn(this.attrs, name)) return this.attrs[name];
-    if (name === 'aria-selected') return String(this.classList.contains('selected'));
+    if (name === 'aria-selected')
+      return String(this.classList.contains('selected'));
     return null;
   }
   click() {}
@@ -75,10 +93,10 @@ class Element {
     return null;
   }
   descendants() {
-    return this.children.flatMap(child => [child, ...child.descendants()]);
+    return this.children.flatMap((child) => [child, ...child.descendants()]);
   }
   querySelectorAll(selector) {
-    return this.descendants().filter(child => matches(child, selector));
+    return this.descendants().filter((child) => matches(child, selector));
   }
   querySelector(selector) {
     return this.querySelectorAll(selector)[0] ?? null;
@@ -89,15 +107,25 @@ function matches(element, selector) {
   const matchesToken = (node, token) => {
     const tag = token.match(/^[a-z][\w-]*/i)?.[0];
     if (tag && node.tagName !== tag.toUpperCase()) return false;
-    return [...token.matchAll(/\.([\w-]+)/g)].every(([, name]) => node.classList.contains(name));
+    return [...token.matchAll(/\.([\w-]+)/g)].every(([, name]) =>
+      node.classList.contains(name),
+    );
   };
-  return selector.split(',').some(part => {
-    const tokens = part.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/);
+  return selector.split(',').some((part) => {
+    const tokens = part
+      .trim()
+      .replace(/\s*>\s*/g, ' > ')
+      .split(/\s+/);
     const visit = (node, index) => {
       if (!node || !matchesToken(node, tokens[index])) return false;
       if (index === 0) return true;
-      if (tokens[index - 1] === '>') return visit(node.parentElement, index - 2);
-      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      if (tokens[index - 1] === '>')
+        return visit(node.parentElement, index - 2);
+      for (
+        let parent = node.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
         if (visit(parent, index - 1)) return true;
       }
       return false;
@@ -106,7 +134,10 @@ function matches(element, selector) {
   });
 }
 
-function makeRows(count, { prefix = '候选人', unreadEvery = 5, withDataId = true } = {}) {
+function makeRows(
+  count,
+  { prefix = '候选人', unreadEvery = 5, withDataId = true } = {},
+) {
   return Array.from({ length: count }, (_, idx) => {
     const n = idx + 1;
     return {
@@ -148,9 +179,9 @@ function listFixture(config = {}) {
     tabLoaded.set(tabName, Math.min(initial, rows.length));
   }
 
-  const advance = ms => {
+  const advance = (ms) => {
     const deadline = state.now + ms;
-    while (state.scheduled.some(ev => ev.at <= deadline)) {
+    while (state.scheduled.some((ev) => ev.at <= deadline)) {
       state.scheduled.sort((a, b) => a.at - b.at);
       const ev = state.scheduled.shift();
       state.now = ev.at;
@@ -169,7 +200,7 @@ function listFixture(config = {}) {
   scroller.clientHeight = clientHeight;
   document.append(scroller);
 
-  const buildRowElement = row => {
+  const buildRowElement = (row) => {
     const children = [
       new Element('geek-name', row.name),
       new Element('source-job', row.job ?? '工程师'),
@@ -192,7 +223,10 @@ function listFixture(config = {}) {
     if (scroller._scrollTop > maxTop) scroller._scrollTop = maxTop;
 
     const firstVisible = Math.floor(scroller._scrollTop / rowHeight);
-    const start = Math.max(0, Math.min(Math.max(0, loadedCount - windowSize), firstVisible - 2));
+    const start = Math.max(
+      0,
+      Math.min(Math.max(0, loadedCount - windowSize), firstVisible - 2),
+    );
     const end = Math.min(loadedCount, start + windowSize);
 
     scroller.children = [];
@@ -221,7 +255,7 @@ function listFixture(config = {}) {
     }
   };
 
-  scroller.dispatchEvent = event => {
+  scroller.dispatchEvent = (event) => {
     if (event?.type === 'scroll') {
       triggerScrollSideEffects();
     }
@@ -247,15 +281,19 @@ function listFixture(config = {}) {
 
   if (config.includeTopTabs !== false) {
     const labelList = new Element('label-list');
-    const labelItems = tabLabels.map(rawLabel => {
-      const cleanName = rawLabel.replace(/\s+/g, '').replace(/[（(]\d+\+?[)）]$/, '');
+    const labelItems = tabLabels.map((rawLabel) => {
+      const cleanName = rawLabel
+        .replace(/\s+/g, '')
+        .replace(/[（(]\d+\+?[)）]$/, '');
       const item = new Element(
-        cleanName === state.currentTab ? 'chat-label-item selected' : 'chat-label-item',
+        cleanName === state.currentTab
+          ? 'chat-label-item selected'
+          : 'chat-label-item',
         rawLabel,
       );
       item.click = () => {
         state.tabClicks.push(cleanName);
-        labelItems.forEach(x => {
+        labelItems.forEach((x) => {
           x.className = 'chat-label-item';
         });
         schedule(config.tabSwitchDelayMs ?? 20, () => {
@@ -271,7 +309,7 @@ function listFixture(config = {}) {
     document.append(new Element('chat-label', '', [labelList]));
   }
 
-  const filterSpans = ['all', 'unread'].map(key => {
+  const filterSpans = ['all', 'unread'].map((key) => {
     const span = new Element(
       key === 'all' ? 'selected' : '',
       key === 'all' ? '全部' : '未读',
@@ -279,7 +317,7 @@ function listFixture(config = {}) {
       'SPAN',
     );
     span.click = () => {
-      filterSpans.forEach(s => {
+      filterSpans.forEach((s) => {
         s.className = '';
       });
       span.className = 'selected';
@@ -291,12 +329,12 @@ function listFixture(config = {}) {
 
   renderWindow();
 
-  const evaluate = script => {
+  const evaluate = (script) => {
     assert.equal(typeof script, 'string', '注入浏览器的表达式必须为字符串');
     state.evaluateCount++;
     return vm.runInNewContext(script, {
       document,
-      window: { getComputedStyle: el => el.style },
+      window: { getComputedStyle: (el) => el.style },
       HTMLElement: Element,
       Event: class {
         constructor(type) {
@@ -318,7 +356,7 @@ function listFixture(config = {}) {
     goto: async () => {
       throw new Error('不应重新导航');
     },
-    evaluate: async script => evaluate(script),
+    evaluate: async (script) => evaluate(script),
     waitForFunction: async (script, options = {}) => {
       if (evaluate(script)) return;
       const timeout = options.timeout ?? 8_000;
@@ -345,8 +383,11 @@ function listFixture(config = {}) {
             return state.now;
           }
         },
-        require: specifier => {
-          assert.ok(Object.hasOwn(imports, specifier), '未隔离的依赖：' + specifier);
+        require: (specifier) => {
+          assert.ok(
+            Object.hasOwn(imports, specifier),
+            '未隔离的依赖：' + specifier,
+          );
           return imports[specifier];
         },
       },
@@ -361,18 +402,19 @@ function listFixture(config = {}) {
     LIST_POLL_MS: { min: 50, max: 50 },
     LIST_MIN_BEFORE_READY_MS: 0,
     OPEN_CHAT_SCROLL_GAP_MS: { min: 10, max: 10 },
-    sleepRandom: async min => advance(min),
+    sleepRandom: async (min) => advance(min),
   };
   const auth = {
     BOSS_CHAT_INDEX_URL: 'https://www.zhipin.com/web/chat/index',
-    isBossChatIndexUrl: url => new URL(url).pathname === '/web/chat/index',
+    isBossChatIndexUrl: (url) => new URL(url).pathname === '/web/chat/index',
   };
   const session = {
-    withBossSessionPage: async callback => callback(page),
+    withBossSessionPage: async (callback) => callback(page),
     assertNoPageRisk: () => {
       if (state.riskError) throw state.riskError;
     },
-    getBossPageRiskState: () => (state.riskError ? { message: state.riskError.message } : null),
+    getBossPageRiskState: () =>
+      state.riskError ? { message: state.riskError.message } : null,
   };
 
   const list = loadSource('../src/toolset/list.ts', {
@@ -394,7 +436,7 @@ function cliFixture() {
     '../browser/index.js': { resolveHeadlessFromEnv: () => false },
     '../toolset/index.js': {
       CHAT_LIST_TABS: tabs,
-      parseChatListTab: raw => {
+      parseChatListTab: (raw) => {
         const trimmed = String(raw).trim();
         return tabs.includes(trimmed) ? trimmed : null;
       },
@@ -415,7 +457,7 @@ function cliFixture() {
   vm.runInNewContext(compiled.get('../src/cli/cliRouter.ts'), {
     exports,
     process: { env: {} },
-    require: name => {
+    require: (name) => {
       assert.ok(Object.hasOwn(imports, name), '未隔离的依赖：' + name);
       return imports[name];
     },
@@ -427,7 +469,11 @@ test('默认 boss list 与 boss list --unread 保持零滚动并保留精确旧�
   const f = listFixture({ allCount: 60 });
   const allOut = await f.list.runGetCandidateList();
   assert.equal(f.state.maxScrollTop, 0, '默认 window 模式不应触发滚动');
-  assert.ok(allOut.startsWith('沟通列表共 40 人，其中 8 人有未读消息。\n候选人明细：\n'));
+  assert.ok(
+    allOut.startsWith(
+      '沟通列表共 40 人，其中 8 人有未读消息。\n候选人明细：\n',
+    ),
+  );
   assert.match(allOut, /1\. 候选人001/);
   assert.match(allOut, /40\. 候选人040/);
   assert.doesNotMatch(allOut, /41\. 候选人041/);
@@ -435,7 +481,9 @@ test('默认 boss list 与 boss list --unread 保持零滚动并保留精确旧�
   const unreadOut = await f.list.runGetCandidateList({ unreadOnly: true });
   assert.equal(f.state.maxScrollTop, 0);
   assert.ok(
-    unreadOut.startsWith('未读筛选：共 8 人（从全量列表按未读角标筛选）。\n候选人明细：\n'),
+    unreadOut.startsWith(
+      '未读筛选：共 8 人（从全量列表按未读角标筛选）。\n候选人明细：\n',
+    ),
   );
   assert.match(unreadOut, /1\. 候选人005/);
   assert.match(unreadOut, /8\. 候选人040/);
@@ -450,7 +498,9 @@ test('--all 穿透 40 条虚拟窗口与触底懒加载收集全量会话并在 
 
   const allOut = await f.list.runGetCandidateList({ mode: { kind: 'all' } });
   assert.ok(
-    allOut.startsWith('沟通列表共 95 人，其中 19 人有未读消息（已读取全部 95 人，已到底）。'),
+    allOut.startsWith(
+      '沟通列表共 95 人，其中 19 人有未读消息（已读取全部 95 人，已到底）。',
+    ),
     allOut,
   );
   assert.match(allOut, /1\. 候选人001/);
@@ -463,7 +513,9 @@ test('--all 穿透 40 条虚拟窗口与触底懒加载收集全量会话并在 
     mode: { kind: 'all' },
   });
   assert.ok(
-    unreadOut.startsWith('未读筛选：共 19 人（已读取全部 95 人，已到底，按未读角标筛选）。'),
+    unreadOut.startsWith(
+      '未读筛选：共 19 人（已读取全部 95 人，已到底，按未读角标筛选）。',
+    ),
     unreadOut,
   );
   assert.match(unreadOut, /1\. 候选人005/);
@@ -480,7 +532,9 @@ test('最小化窗口下虚拟列表仅响应显式 scroll 事件时仍可完整
 
   const out = await f.list.runGetCandidateList({ mode: { kind: 'all' } });
   assert.ok(
-    out.startsWith('沟通列表共 85 人，其中 17 人有未读消息（已读取全部 85 人，已到底）。'),
+    out.startsWith(
+      '沟通列表共 85 人，其中 17 人有未读消息（已读取全部 85 人，已到底）。',
+    ),
     out,
   );
   assert.match(out, /85\. 候选人085/);
@@ -491,10 +545,31 @@ test('最小化窗口下虚拟列表仅响应显式 scroll 事件时仍可完整
 
 test('去重优先使用 data-id 保留同名同消息候选人，无 data-id 时按复合文本去重并在后续轮次更新更高未读角标', async () => {
   const sameTextRows = [
-    { id: 'uid-1', name: '张伟', job: '架构师', time: '今天', message: '您好', badge: '' },
-    { id: 'uid-2', name: '张伟', job: '架构师', time: '今天', message: '您好', badge: '1' },
+    {
+      id: 'uid-1',
+      name: '张伟',
+      job: '架构师',
+      time: '今天',
+      message: '您好',
+      badge: '',
+    },
+    {
+      id: 'uid-2',
+      name: '张伟',
+      job: '架构师',
+      time: '今天',
+      message: '您好',
+      badge: '1',
+    },
     ...makeRows(3, { prefix: '前置' }),
-    { id: '', name: '无ID候选', job: '测试', time: '昨天', message: '在吗', badge: '' },
+    {
+      id: '',
+      name: '无ID候选',
+      job: '测试',
+      time: '昨天',
+      message: '在吗',
+      badge: '',
+    },
     ...makeRows(42, { prefix: '填充' }),
   ];
 
@@ -508,24 +583,40 @@ test('去重优先使用 data-id 保留同名同消息候选人，无 data-id �
   });
 
   const out = await f.list.runGetCandidateList({ mode: { kind: 'all' } });
-  assert.ok(out.startsWith('沟通列表共 48 人，其中 10 人有未读消息（已读取全部 48 人，已到底）。'), out);
-  assert.match(out, /1\. 张伟｜架构师｜时间:今天｜消息:您好\n2\. 张伟｜架构师｜未读:1｜时间:今天｜消息:您好/);
+  assert.ok(
+    out.startsWith(
+      '沟通列表共 48 人，其中 10 人有未读消息（已读取全部 48 人，已到底）。',
+    ),
+    out,
+  );
+  assert.match(
+    out,
+    /1\. 张伟｜架构师｜时间:今天｜消息:您好\n2\. 张伟｜架构师｜未读:1｜时间:今天｜消息:您好/,
+  );
   assert.match(out, /6\. 无ID候选｜测试｜未读:3｜时间:昨天｜消息:在吗/);
 });
 
 test('--limit 分别在小于 40、大于 40 及总数不足或刚好等于上限时输出正确截断状态', async () => {
   const f = listFixture({ allCount: 80 });
 
-  const under40 = await f.list.runGetCandidateList({ mode: { kind: 'limit', limit: 12 } });
+  const under40 = await f.list.runGetCandidateList({
+    mode: { kind: 'limit', limit: 12 },
+  });
   assert.ok(
-    under40.startsWith('沟通列表共 12 人，其中 2 人有未读消息（已读取 12 人，按 --limit 12 截断（仍有更多未读入））。'),
+    under40.startsWith(
+      '沟通列表共 12 人，其中 2 人有未读消息（已读取 12 人，按 --limit 12 截断（仍有更多未读入））。',
+    ),
     under40,
   );
   assert.doesNotMatch(under40, /13\. 候选人013/);
 
-  const over40 = await f.list.runGetCandidateList({ mode: { kind: 'limit', limit: 50 } });
+  const over40 = await f.list.runGetCandidateList({
+    mode: { kind: 'limit', limit: 50 },
+  });
   assert.ok(
-    over40.startsWith('沟通列表共 50 人，其中 10 人有未读消息（已读取 50 人，按 --limit 50 截断（仍有更多未读入））。'),
+    over40.startsWith(
+      '沟通列表共 50 人，其中 10 人有未读消息（已读取 50 人，按 --limit 50 截断（仍有更多未读入））。',
+    ),
     over40,
   );
   assert.match(over40, /50\. 候选人050/);
@@ -536,21 +627,31 @@ test('--limit 分别在小于 40、大于 40 及总数不足或刚好等于上�
     mode: { kind: 'limit', limit: 25 },
   });
   assert.ok(
-    exactUnderWindowOut.startsWith('沟通列表共 25 人，其中 5 人有未读消息（已读取全部 25 人，已到底）。'),
+    exactUnderWindowOut.startsWith(
+      '沟通列表共 25 人，其中 5 人有未读消息（已读取全部 25 人，已到底）。',
+    ),
     exactUnderWindowOut,
   );
 
   const exactFixture = listFixture({ allCount: 50, windowSize: 11 });
-  const exactEnd = await exactFixture.list.runGetCandidateList({ mode: { kind: 'limit', limit: 50 } });
+  const exactEnd = await exactFixture.list.runGetCandidateList({
+    mode: { kind: 'limit', limit: 50 },
+  });
   assert.ok(
-    exactEnd.startsWith('沟通列表共 50 人，其中 10 人有未读消息（已读取全部 50 人，已到底）。'),
+    exactEnd.startsWith(
+      '沟通列表共 50 人，其中 10 人有未读消息（已读取全部 50 人，已到底）。',
+    ),
     exactEnd,
   );
 
   const fewerFixture = listFixture({ allCount: 30 });
-  const fewerEnd = await fewerFixture.list.runGetCandidateList({ mode: { kind: 'limit', limit: 50 } });
+  const fewerEnd = await fewerFixture.list.runGetCandidateList({
+    mode: { kind: 'limit', limit: 50 },
+  });
   assert.ok(
-    fewerEnd.startsWith('沟通列表共 30 人，其中 6 人有未读消息（已读取全部 30 人，已到底）。'),
+    fewerEnd.startsWith(
+      '沟通列表共 30 人，其中 6 人有未读消息（已读取全部 30 人，已到底）。',
+    ),
     fewerEnd,
   );
 });
@@ -574,9 +675,16 @@ test('--tab 切换带数量后缀的顶部分类并支持跨页与未读；后�
     windowTab,
   );
   assert.match(windowTab, /1\. 招001/);
-  assert.deepEqual(f.state.tabClicks, ['新招呼'], '单次切 tab 不应重复触发点击');
+  assert.deepEqual(
+    f.state.tabClicks,
+    ['新招呼'],
+    '单次切 tab 不应重复触发点击',
+  );
 
-  const windowTabUnread = await f.list.runGetCandidateList({ tab: '新招呼', unreadOnly: true });
+  const windowTabUnread = await f.list.runGetCandidateList({
+    tab: '新招呼',
+    unreadOnly: true,
+  });
   assert.ok(
     windowTabUnread.startsWith(
       '未读筛选（新招呼）：共 8 人（当前首屏窗口共 40 人，当前仅读取首屏窗口，如需完整列表可用 --all 或 --limit <数量>，按未读角标筛选）。',
@@ -584,9 +692,14 @@ test('--tab 切换带数量后缀的顶部分类并支持跨页与未读；后�
     windowTabUnread,
   );
 
-  const allTab = await f.list.runGetCandidateList({ tab: '新招呼', mode: { kind: 'all' } });
+  const allTab = await f.list.runGetCandidateList({
+    tab: '新招呼',
+    mode: { kind: 'all' },
+  });
   assert.ok(
-    allTab.startsWith('沟通列表（新招呼）共 64 人，其中 12 人有未读消息（已读取全部 64 人，已到底）。'),
+    allTab.startsWith(
+      '沟通列表（新招呼）共 64 人，其中 12 人有未读消息（已读取全部 64 人，已到底）。',
+    ),
     allTab,
   );
   assert.match(allTab, /64\. 招064/);
@@ -631,7 +744,8 @@ test('滚动过程中触发页面风控熔断时立即中止而不返回残缺�
 
   await assert.rejects(
     f.list.runGetCandidateList({ mode: { kind: 'all' } }),
-    err => err instanceof BossPageRiskError && /风控验证页反弹/.test(err.message),
+    (err) =>
+      err instanceof BossPageRiskError && /风控验证页反弹/.test(err.message),
   );
 });
 
@@ -653,7 +767,11 @@ test('CLI list 参数校验拒绝非法组合并正确分发合法组合', async
     ['extra'],
   ]) {
     const cli = cliFixture();
-    await assert.rejects(cli.execute(['list', ...args]), /list|用法|--limit|--tab|不支持/, args.join(' '));
+    await assert.rejects(
+      cli.execute(['list', ...args]),
+      /list|用法|--limit|--tab|不支持/,
+      args.join(' '),
+    );
     assert.deepEqual(cli.calls, [], args.join(' '));
   }
 
@@ -675,16 +793,28 @@ test('CLI list 参数校验拒绝非法组合并正确分发合法组合', async
   {
     const cli = cliFixture();
     assert.equal(await cli.execute(['list', '--all']), 'list-ok');
-    assert.deepEqual(cli.calls[0], { unread: false, opts: { mode: { kind: 'all' } } });
+    assert.deepEqual(cli.calls[0], {
+      unread: false,
+      opts: { mode: { kind: 'all' } },
+    });
   }
   {
     const cli = cliFixture();
-    assert.equal(await cli.execute(['list', '--limit', '80', '--unread']), 'unread-ok');
-    assert.deepEqual(cli.calls[0], { unread: true, opts: { mode: { kind: 'limit', limit: 80 } } });
+    assert.equal(
+      await cli.execute(['list', '--limit', '80', '--unread']),
+      'unread-ok',
+    );
+    assert.deepEqual(cli.calls[0], {
+      unread: true,
+      opts: { mode: { kind: 'limit', limit: 80 } },
+    });
   }
   {
     const cli = cliFixture();
-    assert.equal(await cli.execute(['list', '--limit=25', '--tab=新招呼']), 'list-ok');
+    assert.equal(
+      await cli.execute(['list', '--limit=25', '--tab=新招呼']),
+      'list-ok',
+    );
     assert.deepEqual(cli.calls[0], {
       unread: false,
       opts: { mode: { kind: 'limit', limit: 25 }, tab: '新招呼' },
@@ -692,7 +822,10 @@ test('CLI list 参数校验拒绝非法组合并正确分发合法组合', async
   }
   {
     const cli = cliFixture();
-    assert.equal(await cli.execute(['list', '--tab', '沟通中', '--all', '--unread']), 'unread-ok');
+    assert.equal(
+      await cli.execute(['list', '--tab', '沟通中', '--all', '--unread']),
+      'unread-ok',
+    );
     assert.deepEqual(cli.calls[0], {
       unread: true,
       opts: { mode: { kind: 'all' }, tab: '沟通中' },
@@ -706,8 +839,16 @@ test('seed 0x077e97d 虚拟窗口精确截断、去重、保持首见顺序并�
     const count = 12 + next(85);
     const limit = [count, count - 1, count + 1, 1 + next(count)][i % 4];
     const f = listFixture({ allCount: count, windowSize: 12 + next(29) });
-    const result = await f.list.collectCandidateList(f.page, { kind: 'limit', limit });
-    assert.deepEqual(Array.from(result.items, r => r.name), makeRows(count).slice(0, limit).map(r => r.name));
+    const result = await f.list.collectCandidateList(f.page, {
+      kind: 'limit',
+      limit,
+    });
+    assert.deepEqual(
+      Array.from(result.items, (r) => r.name),
+      makeRows(count)
+        .slice(0, limit)
+        .map((r) => r.name),
+    );
     assert.equal(result.stopReason, count > limit ? 'limit' : 'end');
     assert.equal(f.scroller.scrollTop, 0);
   }

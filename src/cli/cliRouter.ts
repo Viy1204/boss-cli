@@ -58,7 +58,10 @@ function configureHeadlessForCommand(cmd: string): void {
   process.env.BOSS_BROWSER_HEADLESS = shouldRunHeadless() ? 'true' : 'false';
 }
 
-async function cleanupAfterCommand(_cmd: string, nonInteractive: boolean): Promise<void> {
+async function cleanupAfterCommand(
+  _cmd: string,
+  nonInteractive: boolean,
+): Promise<void> {
   if (!nonInteractive) {
     return;
   }
@@ -251,7 +254,10 @@ function printHelp(): void {
 `);
 }
 
-function parseOpts(argv: string[], booleanFlags?: ReadonlySet<string>): {
+function parseOpts(
+  argv: string[],
+  booleanFlags?: ReadonlySet<string>,
+): {
   rest: string[];
   flags: Set<string>;
   opts: Record<string, string>;
@@ -274,7 +280,11 @@ function parseOpts(argv: string[], booleanFlags?: ReadonlySet<string>): {
       }
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (!booleanFlags?.has(key) && next !== undefined && !next.startsWith('-')) {
+      if (
+        !booleanFlags?.has(key) &&
+        next !== undefined &&
+        !next.startsWith('-')
+      ) {
         opts[key] = next;
         i += 1;
       } else {
@@ -321,7 +331,10 @@ function parseDeepSearchArgs(argv: string[]): {
   let coreSpecified = false;
   let bonusSpecified = false;
 
-  function readValue(i: number, key: string): { value: string; nextIndex: number } {
+  function readValue(
+    i: number,
+    key: string,
+  ): { value: string; nextIndex: number } {
     const next = argv[i + 1];
     if (next === undefined || next.startsWith('-')) {
       die(`❌ deep-search 参数 ${key} 需要提供值`);
@@ -364,7 +377,9 @@ function parseDeepSearchArgs(argv: string[]): {
     }
     if (arg.startsWith('--core=')) {
       coreSpecified = true;
-      coreRequirements.push(...splitRequirementArg(arg.slice('--core='.length)));
+      coreRequirements.push(
+        ...splitRequirementArg(arg.slice('--core='.length)),
+      );
       continue;
     }
     if (arg === '--bonus' || arg === '-b') {
@@ -376,7 +391,9 @@ function parseDeepSearchArgs(argv: string[]): {
     }
     if (arg.startsWith('--bonus=')) {
       bonusSpecified = true;
-      bonusRequirements.push(...splitRequirementArg(arg.slice('--bonus='.length)));
+      bonusRequirements.push(
+        ...splitRequirementArg(arg.slice('--bonus='.length)),
+      );
       continue;
     }
     if (arg.startsWith('-')) {
@@ -491,7 +508,9 @@ export async function executeCommand(argv: string[]): Promise<string> {
       die(`❌ list --limit 需要提供正整数。\n${usage}`);
     }
     if (flags.has('tab')) {
-      die(`❌ list --tab 需要提供分类名称（${CHAT_LIST_TABS.join(' / ')}）。\n${usage}`);
+      die(
+        `❌ list --tab 需要提供分类名称（${CHAT_LIST_TABS.join(' / ')}）。\n${usage}`,
+      );
     }
     const allowedFlags = new Set(['unread', 'all']);
     const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
@@ -516,8 +535,14 @@ export async function executeCommand(argv: string[]): Promise<string> {
     } else if (hasLimit) {
       const rawLimit = opts.limit!.trim();
       const limitNum = Number(rawLimit);
-      if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(limitNum) || limitNum < 1) {
-        die(`❌ list --limit 必须是大于等于 1 的整数，当前值: ${opts.limit || '空'}`);
+      if (
+        !/^\d+$/.test(rawLimit) ||
+        !Number.isSafeInteger(limitNum) ||
+        limitNum < 1
+      ) {
+        die(
+          `❌ list --limit 必须是大于等于 1 的整数，当前值: ${opts.limit || '空'}`,
+        );
       }
       listOpts.mode = { kind: 'limit', limit: limitNum };
     }
@@ -541,11 +566,18 @@ export async function executeCommand(argv: string[]): Promise<string> {
   if (cmd === 'chat') {
     const { rest, flags, opts } = parseOpts(tail);
     const nameArg = rest.join(' ').trim();
-    if ((opts.action ?? '').trim().length > 0 || (opts.remark ?? '').trim().length > 0) {
-      die('❌ chat 不再支持 --action/--remark。请改用: action <操作> [--remark <备注>]');
+    if (
+      (opts.action ?? '').trim().length > 0 ||
+      (opts.remark ?? '').trim().length > 0
+    ) {
+      die(
+        '❌ chat 不再支持 --action/--remark。请改用: action <操作> [--remark <备注>]',
+      );
     }
     const allowedOpts = new Set(['index', 'i', 'action', 'remark']);
-    const unsupportedOpts = Object.keys(opts).filter((key) => !allowedOpts.has(key));
+    const unsupportedOpts = Object.keys(opts).filter(
+      (key) => !allowedOpts.has(key),
+    );
     if (unsupportedOpts.length > 0) {
       die(`❌ chat 不支持参数: --${unsupportedOpts.join(', --')}`);
     }
@@ -564,17 +596,23 @@ export async function executeCommand(argv: string[]): Promise<string> {
       });
     }
     if (flags.has('unread')) {
-      die('❌ chat 只有配合 --index 时才支持 --unread。用法: chat --index <序号> --unread');
+      die(
+        '❌ chat 只有配合 --index 时才支持 --unread。用法: chat --index <序号> --unread',
+      );
     }
     if (!nameArg) {
-      die('❌ 用法: chat <姓名> [--strict]；或 chat [姓名] --index <序号> [--unread]');
+      die(
+        '❌ 用法: chat <姓名> [--strict]；或 chat [姓名] --index <序号> [--unread]',
+      );
     }
     return implOpenChat(nameArg, exact);
   }
 
   if (cmd === 'action') {
     const { rest, opts } = parseOpts(tail);
-    const raw = (rest[0] ?? opts.type ?? opts.action ?? '').trim().toLowerCase();
+    const raw = (rest[0] ?? opts.type ?? opts.action ?? '')
+      .trim()
+      .toLowerCase();
     const actionMap: Record<string, ChatPageAction> = {
       resume: 'resume',
       'not-fit': 'not-fit',
@@ -644,7 +682,10 @@ export async function executeCommand(argv: string[]): Promise<string> {
   }
 
   if (cmd === 'search') {
-    const allowedFlags = new Set(['exclude-viewed', 'exclude-colleague-exchange']);
+    const allowedFlags = new Set([
+      'exclude-viewed',
+      'exclude-colleague-exchange',
+    ]);
     const { rest, opts, flags } = parseOpts(tail, allowedFlags);
     const usage =
       '❌ 用法: search [关键词] [--job <岗位关键字>] [--city <城市>] [--degree <学历>|--degree-range <下限-上限>] [--school <院校要求,逗号分隔>] [--exp <经验要求>|--exp-range <下限-上限>] [--age <年龄要求>|--age-range <下限-上限>] [--status <求职状态,逗号分隔>] [--job-hop <跳槽频率>] [--major <专业,逗号分隔>] [--exclude-viewed] [--exclude-colleague-exchange]';
@@ -703,10 +744,18 @@ export async function executeCommand(argv: string[]): Promise<string> {
         remove = true;
       } else if (arg === '--index' || arg.startsWith('--index=')) {
         if (candidateIndex !== undefined) die('favorite 不支持重复 --index。');
-        const raw = arg === '--index' ? tail[++i] : arg.slice('--index='.length);
+        const raw =
+          arg === '--index' ? tail[++i] : arg.slice('--index='.length);
         const value = Number(raw);
-        if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
-          die(`favorite --index 必须是从 1 开始的整数，当前值: ${raw ?? '缺失'}`);
+        if (
+          raw === undefined ||
+          !/^\d+$/.test(raw) ||
+          !Number.isSafeInteger(value) ||
+          value < 1
+        ) {
+          die(
+            `favorite --index 必须是从 1 开始的整数，当前值: ${raw ?? '缺失'}`,
+          );
         }
         candidateIndex = value;
       } else if (arg.startsWith('-')) {
@@ -723,18 +772,29 @@ export async function executeCommand(argv: string[]): Promise<string> {
       return runFavorite({ kind: 'list' });
     }
     if (!candidateTarget && candidateIndex === undefined) {
-      die('用法: favorite [姓名] --index <序号> [--remove]；或 favorite --list');
+      die(
+        '用法: favorite [姓名] --index <序号> [--remove]；或 favorite --list',
+      );
     }
-    return runFavorite({ kind: 'set', candidateTarget, candidateIndex, desired: remove ? 'unsaved' : 'saved' });
+    return runFavorite({
+      kind: 'set',
+      candidateTarget,
+      candidateIndex,
+      desired: remove ? 'unsaved' : 'saved',
+    });
   }
 
   if (cmd === 'preview' || cmd === 'greet') {
-    const indexes = tail.filter(a => /^--(?:index|i)(?:=|$)/.test(a));
-    const refs = tail.filter(a => /^--snapshot-ref(?:=|$)/.test(a));
-    if (indexes.length > 1 || refs.length > 1) die(cmd + ' 不允许重复定位参数。');
+    const indexes = tail.filter((a) => /^--(?:index|i)(?:=|$)/.test(a));
+    const refs = tail.filter((a) => /^--snapshot-ref(?:=|$)/.test(a));
+    if (indexes.length > 1 || refs.length > 1)
+      die(cmd + ' 不允许重复定位参数。');
     if (refs.length || (cmd === 'greet' && indexes.length)) {
       const { opts } = parseOpts(tail);
-      if (!opts['snapshot-ref']?.trim() || !/^[1-9][0-9]*$/.test(opts.index ?? opts.i ?? '')) {
+      if (
+        !opts['snapshot-ref']?.trim() ||
+        !/^[1-9][0-9]*$/.test(opts.index ?? opts.i ?? '')
+      ) {
         die(cmd + ' 搜索池需要原 --index 和 --snapshot-ref。');
       }
     }
@@ -745,20 +805,30 @@ export async function executeCommand(argv: string[]): Promise<string> {
     if (flags.size > 0) {
       die('❌ preview 不支持该 flag');
     }
-    const unsupportedOpts = Object.keys(opts).filter((key) => key !== 'index' && key !== 'snapshot-ref');
+    const unsupportedOpts = Object.keys(opts).filter(
+      (key) => key !== 'index' && key !== 'snapshot-ref',
+    );
     if (unsupportedOpts.length > 0) {
       die(`❌ preview 不支持: --${unsupportedOpts[0]}`);
     }
     const candidateTarget = rest.join(' ').trim();
     const indexRaw = opts.index;
-    const candidateIndex = indexRaw === undefined ? undefined : Number(indexRaw);
-    if (candidateIndex !== undefined && (!Number.isSafeInteger(candidateIndex) || candidateIndex < 1)) {
+    const candidateIndex =
+      indexRaw === undefined ? undefined : Number(indexRaw);
+    if (
+      candidateIndex !== undefined &&
+      (!Number.isSafeInteger(candidateIndex) || candidateIndex < 1)
+    ) {
       die(`❌ preview --index 必须是从 1 开始的整数，当前值: ${indexRaw}`);
     }
     if (!candidateTarget && candidateIndex === undefined) {
       die('❌ 用法: preview <姓名> 或 preview [姓名] --index <序号>');
     }
-    return implPreview({ candidateTarget, candidateIndex, snapshotRef: opts['snapshot-ref'] });
+    return implPreview({
+      candidateTarget,
+      candidateIndex,
+      snapshotRef: opts['snapshot-ref'],
+    });
   }
 
   if (cmd === 'recommend') {
@@ -783,7 +853,9 @@ export async function executeCommand(argv: string[]): Promise<string> {
       die(usage);
     }
     const jobKeyword = opts.job?.trim();
-    const extraOpts = Object.keys(opts).filter((k) => k !== 'job' && k !== 'index' && k !== 'i' && k !== 'snapshot-ref');
+    const extraOpts = Object.keys(opts).filter(
+      (k) => k !== 'job' && k !== 'index' && k !== 'i' && k !== 'snapshot-ref',
+    );
     if (extraOpts.length > 0) {
       die(usage);
     }
@@ -851,7 +923,10 @@ async function runInteractiveLoop(): Promise<void> {
         printHelp();
         continue;
       }
-      if (/^(version|ver)$/i.test(trimmed) || /^(-v|--version)$/.test(trimmed)) {
+      if (
+        /^(version|ver)$/i.test(trimmed) ||
+        /^(-v|--version)$/.test(trimmed)
+      ) {
         await printVersionInfo();
         continue;
       }
@@ -877,7 +952,9 @@ export async function runCli(argv: string[]): Promise<void> {
     if (process.env.npm_lifecycle_event === 'dev') {
       await runInteractiveLoop();
     } else {
-      console.error('❌ 生产环境不支持交互模式。请使用 boss --help 查看可用命令。');
+      console.error(
+        '❌ 生产环境不支持交互模式。请使用 boss --help 查看可用命令。',
+      );
       process.exit(1);
     }
     return;
@@ -909,7 +986,10 @@ export async function runCli(argv: string[]): Promise<void> {
     try {
       await cleanupAfterCommand(argv[0] ?? '', true);
     } catch (error) {
-      console.error('[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。', error);
+      console.error(
+        '[boss-cli] 断开 CDP 失败，先核对本次操作结果再继续。',
+        error,
+      );
       process.exitCode = 1;
     } finally {
       releaseBusyLock();

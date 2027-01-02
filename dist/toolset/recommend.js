@@ -9,13 +9,21 @@ const RECOMMEND_CARD_ROOT_SELECTOR = '.candidate-card-wrap:not(.anonymous-geek-g
 const RECOMMEND_SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
 const CANDIDATE_LISTS = {
     recommend: {
-        label: '推荐', command: 'recommend', path: '/web/chat/recommend',
-        frame: 'recommendFrame', framePath: '/web/frame/recommend', snapshot: '__bossCliRecommendSnapshot',
+        label: '推荐',
+        command: 'recommend',
+        path: '/web/chat/recommend',
+        frame: 'recommendFrame',
+        framePath: '/web/frame/recommend',
+        snapshot: '__bossCliRecommendSnapshot',
         root: RECOMMEND_CARD_ROOT_SELECTOR,
     },
     favorites: {
-        label: '收藏', command: 'favorite --list', path: '/web/chat/interaction',
-        frame: 'interactionFrame', framePath: '/web/frame/recommend/interaction', snapshot: '__bossCliFavoriteSnapshot',
+        label: '收藏',
+        command: 'favorite --list',
+        path: '/web/chat/interaction',
+        frame: 'interactionFrame',
+        framePath: '/web/frame/recommend/interaction',
+        snapshot: '__bossCliFavoriteSnapshot',
         root: '.candidate-card-wrap',
     },
 };
@@ -105,20 +113,26 @@ function candidateSnapshotScript(source, validateList = true) {
     if (Date.now() - snapshot.createdAt > ${RECOMMEND_SNAPSHOT_MAX_AGE_MS}) throw new Error(${JSON.stringify(`${list.label}列表快照已超过 15 分钟；请重新执行 boss ${list.command}。`)});
     const currentJob = norm(document.querySelector(".job-selecter-wrap .ui-dropmenu-label")?.textContent);
     if (currentJob !== snapshot.job) throw new Error(${JSON.stringify(`${list.label}岗位已变化；请重新执行 boss ${list.command}。`)});
-    ${source === 'favorites' ? `
+    ${source === 'favorites'
+        ? `
       if (!document.querySelector('li.tab-item[title="收藏牛人"].curr')) throw new Error("当前已离开收藏牛人标签；请重新执行 boss favorite --list。");
-      ${validateList ? `
+      ${validateList
+            ? `
         const state = ${FAVORITE_LIST_STATE_SCRIPT};
         if (!state.ready) throw new Error("收藏列表尚未就绪；停止操作。");
-      ` : ''}
-    ` : ''}
+      `
+            : ''}
+    `
+        : ''}
     const cards = Array.from(document.querySelectorAll(${JSON.stringify(list.root)}));
-    ${validateList ? `
+    ${validateList
+        ? `
       if (cards.length !== snapshot.cards.length || cards.some((card, index) =>
         card !== snapshot.cards[index] || JSON.stringify(readIdentity(card)) !== snapshot.fingerprints[index])) {
         throw new Error(${JSON.stringify(`${list.label}列表与快照身份、资料或顺序不一致；请重新执行 boss ${list.command}。`)});
       }
-    ` : ''}
+    `
+        : ''}
   `;
 }
 export function validatedCandidateListSelectionScript(selection, validateList = true) {
@@ -145,11 +159,13 @@ export function validatedCandidateListSelectionScript(selection, validateList = 
       const window = listDocument.defaultView;
       ${candidateSnapshotScript(selection.source, validateList)}
       if (snapshot.id !== ${JSON.stringify(selection.snapshotId)}) throw new Error("候选列表快照已更换；停止操作。");
-      ${validateList ? `
+      ${validateList
+        ? `
         const picked = snapshot.cards[${selection.index - 1}];
         const identity = picked && readIdentity(picked);
         if (!identity || identity.name !== ${JSON.stringify(selection.name)} || identity.geekId !== ${JSON.stringify(selection.geekId)}) throw new Error("候选人身份已变化；停止操作。");
-      ` : ''}
+      `
+        : ''}
     })();
     const expectedId = ${JSON.stringify(selection.geekId)};
   `;
@@ -194,7 +210,10 @@ export async function getCandidateListFrame(page, source) {
         await sleepRandom(120, 220);
     }
     const iframeSrc = (await page.evaluate(`(() => document.querySelector(${JSON.stringify(`iframe[name="${list.frame}"]`)})?.getAttribute("src") ?? "")()`));
-    const frameUrls = page.frames().map((f) => f.url()).join(' | ');
+    const frameUrls = page
+        .frames()
+        .map((f) => f.url())
+        .join(' | ');
     throw new Error(`已检测到${list.label} iframe，但无法获取其页面上下文。iframe src：${iframeSrc || 'unknown'}；frames：${frameUrls || 'empty'}`);
 }
 async function ensureRecommendFrameReady(frame) {
@@ -339,7 +358,8 @@ export async function readRecommendList(frame, source = 'recommend') {
     delete window[${JSON.stringify(list.snapshot)}];
     ${candidateReaderScript(source)}
     let cards = Array.from(document.querySelectorAll(${JSON.stringify(list.root)}));
-    ${source === 'recommend' ? `
+    ${source === 'recommend'
+        ? `
       const deadline = Date.now() + 18_000;
       while (true) {
         const view = document.querySelector(".list-wrap.card-list-wrap")?.__vue__?.$props;
@@ -351,16 +371,19 @@ export async function readRecommendList(frame, source = 'recommend') {
         await new Promise(resolve => setTimeout(resolve, 100));
         cards = Array.from(document.querySelectorAll(${JSON.stringify(list.root)}));
       }
-    ` : ''}
+    `
+        : ''}
     const identities = cards.map(readIdentity);
     if (identities.some(item => !item.name)) throw new Error(${JSON.stringify(`${list.label}候选人缺少姓名；无法创建列表快照。`)});
     if (new Set(identities.map(item => item.geekId)).size !== identities.length) throw new Error(${JSON.stringify(`${list.label}候选人平台标识重复；无法创建列表快照。`)});
-    ${source === 'favorites' ? `
+    ${source === 'favorites'
+        ? `
       const state = ${FAVORITE_LIST_STATE_SCRIPT};
       const settled = window.__bossCliFavoriteRead;
       if (!state.ready || !settled || settled.signature !== state.signature || Date.now() - settled.since < 500) throw new Error("收藏列表尚未稳定；未创建快照。");
       delete window.__bossCliFavoriteRead;
-    ` : ''}
+    `
+        : ''}
     const candidates = cards.map((item, index) => {
       const inner = item.querySelector(".card-inner");
       const greetBtn = item.querySelector(".button-chat-wrap .btn.btn-greet");
@@ -409,7 +432,9 @@ export function renderRecommendList(candidates) {
         }
         items.forEach((m) => {
             const advantageText = m.advantage ||
-                (m.highlights.length > 0 ? m.highlights.slice(0, 3).join(' / ') : '（无）');
+                (m.highlights.length > 0
+                    ? m.highlights.slice(0, 3).join(' / ')
+                    : '（无）');
             const fields = [
                 m.salary ? `薪资:${m.salary}` : '',
                 m.baseInfo ? `信息:${m.baseInfo}` : '',

@@ -9,13 +9,17 @@ import {
 import { bringToFrontUnlessMinimized } from '../browser/cdp_browser.js';
 import { CONTEXT_DESTROY_RETRY_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
-import { getBossPageRiskState, installBossPageGuards } from './boss_page_guards.js';
+import {
+  getBossPageRiskState,
+  installBossPageGuards,
+} from './boss_page_guards.js';
 import { withBossSessionLock } from './boss_session_lock.js';
 
 export { getBossPageRiskState };
 
 const SHOULD_DISABLE_JS =
-  process.env.BOSS_BROWSER_DISABLE_JS === 'true' || process.env.BOSS_BROWSER_DISABLE_JS === '1';
+  process.env.BOSS_BROWSER_DISABLE_JS === 'true' ||
+  process.env.BOSS_BROWSER_DISABLE_JS === '1';
 
 const MENU_LIST_MOUNT_TIMEOUT_MS = 30_000;
 
@@ -102,7 +106,9 @@ async function ensureBossChatShellUrlBeforeMenuList(page: Page): Promise<void> {
   await page.goto(BOSS_CHAT_INDEX_URL, { waitUntil: 'load', timeout: 60_000 });
 }
 
-export async function ensureMenuListMountedAfterLoad(page: Page): Promise<void> {
+export async function ensureMenuListMountedAfterLoad(
+  page: Page,
+): Promise<void> {
   await page.waitForFunction(
     `(() => document.readyState === "complete" || document.readyState === "interactive")()`,
     { timeout: 12_000, polling: 100 },
@@ -116,7 +122,8 @@ export async function ensureMenuListMountedAfterLoad(page: Page): Promise<void> 
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
     const timedOut =
-      err.name === 'TimeoutError' || /timeout|waiting failed/i.test(err.message);
+      err.name === 'TimeoutError' ||
+      /timeout|waiting failed/i.test(err.message);
     if (timedOut) {
       throw new Error(
         `在 ${MENU_LIST_MOUNT_TIMEOUT_MS / 1000}s 内未出现侧栏 .menu-list（页面或仍在加载，或未登录无法进入主壳）。`,
@@ -143,63 +150,66 @@ export async function withBossSessionPage<T>(
 
   return withBossSessionLock(async () => {
     const isContextDestroyed = (e: unknown): boolean => {
-    const msg = e instanceof Error ? e.message : String(e);
-    return (
-      msg.includes('Execution context was destroyed') ||
-      msg.includes('Cannot find context with specified id') ||
-      msg.includes('Most likely because of a navigation')
-    );
-  };
+      const msg = e instanceof Error ? e.message : String(e);
+      return (
+        msg.includes('Execution context was destroyed') ||
+        msg.includes('Cannot find context with specified id') ||
+        msg.includes('Most likely because of a navigation')
+      );
+    };
 
     const maxAttempts = options.retryOnContextDestroyed === false ? 1 : 2;
     let lastErr: unknown;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    let page: Page | null = null;
-    try {
-      await ensureBrowserSession();
-      const browser = getBrowserRef();
-      if (!browser) {
-        throw new Error('无法获取浏览器实例。');
-      }
-
-      page = getPageRef();
-      if (!page || page.isClosed()) {
-        page = (await pickExistingPage(browser)) ?? (await browser.newPage());
-      }
-      setSessionPage(page);
-      await bringToFrontUnlessMinimized(page);
-
-      await installBossPageGuards(page);
-
-      if (shouldEnsureChatShell) {
-        await ensureBossChatShellUrlBeforeMenuList(page);
-      }
-      assertNoPageRisk(page);
-      if (SHOULD_DISABLE_JS) {
-        await page.setJavaScriptEnabled(false);
-      }
-      if (shouldEnsureMenuList) {
-        try {
-          await ensureMenuListMountedAfterLoad(page);
-        } catch (e) {
-          assertNoPageRisk(page);
-          throw e;
+      let page: Page | null = null;
+      try {
+        await ensureBrowserSession();
+        const browser = getBrowserRef();
+        if (!browser) {
+          throw new Error('无法获取浏览器实例。');
         }
-      }
 
-      return await callback(page);
-    } catch (e) {
-      lastErr = e;
-      if (page && !(e instanceof BossPageRiskError)) {
+        page = getPageRef();
+        if (!page || page.isClosed()) {
+          page = (await pickExistingPage(browser)) ?? (await browser.newPage());
+        }
+        setSessionPage(page);
+        await bringToFrontUnlessMinimized(page);
+
+        await installBossPageGuards(page);
+
+        if (shouldEnsureChatShell) {
+          await ensureBossChatShellUrlBeforeMenuList(page);
+        }
         assertNoPageRisk(page);
+        if (SHOULD_DISABLE_JS) {
+          await page.setJavaScriptEnabled(false);
+        }
+        if (shouldEnsureMenuList) {
+          try {
+            await ensureMenuListMountedAfterLoad(page);
+          } catch (e) {
+            assertNoPageRisk(page);
+            throw e;
+          }
+        }
+
+        return await callback(page);
+      } catch (e) {
+        lastErr = e;
+        if (page && !(e instanceof BossPageRiskError)) {
+          assertNoPageRisk(page);
+        }
+        if (attempt < maxAttempts - 1 && isContextDestroyed(e)) {
+          await sleepRandom(
+            CONTEXT_DESTROY_RETRY_MS.min,
+            CONTEXT_DESTROY_RETRY_MS.max,
+          );
+          continue;
+        }
+        throw e;
       }
-      if (attempt < maxAttempts - 1 && isContextDestroyed(e)) {
-        await sleepRandom(CONTEXT_DESTROY_RETRY_MS.min, CONTEXT_DESTROY_RETRY_MS.max);
-        continue;
-      }
-      throw e;
     }
-  }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   });
 }

@@ -300,7 +300,9 @@ async function updateCandidateRemark(page, remarkText) {
     }
     const textareaSel = '.boss-dialog__wrapper.dialog-default-v2 .dialog-geek-remark textarea.input, ' +
         '.boss-popup__wrapper.dialog-default-v2 .dialog-geek-remark textarea.input';
-    const textarea = await page.waitForSelector(textareaSel, { timeout: 12_000 }).catch(() => null);
+    const textarea = await page
+        .waitForSelector(textareaSel, { timeout: 12_000 })
+        .catch(() => null);
     if (!textarea) {
         throw new Error('已点击“备注”，但未出现备注输入弹窗。');
     }
@@ -466,10 +468,9 @@ export async function runChatActionOnCurrentConversation(page, options) {
             await ensureInCandidateChat(page, '在线简历');
             const candidateLabel = await getCandidateLabelForResumeShot(page);
             const capture = await captureOnlineResumeScreenshot(page, candidateLabel);
-            const result = [
-                `在线简历截图文件：${capture.path}`,
-                capture.detail,
-            ].filter(Boolean).join('\n');
+            const result = [`在线简历截图文件：${capture.path}`, capture.detail]
+                .filter(Boolean)
+                .join('\n');
             if (!isResumeOcrEnabled()) {
                 return result;
             }
@@ -479,7 +480,9 @@ export async function runChatActionOnCurrentConversation(page, options) {
             }
             catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
-                throw new Error(`${result}\n在线简历截图成功，但 OCR 失败：${msg}`, { cause: e });
+                throw new Error(`${result}\n在线简历截图成功，但 OCR 失败：${msg}`, {
+                    cause: e,
+                });
             }
         }
         case 'agree-resume':

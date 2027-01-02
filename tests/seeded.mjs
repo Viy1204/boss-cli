@@ -1,6 +1,6 @@
 export function seeded(seed) {
-  return bound => {
+  return (bound) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return Math.floor(seed / 2 ** 32 * bound);
+    return Math.floor((seed / 2 ** 32) * bound);
   };
 }

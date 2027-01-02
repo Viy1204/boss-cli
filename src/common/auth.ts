@@ -121,7 +121,9 @@ const PROBE_LOGGED_IN_SIGNALS_SCRIPT = `(() => {
 })()`;
 
 async function probeLoggedInSignals(page: Page): Promise<ProbeLoggedInSignals> {
-  return (await page.evaluate(PROBE_LOGGED_IN_SIGNALS_SCRIPT)) as ProbeLoggedInSignals;
+  return (await page.evaluate(
+    PROBE_LOGGED_IN_SIGNALS_SCRIPT,
+  )) as ProbeLoggedInSignals;
 }
 
 export async function probeLoggedInFromPage(

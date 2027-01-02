@@ -124,9 +124,15 @@ function localPathForUrl(url) {
     .replace(/^static\//, 'static/')
     .replace(/^zhipin-boss\/index\/([^/]+)\/static\/js$/, 'boss-index-$1')
     .replace(/^zhipin-boss\/bundle\/([^/]+)\/static$/, 'boss-bundle-$1')
-    .replace(/^zhipin-boss\/bundle\/([^/]+)\/static\/js$/, 'boss-bundle-$1/static/js')
+    .replace(
+      /^zhipin-boss\/bundle\/([^/]+)\/static\/js$/,
+      'boss-bundle-$1/static/js',
+    )
     .replace(/^zhipin-sign\/([^/]+)\/static\/js$/, 'zhipin-sign-$1')
-    .replace(/^zhipin-security\/web\/geek\/polyfill$/, 'zhipin-security/geek-polyfill')
+    .replace(
+      /^zhipin-security\/web\/geek\/polyfill$/,
+      'zhipin-security/geek-polyfill',
+    )
     .replace(/^web\/user$/, 'entry');
   const safeDir = dir || u.hostname.replace(/[^A-Za-z0-9.-]+/g, '_');
   return path.join('raw', safeDir, filename);
@@ -144,9 +150,14 @@ function addDiscovered(discovered, url, source, note, required = true) {
     return;
   }
   if (!discovered.has(normalized)) {
-    discovered.set(normalized, { url: normalized, sources: [], required: false });
+    discovered.set(normalized, {
+      url: normalized,
+      sources: [],
+      required: false,
+    });
   }
-  discovered.get(normalized).required = discovered.get(normalized).required || required;
+  discovered.get(normalized).required =
+    discovered.get(normalized).required || required;
   discovered.get(normalized).sources.push({ source: source.label, note });
 }
 
@@ -182,7 +193,8 @@ function extractAbsoluteScriptUrls(jsText, baseUrl) {
     urls.add(`https:${match[0]}`);
   }
   const current = new URL(baseUrl);
-  const rootRelativeRe = /["'](\/[^"'()<>\s\\]+?\.js(?:\?[^"'()<>\s\\]*)?)["']/g;
+  const rootRelativeRe =
+    /["'](\/[^"'()<>\s\\]+?\.js(?:\?[^"'()<>\s\\]*)?)["']/g;
   for (const match of jsText.matchAll(rootRelativeRe)) {
     urls.add(`${current.origin}${match[1]}`);
   }
@@ -216,10 +228,15 @@ function extractInferredWebpackChunkUrls(jsText, baseUrl) {
   const publicPaths = publicPathMatches
     .map((match) => normalizeUrl(match[1], baseUrl))
     .filter(Boolean);
-  if (publicPaths.length === 0 || !/\.u\s*=\s*function\([^)]*\)\s*\{return["']static\/js\//.test(jsText)) {
+  if (
+    publicPaths.length === 0 ||
+    !/\.u\s*=\s*function\([^)]*\)\s*\{return["']static\/js\//.test(jsText)
+  ) {
     return [];
   }
-  const ids = Array.from(new Set(Array.from(jsText.matchAll(/\.e\((\d+)\)/g)).map((m) => m[1])));
+  const ids = Array.from(
+    new Set(Array.from(jsText.matchAll(/\.e\((\d+)\)/g)).map((m) => m[1])),
+  );
   const urls = [];
   for (const publicPath of publicPaths) {
     for (const id of ids) {
@@ -249,7 +266,9 @@ async function fetchStrict(url) {
   }
   if (!res.ok) {
     clearTimeout(timeout);
-    throw new Error(`HTTP ${res.status} ${res.statusText} while fetching ${url}`);
+    throw new Error(
+      `HTTP ${res.status} ${res.statusText} while fetching ${url}`,
+    );
   }
   try {
     return {
@@ -307,13 +326,21 @@ function summarizeVersions(entries) {
   const urls = entries.map((e) => e.url);
   return {
     bossIndex: Array.from(
-      new Set(urls.map((u) => parseVersion(u, '/zhipin-boss/index/')).filter(Boolean)),
+      new Set(
+        urls.map((u) => parseVersion(u, '/zhipin-boss/index/')).filter(Boolean),
+      ),
     ).sort(),
     bossBundle: Array.from(
-      new Set(urls.map((u) => parseVersion(u, '/zhipin-boss/bundle/')).filter(Boolean)),
+      new Set(
+        urls
+          .map((u) => parseVersion(u, '/zhipin-boss/bundle/'))
+          .filter(Boolean),
+      ),
     ).sort(),
     zhipinSign: Array.from(
-      new Set(urls.map((u) => parseVersion(u, '/zhipin-sign/')).filter(Boolean)),
+      new Set(
+        urls.map((u) => parseVersion(u, '/zhipin-sign/')).filter(Boolean),
+      ),
     ).sort(),
   };
 }
@@ -335,15 +362,25 @@ function uniqueSorted(values) {
 
 function buildAnalysis({ date, baselineDate, manifest, previousManifest }) {
   const currentVersions = summarizeVersions(manifest.entries);
-  const previousVersions = previousManifest ? summarizeVersions(previousManifest.entries || []) : null;
+  const previousVersions = previousManifest
+    ? summarizeVersions(previousManifest.entries || [])
+    : null;
   const currentUrls = new Set(manifest.entries.map((e) => e.url));
-  const previousUrls = new Set((previousManifest?.entries || []).map((e) => e.url));
-  const added = uniqueSorted(Array.from(currentUrls).filter((url) => !previousUrls.has(url)));
-  const removed = uniqueSorted(Array.from(previousUrls).filter((url) => !currentUrls.has(url)));
+  const previousUrls = new Set(
+    (previousManifest?.entries || []).map((e) => e.url),
+  );
+  const added = uniqueSorted(
+    Array.from(currentUrls).filter((url) => !previousUrls.has(url)),
+  );
+  const removed = uniqueSorted(
+    Array.from(previousUrls).filter((url) => !currentUrls.has(url)),
+  );
   const changedHashes = [];
 
   if (previousManifest) {
-    const prevByUrl = new Map(previousManifest.entries.map((entry) => [entry.url, entry]));
+    const prevByUrl = new Map(
+      previousManifest.entries.map((entry) => [entry.url, entry]),
+    );
     for (const entry of manifest.entries) {
       const prev = prevByUrl.get(entry.url);
       if (prev && prev.sha256 !== entry.sha256) {
@@ -368,7 +405,8 @@ function buildAnalysis({ date, baselineDate, manifest, previousManifest }) {
     .filter((entry) => Object.keys(entry.hits).length > 0);
 
   const baselineChanged =
-    JSON.stringify(currentVersions.bossIndex) !== JSON.stringify(previousVersions?.bossIndex || []) ||
+    JSON.stringify(currentVersions.bossIndex) !==
+      JSON.stringify(previousVersions?.bossIndex || []) ||
     JSON.stringify(currentVersions.bossBundle) !==
       JSON.stringify(previousVersions?.bossBundle || []) ||
     JSON.stringify(currentVersions.zhipinSign) !==
@@ -407,7 +445,8 @@ function buildAnalysis({ date, baselineDate, manifest, previousManifest }) {
       '### Same-URL Hash Changes',
       '',
       ...changedHashes.map(
-        (item) => `- ${item.url}: ${item.previousSha256} -> ${item.currentSha256}`,
+        (item) =>
+          `- ${item.url}: ${item.previousSha256} -> ${item.currentSha256}`,
       ),
       '',
     );
@@ -415,7 +454,10 @@ function buildAnalysis({ date, baselineDate, manifest, previousManifest }) {
 
   lines.push('## High-Risk Pattern Hits', '');
   if (riskHits.length === 0) {
-    lines.push('- No configured high-risk terms found in high-risk scripts.', '');
+    lines.push(
+      '- No configured high-risk terms found in high-risk scripts.',
+      '',
+    );
   } else {
     for (const item of riskHits) {
       const summary = Object.entries(item.hits)
@@ -431,7 +473,9 @@ function buildAnalysis({ date, baselineDate, manifest, previousManifest }) {
     lines.push(
       'These URLs were discovered inside downloaded JavaScript but are outside the capture host allowlist.',
       '',
-      ...manifest.skippedNestedScriptUrls.map((item) => `- ${item.url} (from ${item.source})`),
+      ...manifest.skippedNestedScriptUrls.map(
+        (item) => `- ${item.url} (from ${item.source})`,
+      ),
       '',
     );
   }
@@ -449,7 +493,12 @@ function buildAnalysis({ date, baselineDate, manifest, previousManifest }) {
   }
 
   lines.push('## Recommendation', '');
-  if (baselineChanged || added.length > 0 || removed.length > 0 || changedHashes.length > 0) {
+  if (
+    baselineChanged ||
+    added.length > 0 ||
+    removed.length > 0 ||
+    changedHashes.length > 0
+  ) {
     lines.push(
       '- Keep boss-cli disabled until the archived raw scripts are manually reviewed.',
       '- Update `src/common/boss_availability.ts` only after accepting the new script versions and hashes.',
@@ -472,7 +521,9 @@ async function main() {
   const date = args.date || todayInShanghai();
   const outDir = path.join(RESEARCH_ROOT, date);
   if ((await pathExists(outDir)) && !args.force) {
-    throw new Error(`Output directory already exists: ${outDir}. Use --force to overwrite files.`);
+    throw new Error(
+      `Output directory already exists: ${outDir}. Use --force to overwrite files.`,
+    );
   }
 
   await mkdir(path.join(outDir, 'raw'), { recursive: true });
@@ -521,7 +572,10 @@ async function main() {
     fetchedScripts.set(url, { fetched, text });
 
     const source = { label: url, url };
-    const nested = [...extractAbsoluteScriptUrls(text, url), ...extractStaticJsPaths(text, url)];
+    const nested = [
+      ...extractAbsoluteScriptUrls(text, url),
+      ...extractStaticJsPaths(text, url),
+    ];
     for (const nestedUrl of nested) {
       if (!nestedUrl || !nestedUrl.endsWith('.js')) {
         continue;
@@ -540,10 +594,19 @@ async function main() {
         discovered.set(nestedUrl, { url: nestedUrl, sources: [] });
         queue.push(nestedUrl);
       }
-      discovered.get(nestedUrl).sources.push({ source: source.label, note: 'nested script reference' });
+      discovered.get(nestedUrl).sources.push({
+        source: source.label,
+        note: 'nested script reference',
+      });
     }
     for (const chunkUrl of extractInferredWebpackChunkUrls(text, url)) {
-      addDiscovered(discovered, chunkUrl, source, 'inferred webpack chunk', false);
+      addDiscovered(
+        discovered,
+        chunkUrl,
+        source,
+        'inferred webpack chunk',
+        false,
+      );
       if (!queue.includes(chunkUrl)) {
         queue.push(chunkUrl);
       }
@@ -575,22 +638,44 @@ async function main() {
     count: entries.length,
     totalBytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
     skippedNestedScriptUrls: Array.from(skippedNestedScripts.entries())
-      .map(([url, sources]) => ({ url, source: uniqueSorted(sources).join(', ') }))
+      .map(([url, sources]) => ({
+        url,
+        source: uniqueSorted(sources).join(', '),
+      }))
       .sort((a, b) => a.url.localeCompare(b.url)),
-    unresolvedScriptUrls: unresolvedScripts.sort((a, b) => a.url.localeCompare(b.url)),
+    unresolvedScriptUrls: unresolvedScripts.sort((a, b) =>
+      a.url.localeCompare(b.url),
+    ),
     entries,
   };
-  await writeFile(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  await writeFile(
+    path.join(outDir, 'manifest.json'),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
   await writeFile(
     path.join(outDir, '.gitattributes'),
-    ['raw/** -text diff', 'manifest.json text eol=lf', 'analysis.md text eol=lf', ''].join('\n'),
+    [
+      'raw/** -text diff',
+      'manifest.json text eol=lf',
+      'analysis.md text eol=lf',
+      '',
+    ].join('\n'),
   );
 
   const baselineDate =
     (await latestBaselineFolder(RESEARCH_ROOT, date)) ||
-    (await pathExists(path.join(RESEARCH_ROOT, PREVIOUS_BASELINE)) ? PREVIOUS_BASELINE : null);
-  const previousManifest = baselineDate ? await readPreviousManifest(RESEARCH_ROOT, baselineDate) : null;
-  const analysis = buildAnalysis({ date, baselineDate, manifest, previousManifest });
+    ((await pathExists(path.join(RESEARCH_ROOT, PREVIOUS_BASELINE)))
+      ? PREVIOUS_BASELINE
+      : null);
+  const previousManifest = baselineDate
+    ? await readPreviousManifest(RESEARCH_ROOT, baselineDate)
+    : null;
+  const analysis = buildAnalysis({
+    date,
+    baselineDate,
+    manifest,
+    previousManifest,
+  });
   await writeFile(path.join(outDir, 'analysis.md'), analysis);
 
   console.log(`Captured ${entries.length} scripts to ${outDir}`);

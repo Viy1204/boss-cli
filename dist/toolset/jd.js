@@ -126,16 +126,23 @@ async function readJobsFromPageAnyFrame(page) {
     const main = await readJobsFromFrame(page.mainFrame());
     if (!isBossChatJobListUrl(main.url))
         throw new Error('读取职位期间页面已离开 /web/chat/job/list；停止操作。');
-    const frames = page.frames().filter(frame => {
+    const frames = page.frames().filter((frame) => {
         const url = new URL(frame.url());
-        return url.hostname === 'www.zhipin.com' && url.pathname === '/web/frame/job_v2/list';
+        return (url.hostname === 'www.zhipin.com' &&
+            url.pathname === '/web/frame/job_v2/list');
     });
     if (frames.length > 1)
         throw new Error('找到多个职位列表 frame；无法确定当前职位来源。');
     const frame = frames[0];
     if (frame) {
         const state = await readJobsFromFrame(frame);
-        return { frame, data: state, fromFrame: true, frameUrl: state.url, mainState: main };
+        return {
+            frame,
+            data: state,
+            fromFrame: true,
+            frameUrl: state.url,
+            mainState: main,
+        };
     }
     return {
         frame: page.mainFrame(),
@@ -150,8 +157,10 @@ export async function waitForJobRowsReady(page, timeoutMs) {
     while (Date.now() - start < timeoutMs) {
         const state = await readJobsFromPageAnyFrame(page);
         const total = state.data.totalText.match(/共\s*(\d+)\s*个职位/);
-        const parsedAllRows = state.data.rows > 0 && state.data.jobs.every(job => job.title.length > 0);
-        if (state.fromFrame && (parsedAllRows || (total?.[1] === '0' && state.data.rows === 0))) {
+        const parsedAllRows = state.data.rows > 0 &&
+            state.data.jobs.every((job) => job.title.length > 0);
+        if (state.fromFrame &&
+            (parsedAllRows || (total?.[1] === '0' && state.data.rows === 0))) {
             return state;
         }
         await sleepRandom(260, 520);
@@ -352,7 +361,9 @@ export async function runListOpenPositions(deps = {}) {
             const openCount = jobs.filter((it) => it.status.includes('开放中')).length;
             const waitOpenCount = jobs.filter((it) => it.status.includes('待开放')).length;
             const closedCount = jobs.filter((it) => it.status.includes('已关闭')).length;
-            const totalText = ready.data.totalText ? `（页面统计：${ready.data.totalText}）` : '';
+            const totalText = ready.data.totalText
+                ? `（页面统计：${ready.data.totalText}）`
+                : '';
             if (!detailMode) {
                 return [
                     `已读取 ${jobs.length} 个职位${totalText}。`,
@@ -363,7 +374,10 @@ export async function runListOpenPositions(deps = {}) {
             }
             const targetJob = resolveTargetJob(jobs, detailName);
             if (!targetJob) {
-                const available = jobs.slice(0, 8).map((j) => j.title).join('｜');
+                const available = jobs
+                    .slice(0, 8)
+                    .map((j) => j.title)
+                    .join('｜');
                 throw new Error(`未找到职位“${detailName}”（支持名称和模糊匹配）。可选职位：${available || '（空）'}`);
             }
             const candidates = cacheFileCandidates(projectDir, targetJob.title);

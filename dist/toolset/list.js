@@ -354,7 +354,9 @@ export function formatCandidateListOutput(collected, opts = {}) {
             .join('｜');
         return meta ? `${base}｜${meta}` : base;
     });
-    const previewText = lines.length > 0 ? `候选人明细：\n${lines.join('\n')}` : '候选人明细：暂无。';
+    const previewText = lines.length > 0
+        ? `候选人明细：\n${lines.join('\n')}`
+        : '候选人明细：暂无。';
     let header;
     if (mode.kind === 'window' && !opts.tab) {
         header = unreadOnly
