@@ -5,7 +5,7 @@
 
 这里是 [Viy1204/boss-cli](https://github.com/Viy1204/boss-cli)，基于 [joohw/boss-cli](https://github.com/joohw/boss-cli) 维护的 fork。npm 包名是 **`@viyzhu/boss-cli-fork`**，安装后的命令仍是 `boss`。
 
-boss-cli 通过 Puppeteer 和 CDP 驱动本机浏览器，操作 BOSS 直聘招聘端。你可以读取聊天列表、候选人摘要、推荐和搜索结果，收藏人选留待跟进，按需保存在线简历截图，也可以向已确认的候选人发送消息或打招呼。它输出纯文本，不内置对话式 Agent，也不提供 JSON 输出参数。
+boss-cli 通过 Puppeteer 和 CDP 驱动本机浏览器，操作 BOSS 直聘招聘端。你可以读取聊天列表、候选人摘要、推荐和搜索结果，收藏人选留待跟进，按需保存在线简历截图，也可以向已确认的候选人发送消息或打招呼。默认输出纯文本，支持全局 `--json` 参数向 stdout 输出纯 JSON（进度信息输出到 stderr），退出码 `2` 表示登录态失效、`3` 表示风控或安全验证停止，不内置对话式 Agent。
 
 源码版本见 [package.json](./package.json)，发布记录见 [CHANGELOG.md](./CHANGELOG.md)。平台页面、账号权限和额度决定命令能否执行。
 
@@ -73,7 +73,9 @@ npm install -g https://github.com/Viy1204/boss-cli/archive/refs/heads/main.tar.g
 boss login
 ```
 
-浏览器打开登录页后，在窗口中完成扫码和验证。命令会立即返回，不等待或确认登录成功。Agent 调用时，在这里交还控制权，等用户完成登录再继续。
+CLI 会先探测现有浏览器会话是否已登录，登录态有效时直接复用（加 `--force` 强制重新登录）。未登录时打开可见登录页；默认及 `--no-wait` 会立即返回，交还控制权给用户扫码；需要轮询等待登录完成时可传 `--wait`（可选 `--timeout <秒>`，默认 120 秒）。
+
+为与 `liepin-cli` 保持一致，非交互模式下支持统一命令别名：`chatlist`（对应 `list`）、`joblist`（对应 `positions`）、`resume`（对应 `preview`）、`chatmsg`（对应 `chat`）、`quit`（对应 `shutdown`；交互式 REPL 中的 `quit` 仍只退出 REPL）。所有核心命令均支持 `--json`。
 
 CLI 默认打开可见浏览器，并使用独立的本地浏览器数据目录。后续命令复用该浏览器和登录态。
 
@@ -307,8 +309,8 @@ CLI 会核对本次关键词、岗位响应和当前卡片的候选人标识顺�
 | `CHROME_PATH` 或 `PUPPETEER_EXECUTABLE_PATH` | 浏览器可执行文件的绝对路径 |
 | `BOSS_SEARCH_CITY` | `search` 未传 `--city` 时使用的城市 |
 | `BOSS_BROWSER_NO_FOREGROUND` | 普通命令默认不主动前置窗口；未设置、空值、真值或未识别值均保持后台，显式设 `false`（`0` / `no` / `n`）才恢复前置请求且仍尊重已最小化窗口。与有头／无头模式独立；`login` 仍会显示窗口，简历截图可能临时调整窗口 |
-| `BOSS_BROWSER_HEADLESS` | 本 CLI 的无头模式覆盖项，优先于 `RECRUIT_BROWSER_HIDDEN`；未设置时跟随共读开关，仍无有效值时默认有界面 |
-| `RECRUIT_BROWSER_HIDDEN` | 招聘工具链共用的浏览器隐藏开关；本 CLI 在未收到有效覆盖时默认有界面 |
+| `RECRUIT_BROWSER_HIDDEN` | 招聘工具链共用的主无头开关（`true` 启用无头）；默认未设置即有界面 |
+| `BOSS_BROWSER_HEADLESS` | 本 CLI 的历史专属无头覆盖项，设置有效值时优先于 `RECRUIT_BROWSER_HIDDEN` |
 | `BOSS_RESUME_OCR=1` | 显式开启百度在线 OCR，默认关闭 |
 
 改变有头或无头配置后，先执行 `boss shutdown`，下条命令才按新配置启动。已有浏览器会直接复用，不会即时切换。`boss login` 始终使用可见窗口。

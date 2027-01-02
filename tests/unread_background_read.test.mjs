@@ -175,6 +175,7 @@ test('默认后台策略不影响登录的显式前置与有头模式', async ()
         probeRemoteHeadless: async () => false,
         async detachBrowserSession() { calls.detached++; },
       },
+      '../common/auth.js': auth,
     });
     const output = await login.runLogin();
     assert.ok(output.includes('已在浏览器中打开 Boss 登录页'));
