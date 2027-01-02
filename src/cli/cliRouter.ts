@@ -893,13 +893,14 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  if (normalizeSubcommand(argv[0] ?? '') !== 'update') {
-    await printPackageUpdateNoticeIfDue();
-  }
-
   if (argv[0] === 'help' || argv[0] === '--help' || argv[0] === '-h') {
     printHelp();
     return;
+  }
+
+  const normalizedCommand = normalizeSubcommand(argv[0] ?? '');
+  if (normalizedCommand !== 'update' && normalizedCommand !== 'shutdown') {
+    await printPackageUpdateNoticeIfDue();
   }
 
   acquireBusyLock(argv[0] ?? '');
