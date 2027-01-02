@@ -1,4 +1,4 @@
-ARG NODE_IMAGE=docker.m.daocloud.io/library/node:20-alpine
+ARG NODE_IMAGE=node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
 FROM ${NODE_IMAGE} AS builder
 
 WORKDIR /app
@@ -17,11 +17,12 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY --chown=node:node package*.json ./
+RUN npm ci --omit=dev && chown -R node:node /app
 
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/public ./public
+COPY --from=builder --chown=node:node /app/.next ./.next
+
+USER node
 
 EXPOSE 3000
 
