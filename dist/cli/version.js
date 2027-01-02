@@ -1,12 +1,16 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { CACHE_DIR } from '../config.js';
-const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const UPDATE_CHECK_FAILURE_BACKOFF_MS = 60 * 60 * 1000;
+export const NPM_FETCH_TIMEOUT_MS = 3000;
 const UPDATE_CHECK_STATE_FILE = join(CACHE_DIR, 'version-check.json');
+const UPDATE_REFRESH_WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'versionRefreshWorker.js');
 function getPackageJsonPath() {
     return join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
 }
@@ -37,12 +41,24 @@ export function compareSemver(a, b) {
     }
     return 0;
 }
-export async function fetchNpmLatestVersion(packageName) {
+export async function fetchNpmLatestVersion(packageName, options = {}) {
     const path = `${encodeURIComponent(packageName)}/latest`;
     const url = `https://registry.npmjs.org/${path}`;
-    const res = await fetch(url, {
-        headers: { Accept: 'application/json' },
-    });
+    const timeoutMs = options.timeoutMs ?? NPM_FETCH_TIMEOUT_MS;
+    let res;
+    try {
+        res = await fetch(url, {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(timeoutMs),
+        });
+    }
+    catch (error) {
+        if (error instanceof Error &&
+            (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+            throw new Error(`查询 npm 最新版本超时（超过 ${timeoutMs}ms）：${url}`);
+        }
+        throw error;
+    }
     if (!res.ok) {
         throw new Error(`查询 npm 最新版本失败：HTTP ${res.status}（${url}）`);
     }
@@ -52,18 +68,45 @@ export async function fetchNpmLatestVersion(packageName) {
     }
     return data.version;
 }
-function getUpdateCheckStatePath() {
+export function getUpdateCheckStatePath() {
     return process.env.BOSS_CLI_UPDATE_CHECK_STATE_PATH?.trim() || UPDATE_CHECK_STATE_FILE;
 }
-function shouldCheckFromState(state, now, intervalMs) {
-    if (!state) {
+export function isBackgroundRefreshDisabled() {
+    const raw = process.env.BOSS_CLI_DISABLE_UPDATE_CHECK?.trim().toLowerCase();
+    return raw === '1' || raw === 'true';
+}
+function parseTimestamp(value, fieldName) {
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms)) {
+        throw new Error(`版本检查缓存 ${fieldName} 无法解析：${value}`);
+    }
+    return ms;
+}
+function isWithinWindow(timestamp, fieldName, now, windowMs) {
+    if (!timestamp) {
+        return false;
+    }
+    const tsMs = parseTimestamp(timestamp, fieldName);
+    return now.getTime() - tsMs < windowMs;
+}
+function shouldRefreshFromState(state, packageName, now, intervalMs, backoffMs) {
+    if (!state || state.packageName !== packageName) {
         return true;
     }
-    const checkedAtMs = Date.parse(state.checkedAt);
-    if (Number.isNaN(checkedAtMs)) {
-        throw new Error(`版本检查缓存 checkedAt 无法解析：${state.checkedAt}`);
+    if (isWithinWindow(state.lastFailedAt, 'lastFailedAt', now, backoffMs)) {
+        return false;
     }
+    if (isWithinWindow(state.lastAttemptAt, 'lastAttemptAt', now, backoffMs)) {
+        return false;
+    }
+    if (!state.checkedAt) {
+        return true;
+    }
+    const checkedAtMs = parseTimestamp(state.checkedAt, 'checkedAt');
     return now.getTime() - checkedAtMs > intervalMs;
+}
+function isOptionalNullableString(value) {
+    return value === undefined || value === null || typeof value === 'string';
 }
 async function readUpdateCheckState(statePath) {
     if (!existsSync(statePath)) {
@@ -71,24 +114,35 @@ async function readUpdateCheckState(statePath) {
     }
     const raw = await readFile(statePath, 'utf8');
     const parsed = JSON.parse(raw);
-    if (typeof parsed.checkedAt !== 'string' ||
-        typeof parsed.packageName !== 'string' ||
+    if (typeof parsed.packageName !== 'string' ||
         typeof parsed.currentVersion !== 'string' ||
-        typeof parsed.latestVersion !== 'string') {
+        !isOptionalNullableString(parsed.checkedAt) ||
+        !isOptionalNullableString(parsed.latestVersion) ||
+        !isOptionalNullableString(parsed.lastFailedAt) ||
+        !isOptionalNullableString(parsed.lastAttemptAt) ||
+        (!parsed.checkedAt && !parsed.lastFailedAt && !parsed.lastAttemptAt)) {
         throw new Error(`版本检查缓存格式无效：${statePath}`);
     }
     return {
-        checkedAt: parsed.checkedAt,
+        checkedAt: parsed.checkedAt ?? null,
         packageName: parsed.packageName,
         currentVersion: parsed.currentVersion,
-        latestVersion: parsed.latestVersion,
+        latestVersion: parsed.latestVersion ?? null,
+        lastFailedAt: parsed.lastFailedAt ?? null,
+        lastAttemptAt: parsed.lastAttemptAt ?? null,
     };
 }
 async function writeUpdateCheckState(statePath, state) {
     await mkdir(dirname(statePath), { recursive: true });
-    const tmpPath = `${statePath}.tmp`;
-    await writeFile(tmpPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-    await rename(tmpPath, statePath);
+    const tmpPath = `${statePath}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+        await writeFile(tmpPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+        await rename(tmpPath, statePath);
+    }
+    catch (error) {
+        await rm(tmpPath, { force: true }).catch(() => undefined);
+        throw error;
+    }
 }
 export function formatPackageUpdateNotice(result) {
     if (!result.updateAvailable || !result.latest) {
@@ -96,44 +150,132 @@ export function formatPackageUpdateNotice(result) {
     }
     return `[boss-cli] boss-cli 需要升级：当前 ${result.current}，最新 ${result.latest}。请运行 boss update`;
 }
-export async function checkPackageUpdate(options = {}) {
+export async function checkCachedPackageUpdate(options = {}) {
     const meta = getPackageMeta();
     const packageName = options.packageName ?? meta.name;
     const current = options.currentVersion ?? meta.version;
     const now = options.now ?? new Date();
     const intervalMs = options.intervalMs ?? UPDATE_CHECK_INTERVAL_MS;
+    const backoffMs = options.backoffMs ?? UPDATE_CHECK_FAILURE_BACKOFF_MS;
     const statePath = options.statePath ?? getUpdateCheckStatePath();
-    const fetchLatestVersion = options.fetchLatestVersion ?? fetchNpmLatestVersion;
     const state = await readUpdateCheckState(statePath);
-    if (!options.force && !shouldCheckFromState(state, now, intervalMs)) {
-        const latest = state?.latestVersion ?? null;
-        return {
-            checked: false,
-            current,
-            latest,
-            updateAvailable: latest ? compareSemver(latest, current) > 0 : false,
-        };
-    }
-    const latest = await fetchLatestVersion(packageName);
-    const result = {
-        checked: true,
+    const latest = state &&
+        state.packageName === packageName &&
+        typeof state.latestVersion === 'string' &&
+        state.latestVersion.length > 0
+        ? state.latestVersion
+        : null;
+    return {
+        checked: false,
         current,
         latest,
-        updateAvailable: compareSemver(latest, current) > 0,
+        updateAvailable: latest ? compareSemver(latest, current) > 0 : false,
+        shouldRefresh: shouldRefreshFromState(state, packageName, now, intervalMs, backoffMs),
+        state,
     };
-    await writeUpdateCheckState(statePath, {
-        checkedAt: now.toISOString(),
-        packageName,
-        currentVersion: current,
-        latestVersion: latest,
-    });
-    return result;
 }
-export async function printPackageUpdateNoticeIfDue() {
+export async function refreshPackageUpdateCache(options = {}) {
+    const meta = getPackageMeta();
+    const packageName = options.packageName ?? meta.name;
+    const current = options.currentVersion ?? meta.version;
+    const now = options.now ?? new Date();
+    const statePath = options.statePath ?? getUpdateCheckStatePath();
+    const fetchLatestVersion = options.fetchLatestVersion ??
+        ((pkg) => fetchNpmLatestVersion(pkg, { timeoutMs: options.timeoutMs }));
+    let previousState = null;
     try {
-        const result = await checkPackageUpdate();
-        if (result.checked && result.updateAvailable) {
-            console.error(formatPackageUpdateNotice(result));
+        previousState = await readUpdateCheckState(statePath);
+    }
+    catch {
+        previousState = null;
+    }
+    try {
+        const latest = await fetchLatestVersion(packageName);
+        const result = {
+            checked: true,
+            current,
+            latest,
+            updateAvailable: compareSemver(latest, current) > 0,
+        };
+        await writeUpdateCheckState(statePath, {
+            checkedAt: now.toISOString(),
+            packageName,
+            currentVersion: current,
+            latestVersion: latest,
+        });
+        return result;
+    }
+    catch (error) {
+        const preserved = previousState && previousState.packageName === packageName ? previousState : null;
+        try {
+            await writeUpdateCheckState(statePath, {
+                checkedAt: preserved?.checkedAt ?? null,
+                packageName,
+                currentVersion: current,
+                latestVersion: preserved?.latestVersion ?? null,
+                lastFailedAt: now.toISOString(),
+                lastAttemptAt: null,
+            });
+        }
+        catch {
+        }
+        throw error;
+    }
+}
+export async function checkPackageUpdate(options = {}) {
+    const cached = await checkCachedPackageUpdate(options);
+    if (!options.force && !cached.shouldRefresh) {
+        return {
+            checked: false,
+            current: cached.current,
+            latest: cached.latest,
+            updateAvailable: cached.updateAvailable,
+        };
+    }
+    return refreshPackageUpdateCache(options);
+}
+export function spawnBackgroundUpdateRefresh(statePath) {
+    const child = spawn(process.execPath, [UPDATE_REFRESH_WORKER_PATH], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: {
+            ...process.env,
+            BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath,
+        },
+    });
+    child.on('error', () => undefined);
+    child.unref();
+}
+export async function printPackageUpdateNoticeIfDue(options = {}) {
+    try {
+        const meta = getPackageMeta();
+        const packageName = options.packageName ?? meta.name;
+        const current = options.currentVersion ?? meta.version;
+        const now = options.now ?? new Date();
+        const statePath = options.statePath ?? getUpdateCheckStatePath();
+        const cached = await checkCachedPackageUpdate({
+            ...options,
+            packageName,
+            currentVersion: current,
+            now,
+            statePath,
+        });
+        if (cached.updateAvailable) {
+            console.error(formatPackageUpdateNotice(cached));
+        }
+        if (cached.shouldRefresh && !isBackgroundRefreshDisabled()) {
+            const preserved = cached.state && cached.state.packageName === packageName ? cached.state : null;
+            await writeUpdateCheckState(statePath, {
+                checkedAt: preserved?.checkedAt ?? null,
+                packageName,
+                currentVersion: current,
+                latestVersion: preserved?.latestVersion ?? null,
+                lastFailedAt: preserved?.lastFailedAt ?? null,
+                lastAttemptAt: now.toISOString(),
+            });
+            const spawnRefresh = options.spawnBackgroundRefresh ?? spawnBackgroundUpdateRefresh;
+            spawnRefresh(statePath);
         }
     }
     catch (e) {
