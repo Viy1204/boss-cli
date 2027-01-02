@@ -53,7 +53,7 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "prepare": "lefthook install",
+    "prepare": "lefthook install 1>&2",
     "test": "npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs",
     "test:baidu": "node --env-file=.env scripts/test-baidu-ocr.mjs"
   },
