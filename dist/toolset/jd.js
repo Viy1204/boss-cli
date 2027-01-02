@@ -1,5 +1,5 @@
 import { isFrameNavigationError } from '../browser/frame_navigation.js';
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
@@ -67,25 +67,90 @@ function resolveTargetJob(jobs, detailInput) {
     }
     return null;
 }
-function stripControlChars(input) {
-    return input.replace(/[<>:"/\\|?*]/g, '_');
-}
-function cacheFileCandidates(projectDir, title) {
-    const exact = path.resolve(projectDir, `${title}.md`);
-    const safe = path.resolve(projectDir, `${stripControlChars(title)}.md`);
-    if (safe === exact) {
-        return [exact];
+export function isPathWithinDir(rootDir, targetPath) {
+    const resolvedRoot = path.resolve(rootDir);
+    const resolvedTarget = path.resolve(targetPath);
+    const rel = path.relative(resolvedRoot, resolvedTarget);
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        return false;
     }
-    return [exact, safe];
+    return true;
 }
-async function fileExists(target) {
+export function stripControlChars(input) {
+    const cleaned = input
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .replace(/[<>:"/\\|?*]/g, '_');
+    if (cleaned === '.' || cleaned === '..') {
+        return '_';
+    }
+    return cleaned;
+}
+export function cacheFileCandidates(projectDir, title) {
+    const resolvedRoot = path.resolve(projectDir);
+    const candidates = [];
+    if (title.length > 0 &&
+        !/[/\\\x00-\x1f\x7f]/.test(title) &&
+        title !== '.' &&
+        title !== '..') {
+        const exact = path.resolve(resolvedRoot, `${title}.md`);
+        if (isPathWithinDir(resolvedRoot, exact) && path.dirname(exact) === resolvedRoot) {
+            candidates.push(exact);
+        }
+    }
+    const sanitized = stripControlChars(title);
+    if (sanitized.length > 0) {
+        const safe = path.resolve(resolvedRoot, `${sanitized}.md`);
+        if (isPathWithinDir(resolvedRoot, safe) &&
+            path.dirname(safe) === resolvedRoot &&
+            !candidates.includes(safe)) {
+            candidates.push(safe);
+        }
+    }
+    return candidates;
+}
+async function isRegularNonSymlinkFile(target) {
     try {
-        await access(target);
-        return true;
+        const stat = await lstat(target);
+        return !stat.isSymbolicLink() && stat.isFile();
     }
     catch {
         return false;
     }
+}
+export async function readCachedJobDetail(projectDir, title) {
+    const resolvedRoot = path.resolve(projectDir);
+    const candidates = cacheFileCandidates(resolvedRoot, title);
+    for (const candidate of candidates) {
+        if (!isPathWithinDir(resolvedRoot, candidate) || path.dirname(candidate) !== resolvedRoot) {
+            continue;
+        }
+        if (await isRegularNonSymlinkFile(candidate)) {
+            return readFile(candidate, 'utf8');
+        }
+    }
+    return null;
+}
+export async function writeCachedJobDetail(projectDir, title, markdown) {
+    const resolvedRoot = path.resolve(projectDir);
+    const candidates = cacheFileCandidates(resolvedRoot, title);
+    const outPath = candidates[candidates.length - 1];
+    if (!outPath || !isPathWithinDir(resolvedRoot, outPath) || path.dirname(outPath) !== resolvedRoot) {
+        throw new Error(`无效的职位缓存路径：${title}`);
+    }
+    try {
+        const stat = await lstat(outPath);
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+            throw new Error(`拒绝写入非普通文件或符号链接：${outPath}`);
+        }
+    }
+    catch (error) {
+        const code = error?.code;
+        if (code !== 'ENOENT') {
+            throw error;
+        }
+    }
+    await writeFile(outPath, markdown, 'utf8');
+    return outPath;
 }
 export async function readJobsFromFrame(frame) {
     return (await frame.evaluate(`(() => {
@@ -322,11 +387,9 @@ export async function runListOpenPositions(deps = {}) {
     const projectDir = deps.projectDir ?? JD_DIR;
     const detailWaitMs = deps.detailWaitMs ?? JD_DETAIL_DEFAULT_WAIT_MS;
     if (detailMode && detailName) {
-        const candidates = cacheFileCandidates(projectDir, detailName);
-        for (const p of candidates) {
-            if (await fileExists(p)) {
-                return readFile(p, 'utf8');
-            }
+        const cached = await readCachedJobDetail(projectDir, detailName);
+        if (cached !== null) {
+            return cached;
         }
     }
     try {
@@ -366,14 +429,12 @@ export async function runListOpenPositions(deps = {}) {
                 const available = jobs.slice(0, 8).map((j) => j.title).join('｜');
                 throw new Error(`未找到职位“${detailName}”（支持名称和模糊匹配）。可选职位：${available || '（空）'}`);
             }
-            const candidates = cacheFileCandidates(projectDir, targetJob.title);
             const listCtx = await waitForJobRowsReady(page, 16_000);
             await clickEditForJob(listCtx.frame, targetJob);
             await sleepRandom(detailWaitMs, detailWaitMs);
             const detail = await waitForJobDetailReady(page, 12_000);
-            const outPath = candidates[candidates.length - 1];
             const markdown = formatJobDetailMarkdown(targetJob, detail);
-            await writeFile(outPath, markdown, 'utf8');
+            await writeCachedJobDetail(projectDir, targetJob.title, markdown);
             try {
                 await closeJobDetailPanel(page);
             }

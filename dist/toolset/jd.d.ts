@@ -50,6 +50,11 @@ type JobDetail = {
     keywords: string;
     workLocation: string;
 };
+export declare function isPathWithinDir(rootDir: string, targetPath: string): boolean;
+export declare function stripControlChars(input: string): string;
+export declare function cacheFileCandidates(projectDir: string, title: string): string[];
+export declare function readCachedJobDetail(projectDir: string, title: string): Promise<string | null>;
+export declare function writeCachedJobDetail(projectDir: string, title: string, markdown: string): Promise<string>;
 export declare function readJobsFromFrame(frame: Frame): Promise<JobReadResult>;
 export declare function waitForJobRowsReady(page: Page, timeoutMs: number): Promise<JobListContext>;
 export declare function waitForJobDetailReady(page: Page, timeoutMs: number): Promise<JobDetail>;
