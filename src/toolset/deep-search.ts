@@ -7,6 +7,7 @@ import {
   selectAllModifierKey,
   sleepRandom,
 } from '../browser/index.js';
+import { parseTrustedBossZhipinUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { ensurePage } from '../common/ensure_page.js';
 
@@ -38,16 +39,12 @@ export type BossSearchOptions = {
 };
 
 export function isBossChatAiFormUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    const p = u.pathname.replace(/\/+$/, '') || '/';
-    return p === '/web/chat/aiform';
-  } catch {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  const p = u.pathname.replace(/\/+$/, '') || '/';
+  return p === '/web/chat/aiform';
 }
 
 function assertStillOnAiForm(page: Page): void {

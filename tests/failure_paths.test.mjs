@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as auth from '../dist/common/auth.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -220,6 +221,7 @@ test('CDP 断开错误保留，仍释放子进程句柄且不关闭窗口', asyn
   };
   const session = isolated('browser/browser_session', {
     './cdp_browser.js': { connectBrowser: () => browser, clearSpawnedChromeProcessRef() {} },
+    '../common/auth.js': auth,
     '../common/boss_page_guards.js': { installBossBrowserPageGuards() {}, installBossPageGuards() {} },
   });
   await session.ensureBrowserSession();

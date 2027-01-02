@@ -1,5 +1,6 @@
 import type { Browser, Page } from 'puppeteer-core';
 import { clearSpawnedChromeProcessRef, connectBrowser } from './cdp_browser.js';
+import { isBossZhipinSiteUrl } from '../common/auth.js';
 import { installBossBrowserPageGuards } from '../common/boss_page_guards.js';
 let browserRef: Browser | null = null;
 let pageRef: Page | null = null;
@@ -25,10 +26,7 @@ async function pickOrCreatePage(b: Browser): Promise<Page> {
 
   const urls = pages.map(page => page.url());
 
-  const zhipin = pages.find((p, i) => {
-    const u = urls[i] ?? '';
-    return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
-  });
+  const zhipin = pages.find((p, i) => isBossZhipinSiteUrl(urls[i] ?? ''));
   if (zhipin) {
     return zhipin;
   }

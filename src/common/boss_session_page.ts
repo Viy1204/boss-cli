@@ -1,5 +1,5 @@
 import type { Browser, Page } from 'puppeteer-core';
-import { BOSS_CHAT_INDEX_URL, isBossChatShellUrl } from './auth.js';
+import { BOSS_CHAT_INDEX_URL, isBossChatShellUrl, isBossZhipinSiteUrl } from './auth.js';
 import {
   ensureBrowserSession,
   getBrowserRef,
@@ -33,10 +33,7 @@ async function pickExistingPage(browser: Browser): Promise<Page | null> {
     }),
   );
 
-  const zhipin = pages.find((p, i) => {
-    const u = urls[i] ?? '';
-    return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
-  });
+  const zhipin = pages.find((p, i) => isBossZhipinSiteUrl(urls[i] ?? ''));
   if (zhipin) return zhipin;
 
   const nonBlank = pages.find((p, i) => {

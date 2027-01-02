@@ -7,6 +7,7 @@ import {
   RESUME_PREVIEW_OPEN_GAP_MS,
   sleepRandom,
 } from '../browser/index.js';
+import { parseTrustedBossZhipinUrl } from '../common/auth.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { ensurePage } from '../common/ensure_page.js';
 
@@ -194,16 +195,12 @@ export function validatedCandidateListSelectionScript(selection: CandidateListSe
 }
 
 export function isBossChatRecommendUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    if (!u.hostname.includes('zhipin.com')) {
-      return false;
-    }
-    const p = u.pathname.replace(/\/+$/, '') || '/';
-    return p === '/web/chat/recommend';
-  } catch {
+  const u = parseTrustedBossZhipinUrl(url);
+  if (!u) {
     return false;
   }
+  const p = u.pathname.replace(/\/+$/, '') || '/';
+  return p === '/web/chat/recommend';
 }
 
 export async function getCandidateListFrame(page: Page, source: CandidateListSource): Promise<Frame> {

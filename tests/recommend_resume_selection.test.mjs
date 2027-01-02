@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as auth from '../dist/common/auth.js';
 
 async function fixture() {
   const state = { clicks: [], now: Date.now(), job: '工程师' };
@@ -86,6 +87,7 @@ async function fixture() {
     'node:crypto': { randomUUID: () => 'recommend-snapshot-' + ++snapshotSequence },
     'puppeteer-core': { TimeoutError: Error },
     '../browser/index.js': { sleepRandom: async () => {}, RESUME_PREVIEW_OPEN_GAP_MS: { min: 0, max: 0 } },
+    '../common/auth.js': auth,
     '../common/boss_session_page.js': {},
     '../common/ensure_page.js': {},
   };

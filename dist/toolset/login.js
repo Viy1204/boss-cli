@@ -1,14 +1,12 @@
 import { detachBrowserSession, disconnectBrowserSession, ensureAndGetBrowser, ensureBrowserSession, getBrowserRef, getPageRef, setSessionPage, closeRemoteBrowser, probeRemoteHeadless, } from '../browser/index.js';
+import { isBossZhipinSiteUrl } from '../common/auth.js';
 const BOSS_LOGIN_URL = 'https://www.zhipin.com/web/user/?ka=header-login';
 async function pickExistingPage(browser) {
     const pages = (await browser.pages()).filter((p) => !p.isClosed());
     if (pages.length === 0)
         return null;
     const urls = pages.map(page => page.url());
-    const zhipin = pages.find((p, i) => {
-        const u = urls[i] ?? '';
-        return u.length > 0 && u !== 'about:blank' && u.includes('zhipin.com');
-    });
+    const zhipin = pages.find((p, i) => isBossZhipinSiteUrl(urls[i] ?? ''));
     if (zhipin)
         return zhipin;
     const nonBlank = pages.find((p, i) => {
