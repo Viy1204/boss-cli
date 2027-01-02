@@ -332,7 +332,7 @@ export async function settleNormalSearchFrame(page: Page, expected: ExpectedSear
     ${VISIBLE_SEARCH_IFRAME_SCRIPT}
     return iframe?.contentDocument === window.__bossCliSearchSettling?.doc;
   })()`);
-  if (!stillBound || await getSearchFrame(page) !== frame) throw new Error('搜索结果 frame 已重建；请重新执行 boss search。');
+  if (!stillBound) throw new Error('搜索结果 frame 已重建；请重新执行 boss search。');
   return frame;
 }
 
@@ -420,12 +420,6 @@ export async function runKeywordSearch(page: Page, frame: Frame, keyword: string
   }
 }
 
-async function readNormalSearchKeyword(frame: Frame): Promise<string> {
-  return (await frame.evaluate(
-    `(() => document.querySelector(".search-input")?.value?.trim() ?? "")()`,
-  )) as string;
-}
-
 async function readCurrentSearchJob(frame: Frame): Promise<string> {
   return (await frame.evaluate(
     `(() => (document.querySelector(".search-current-job")?.textContent ?? "").replace(/\\s+/g, " ").trim())()`,
@@ -437,10 +431,10 @@ export async function readNormalSearchSelectedJobLabel(frame: Frame): Promise<st
   return label || '默认';
 }
 
-export async function selectNormalSearchJob(frame: Frame, keyword: string, page?: Page): Promise<string> {
+async function selectNormalSearchJobWithFrame(frame: Frame, keyword: string, page?: Page): Promise<{ frame: Frame; label: string }> {
   const kw = keyword.trim();
   if (!kw) {
-    return readNormalSearchSelectedJobLabel(frame);
+    return { frame, label: await readNormalSearchSelectedJobLabel(frame) };
   }
   const kwLiteral = JSON.stringify(kw);
 
@@ -498,11 +492,14 @@ export async function selectNormalSearchJob(frame: Frame, keyword: string, page?
       if (!selectedId) throw new Error('已选岗位缺少 getFilterConditions 请求绑定；停止搜索。');
       selectedSearchJobs.set(page, { label, id: selectedId });
     }
-    return label;
+    return { frame: selectedFrame, label };
   } finally {
     page?.off('request', recordJob);
   }
+}
 
+export async function selectNormalSearchJob(frame: Frame, keyword: string, page?: Page): Promise<string> {
+  return (await selectNormalSearchJobWithFrame(frame, keyword, page)).label;
 }
 
 async function waitForSelectedSearchJob(frame: Frame, label: string): Promise<void> {
@@ -514,10 +511,10 @@ async function waitForSelectedSearchJob(frame: Frame, label: string): Promise<vo
   if (actual !== label) throw new Error(`搜索岗位未生效：期望「${label}」，实际「${actual}」。`);
 }
 
-export async function selectNormalSearchAnyJob(frame: Frame, page?: Page): Promise<string> {
+async function selectNormalSearchAnyJobWithFrame(frame: Frame, page?: Page): Promise<{ frame: Frame; label: string }> {
   const current = await readCurrentSearchJob(frame);
   if (current === '不限职位') {
-    return current;
+    return { frame, label: current };
   }
 
   await frame.evaluate(`(() => {
@@ -544,15 +541,20 @@ export async function selectNormalSearchAnyJob(frame: Frame, page?: Page): Promi
   await sleepRandom(JOB_SWITCH_SETTLE_MS.min, JOB_SWITCH_SETTLE_MS.max);
   const selectedFrame = page ? await settleNormalSearchFrame(page, { job: '不限职位' }) : frame;
   await waitForSelectedSearchJob(selectedFrame, '不限职位');
-  return '不限职位';
+  return { frame: selectedFrame, label: '不限职位' };
+}
+
+export async function selectNormalSearchAnyJob(frame: Frame, page?: Page): Promise<string> {
+  return (await selectNormalSearchAnyJobWithFrame(frame, page)).label;
 }
 
 export async function prepareNormalSearchJob(page: Page, frame: Frame, keyword: string): Promise<{ frame: Frame; label: string }> {
-  await selectNormalSearchAnyJob(frame, page);
-  let current = await settleNormalSearchFrame(page, { job: '不限职位' });
-  const label = keyword ? await selectNormalSearchJob(current, keyword, page) : '不限职位';
-  current = await settleNormalSearchFrame(page, { job: label });
-  return { frame: current, label };
+  const anyJob = await selectNormalSearchAnyJobWithFrame(frame, page);
+  const kw = keyword.trim();
+  if (!kw) {
+    return anyJob;
+  }
+  return selectNormalSearchJobWithFrame(anyJob.frame, kw, page);
 }
 
 async function readSelectedCity(frame: Frame): Promise<string> {
@@ -564,14 +566,14 @@ async function readSelectedCity(frame: Frame): Promise<string> {
   })()`)) as string;
 }
 
-export async function selectNormalSearchCity(frame: Frame, city: string): Promise<string> {
+async function selectNormalSearchCityWithStatus(frame: Frame, city: string): Promise<{ label: string; changed: boolean }> {
   const target = city.trim();
   if (!target) {
-    return readSelectedCity(frame);
+    return { label: await readSelectedCity(frame), changed: false };
   }
   const current = await readSelectedCity(frame);
   if (current === target) {
-    return current;
+    return { label: current, changed: false };
   }
 
   await frame.evaluate(`(() => {
@@ -634,7 +636,11 @@ export async function selectNormalSearchCity(frame: Frame, city: string): Promis
     throw new Error(`城市「${target}」查无此项，换个写法试试（如「深圳」而不是「深圳市」）。`);
   }
   await sleepRandom(CITY_SETTLE_MS.min, CITY_SETTLE_MS.max);
-  return picked.label ?? target;
+  return { label: picked.label ?? target, changed: true };
+}
+
+export async function selectNormalSearchCity(frame: Frame, city: string): Promise<string> {
+  return (await selectNormalSearchCityWithStatus(frame, city)).label;
 }
 
 type FilterClickResult = {
@@ -707,24 +713,6 @@ export async function selectNormalSearchDegree(frame: Frame, degree: string): Pr
   return picked.label ?? target;
 }
 
-async function readSelectedExp(frame: Frame): Promise<string> {
-  const preset = await readActiveFilterItem(frame, '.exp-list-ui', '.exp-item');
-  if (preset) {
-    return preset;
-  }
-  const range = await readSliderRange(frame, EXP_SLIDER);
-  return range ? `${expSliderLabel(range.min)}-${expSliderLabel(range.max)}（自定义）` : '';
-}
-
-async function readSelectedAge(frame: Frame): Promise<string> {
-  const preset = await readActiveFilterItem(frame, '.age-list-ui', '.age-item');
-  if (preset) {
-    return preset;
-  }
-  const range = await readAgeCustomRange(frame);
-  return range ? `${range.min}-${range.max}（自定义）` : '';
-}
-
 export async function selectNormalSearchExp(frame: Frame, exp: string): Promise<string> {
   const target = exp.trim();
   if (!target) {
@@ -786,11 +774,11 @@ const DEGREE_SLIDER: SliderSpec = {
   name: '学历',
 };
 
-async function readSliderRange(
-  frame: Frame,
+function parseSliderRange(
+  raw: string,
   spec: SliderSpec,
-): Promise<{ min: number; max: number } | null> {
-  const { min, max } = await readSliderIndices(frame, spec);
+): { min: number; max: number } | null {
+  const [min, max] = raw.split(',').map((s) => Number(s));
   if (!Number.isInteger(min) || !Number.isInteger(max)) {
     return null;
   }
@@ -923,13 +911,7 @@ async function setSliderRange(
   return `${spec.label(minIndex)}-${spec.label(maxIndex)}`;
 }
 
-async function readAgeCustomRange(frame: Frame): Promise<{ min: string; max: string } | null> {
-  const raw = (await frame.evaluate(`(() => {
-    const box = document.querySelector(".age-custom");
-    if (!box || getComputedStyle(box).display === "none") return null;
-    const vals = Array.from(box.querySelectorAll(".dropdown-wrap")).map((w) => w.querySelector('input[type=hidden]')?.value ?? "");
-    return vals.length === 2 ? vals : null;
-  })()`)) as string[] | null;
+function parseAgeCustomRange(raw: string[] | null): { min: string; max: string } | null {
   if (!raw) {
     return null;
   }
@@ -938,6 +920,16 @@ async function readAgeCustomRange(frame: Frame): Promise<{ min: string; max: str
     return null;
   }
   return { min: labels[0], max: labels[1] };
+}
+
+async function readAgeCustomRange(frame: Frame): Promise<{ min: string; max: string } | null> {
+  const raw = (await frame.evaluate(`(() => {
+    const box = document.querySelector(".age-custom");
+    if (!box || getComputedStyle(box).display === "none") return null;
+    const vals = Array.from(box.querySelectorAll(".dropdown-wrap")).map((w) => w.querySelector('input[type=hidden]')?.value ?? "");
+    return vals.length === 2 ? vals : null;
+  })()`)) as string[] | null;
+  return parseAgeCustomRange(raw);
 }
 
 function ageHiddenToLabel(raw: string): string {
@@ -1041,63 +1033,120 @@ export async function selectNormalSearchSchools(frame: Frame, labels: string[]):
   return done;
 }
 
-async function readSelectedDegree(frame: Frame): Promise<string> {
-  const preset = await readActiveFilterItem(frame, '.degree-ui', '.degree-item');
-  if (preset) {
-    return preset;
-  }
-  const range = await readSliderRange(frame, DEGREE_SLIDER);
-  return range
-    ? `${degreeSliderLabel(range.min)}-${degreeSliderLabel(range.max)}（自定义）`
-    : '';
-}
+type NormalSearchFrameState = {
+  keyword: string;
+  job: string;
+  city: string;
+  degree: string;
+  schools: string[];
+  exp: string;
+  age: string;
+  others: string[];
+  exclusions: string[];
+};
 
-async function readActiveFilterItem(frame: Frame, rootSel: string, itemSel: string): Promise<string> {
-  return (await frame.evaluate(`(() => {
-    const el = document.querySelector("${rootSel} ${itemSel}.active");
-    const t = (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    return t === "不限" ? "" : t;
-  })()`)) as string;
-}
-
-async function readSelectedSchools(frame: Frame): Promise<string[]> {
-  return (await frame.evaluate(`(() => {
+async function readNormalSearchFrameState(frame: Frame): Promise<NormalSearchFrameState> {
+  const raw = (await frame.evaluate(`(() => {
     const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-    return Array.from(document.querySelectorAll(".school-ui .checkbox"))
+    const readActive = (sel) => {
+      const t = norm(document.querySelector(sel)?.textContent);
+      return t === "不限" ? "" : t;
+    };
+    const keyword = document.querySelector(".search-input")?.value?.trim() ?? "";
+    const job = norm(document.querySelector(".search-current-job")?.textContent);
+    const cityEl = document.querySelector(".city-wrap .city");
+    const cityText = cityEl ? norm(cityEl.textContent) : "";
+    const city = cityText === "城市" ? "" : cityText;
+    const degreePreset = readActive(".degree-ui .degree-item.active");
+    const degreeSliderRaw = document.querySelector(${JSON.stringify(`${DEGREE_SLIDER.wrap} .ui-slider input[type=hidden]`)})?.value ?? "";
+    const expPreset = readActive(".exp-list-ui .exp-item.active");
+    const expSliderRaw = document.querySelector(${JSON.stringify(`${EXP_SLIDER.wrap} .ui-slider input[type=hidden]`)})?.value ?? "";
+    const agePreset = readActive(".age-list-ui .age-item.active");
+    const ageBox = document.querySelector(".age-custom");
+    let ageCustomRaw = null;
+    if (ageBox && getComputedStyle(ageBox).display !== "none") {
+      const vals = Array.from(ageBox.querySelectorAll(".dropdown-wrap")).map((w) => w.querySelector("input[type=hidden]")?.value ?? "");
+      if (vals.length === 2) ageCustomRaw = vals;
+    }
+    const schools = Array.from(document.querySelectorAll(".school-ui .checkbox"))
       .filter((el) => el.querySelector("input.checkbox-input")?.checked)
       .map((el) => norm(el.querySelector(".checkbox-text")?.textContent))
       .filter(Boolean);
-  })()`)) as string[];
-}
-
-async function readOtherFilters(frame: Frame): Promise<string[]> {
-  return (await frame.evaluate(`(() => {
-    const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
-    const out = [];
+    const others = [];
     const root = document.querySelector(".more-filter-container");
-    if (!root) return out;
+    if (root) {
+      root.querySelectorAll(".dropdown-wrap").forEach((wrap) => {
+        const ph = norm(wrap.querySelector("input.ipt")?.getAttribute("placeholder"));
+        const shown = norm(wrap.querySelector("span.ipt")?.textContent);
+        if (ph && shown && shown !== ph && shown !== "不限") others.push(ph + "：" + shown);
+      });
+      root.querySelectorAll(".input-container.not-default-select").forEach((box) => {
+        const vals = Array.from(box.querySelectorAll(".select-item")).map((el) => norm(el.textContent));
+        if (vals.length > 0) others.push(vals.join("/"));
+      });
+      root.querySelectorAll(".major-input-ui").forEach((el) => {
+        const t = norm(el.textContent);
+        if (t && t !== "专业" && t !== "资格证书") others.push("专业：" + t);
+      });
+      const salary = norm(root.querySelector(".salary-container")?.textContent);
+      if (salary && salary !== "薪资区间") others.push("薪资：" + salary);
+    }
+    const exclusionSpecs = ${JSON.stringify(SEARCH_EXCLUSION_FILTERS.map(({ ka, label }) => ({ ka, label })))};
+    const exclusions = [];
+    for (const spec of exclusionSpecs) {
+      const el = document.querySelector('label[ka="' + spec.ka + '"]');
+      if (el?.querySelector("input.checkbox-input")?.checked) exclusions.push(spec.label);
+    }
+    return {
+      keyword,
+      job,
+      city,
+      degreePreset,
+      degreeSliderRaw,
+      expPreset,
+      expSliderRaw,
+      agePreset,
+      ageCustomRaw,
+      schools,
+      others,
+      exclusions,
+    };
+  })()`)) as {
+    keyword: string;
+    job: string;
+    city: string;
+    degreePreset: string;
+    degreeSliderRaw: string;
+    expPreset: string;
+    expSliderRaw: string;
+    agePreset: string;
+    ageCustomRaw: string[] | null;
+    schools: string[];
+    others: string[];
+    exclusions: string[];
+  };
 
-    root.querySelectorAll(".dropdown-wrap").forEach((wrap) => {
-      const ph = norm(wrap.querySelector("input.ipt")?.getAttribute("placeholder"));
-      const shown = norm(wrap.querySelector("span.ipt")?.textContent);
-      if (ph && shown && shown !== ph && shown !== "不限") out.push(ph + "：" + shown);
-    });
+  const degreeRange = raw.degreePreset ? null : parseSliderRange(raw.degreeSliderRaw, DEGREE_SLIDER);
+  const degree = raw.degreePreset
+    || (degreeRange ? `${degreeSliderLabel(degreeRange.min)}-${degreeSliderLabel(degreeRange.max)}（自定义）` : '');
+  const expRange = raw.expPreset ? null : parseSliderRange(raw.expSliderRaw, EXP_SLIDER);
+  const exp = raw.expPreset
+    || (expRange ? `${expSliderLabel(expRange.min)}-${expSliderLabel(expRange.max)}（自定义）` : '');
+  const ageRange = raw.agePreset ? null : parseAgeCustomRange(raw.ageCustomRaw);
+  const age = raw.agePreset
+    || (ageRange ? `${ageRange.min}-${ageRange.max}（自定义）` : '');
 
-    root.querySelectorAll(".input-container.not-default-select").forEach((box) => {
-      const vals = Array.from(box.querySelectorAll(".select-item")).map((el) => norm(el.textContent));
-      if (vals.length > 0) out.push(vals.join("/"));
-    });
-
-    root.querySelectorAll(".major-input-ui").forEach((el) => {
-      const t = norm(el.textContent);
-      if (t && t !== "专业" && t !== "资格证书") out.push("专业：" + t);
-    });
-
-    const salary = norm(root.querySelector(".salary-container")?.textContent);
-    if (salary && salary !== "薪资区间") out.push("薪资：" + salary);
-
-    return out;
-  })()`)) as string[];
+  return {
+    keyword: raw.keyword,
+    job: raw.job,
+    city: raw.city,
+    degree,
+    schools: raw.schools,
+    exp,
+    age,
+    others: raw.others,
+    exclusions: raw.exclusions,
+  };
 }
 
 export async function readSelectedExclusions(frame: Frame): Promise<string[]> {
@@ -1170,29 +1219,27 @@ export async function selectNormalSearchExclusions(
 }
 
 export async function assertNormalSearchFiltersClear(frame: Frame): Promise<void> {
-  const [degree, exp, age, schools, others, exclusions] = await Promise.all([
-    readSelectedDegree(frame),
-    readSelectedExp(frame),
-    readSelectedAge(frame),
-    readSelectedSchools(frame),
-    readOtherFilters(frame),
-    readSelectedExclusions(frame),
-  ]);
+  const { degree, exp, age, schools, others, exclusions } = await readNormalSearchFrameState(frame);
   if (degree || exp || age || schools.length > 0 || others.length > 0 || exclusions.length > 0) {
     throw new Error(`清空筛选未生效：${[degree, exp, age, ...schools, ...others, ...exclusions].filter(Boolean).join('｜')}；停止搜索。`);
   }
 }
 
-export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promise<boolean> {
+async function resetNormalSearchFiltersWithFrame(
+  frame: Frame,
+  page?: Page,
+  expected: ExpectedSearchState = {},
+): Promise<{ reset: boolean; frame: Frame }> {
+  const { degree, exp, age, schools, others, exclusions } = await readNormalSearchFrameState(frame);
   const dirty =
-    (await readSelectedDegree(frame)) !== '' ||
-    (await readSelectedExp(frame)) !== '' ||
-    (await readSelectedAge(frame)) !== '' ||
-    (await readSelectedSchools(frame)).length > 0 ||
-    (await readOtherFilters(frame)).length > 0 ||
-    (await readSelectedExclusions(frame)).length > 0;
+    degree !== '' ||
+    exp !== '' ||
+    age !== '' ||
+    schools.length > 0 ||
+    others.length > 0 ||
+    exclusions.length > 0;
   if (!dirty) {
-    return false;
+    return { reset: false, frame };
   }
 
   const clicked = await evalWithPanelRetry<{ ok: boolean; reason?: string }>(
@@ -1209,7 +1256,7 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
     throw new Error(`未找到「清空筛选」按钮（.reset-btn），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
   }
 
-  const resetFrame = page ? await settleNormalSearchFrame(page) : frame;
+  const resetFrame = page ? await settleNormalSearchFrame(page, expected) : frame;
   await resetFrame.waitForFunction(
     `(() => {
       const isDefault = (sel) => {
@@ -1235,7 +1282,11 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
     { timeout: FILTER_PANEL_TIMEOUT_MS, polling: 100 },
   );
   await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
-  return true;
+  return { reset: true, frame: resetFrame };
+}
+
+export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promise<boolean> {
+  return (await resetNormalSearchFiltersWithFrame(frame, page)).reset;
 }
 
 export async function selectNormalSearchStatus(frame: Frame, labels: string[]): Promise<string[]> {
@@ -2569,13 +2620,15 @@ export async function runNormalSearchResult(
       const expectedJob = selectedJob.label;
       frame = selectedJob.frame;
 
-      await resetNormalSearchFilters(frame, page);
-      frame = await settleNormalSearchFrame(page, { job: expectedJob });
+      const resetResult = await resetNormalSearchFiltersWithFrame(frame, page, { job: expectedJob });
+      frame = resetResult.frame;
       await assertNormalSearchFiltersClear(frame);
 
       if (city) {
-        await selectNormalSearchCity(frame, city);
-        frame = await settleNormalSearchFrame(page, { job: expectedJob, city });
+        const cityResult = await selectNormalSearchCityWithStatus(frame, city);
+        if (cityResult.changed) {
+          frame = await settleNormalSearchFrame(page, { job: expectedJob, city });
+        }
       }
       if (degree) {
         await selectNormalSearchDegree(frame, degree);
@@ -2626,29 +2679,19 @@ export async function runNormalSearchResult(
         ...(city ? { city } : {}),
         ...expectedExclusions,
       });
-      frame = await settleNormalSearchFrame(page, { job: expectedJob, keyword: kw, ...(city ? { city } : {}) }, 'results');
+      frame = result.frame;
 
-      const [
-        currentKeyword,
-        currentJob,
-        currentCity,
-        currentDegree,
-        currentSchools,
-        currentExp,
-        currentAge,
+      const {
+        keyword: currentKeyword,
+        job: currentJob,
+        city: currentCity,
+        degree: currentDegree,
+        schools: currentSchools,
+        exp: currentExp,
+        age: currentAge,
         others,
-        currentExclusions,
-      ] = await Promise.all([
-        readNormalSearchKeyword(frame),
-        readCurrentSearchJob(frame),
-        readSelectedCity(frame),
-        readSelectedDegree(frame),
-        readSelectedSchools(frame),
-        readSelectedExp(frame),
-        readSelectedAge(frame),
-        readOtherFilters(frame),
-        readSelectedExclusions(frame),
-      ]);
+        exclusions: currentExclusions,
+      } = await readNormalSearchFrameState(frame);
       const expectedExclusionLabels = SEARCH_EXCLUSION_FILTERS
         .filter((spec) => Boolean(opts[spec.key]))
         .map((spec) => spec.label);
