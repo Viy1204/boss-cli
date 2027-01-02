@@ -41,6 +41,18 @@ Windows 的 Job Object 可能在 CLI 退出时连带杀掉浏览器。仅 WMI �
 await frame.evaluate(`(() => ({ got: ${JSON.stringify(value)} }))()`);
 ```
 
+## Landing 站点验证
+
+修改 `landing/` 后，在提交 PR 前本地执行以下命令验证安装、代码检查、类型检查和构建：
+
+```bash
+cd landing
+npm ci
+npm run lint
+npm run type-check
+npm run build
+```
+
 ## Landing 容器验证与部署
 
 - 本地构建验证（与 `.github/workflows/ci.yml` 的 `landing-docker` 任务一致）：

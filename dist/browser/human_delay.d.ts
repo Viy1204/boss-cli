@@ -49,10 +49,6 @@ export declare const LIST_POLL_MS: {
     readonly max: 780;
 };
 export declare const LIST_MIN_BEFORE_READY_MS = 5000;
-export declare const PROBE_LOGIN_POLL_MS: {
-    readonly min: 520;
-    readonly max: 980;
-};
 export declare const SEND_INPUT_CLICK_MS: {
     readonly min: 45;
     readonly max: 160;
