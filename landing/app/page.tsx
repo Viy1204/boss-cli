@@ -10,7 +10,7 @@ export default function Home() {
   return (
     <div className="bg-slate-950 min-h-screen">
       <Navbar />
-      <main>
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
         <Hero />
         <Features />
         <Demo />
