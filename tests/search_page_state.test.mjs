@@ -320,11 +320,12 @@ test('本次响应核对后列表被替换，公开search不得给新列表建�
   let resultSettles = 0;
   f.state.onEnter = () => { emitResult(f); responded = true; };
   f.state.onIdle = () => {
-    if (responded && ++resultSettles === 2) {
+    if (responded && ++resultSettles === 1) {
       f.doc.querySelectorAll('.geek-info-card')[0].__vue__.$props.geek.geekCard.encryptGeekId = 'unbound-candidate';
     }
   };
   await assert.rejects(runNormalSearch({ keyword: '动捕精修', city: '' }, async callback => callback(f.page)), /候选人ID|响应/);
+  assert.equal(resultSettles, 1);
   assert.equal(f.window.__bossCliSearchSnapshot, undefined);
 });
 
@@ -703,4 +704,121 @@ test('runKeywordSearch 未要求排除时拒绝 viewResume=1；runNormalSearch �
     /搜索条件已变化/,
   );
   assert.equal(f.window.__bossCliSearchSnapshot, undefined);
+});
+
+test('settleNormalSearchFrame 每次仅执行一次 getSearchFrame 扫描', async () => {
+  const f = pageFixture();
+  let frameBindings = 0;
+  const origPageEval = f.page.evaluate;
+  f.page.evaluate = async script => {
+    if (script.includes('__bossCliSearchFrameBinding =')) frameBindings++;
+    return origPageEval(script);
+  };
+  assert.equal(await settleNormalSearchFrame(f.page), f.frame);
+  assert.equal(frameBindings, 1);
+});
+
+test('runNormalSearch 单一 settle 归属与批量 frame.evaluate 回归保护', async () => {
+  const { resetNormalSearchFilters } = await import('../dist/toolset/normal-search.js');
+
+  const clean = pageFixture();
+  let cleanFrameEvals = 0;
+  let postSearchStateEvals = 0;
+  let inPostSearchRead = false;
+  const origCleanEval = clean.frame.evaluate;
+  clean.frame.evaluate = async script => {
+    cleanFrameEvals++;
+    if (script.includes('window.__bossCliSearchSnapshot =')) {
+      inPostSearchRead = false;
+    } else if (inPostSearchRead && !script.includes('__bossCliSearchFrameBinding')) {
+      postSearchStateEvals++;
+    }
+    const res = await origCleanEval(script);
+    if (script.includes('const expectedIds =') && !script.includes('window.__bossCliSearchSnapshot =')) {
+      inPostSearchRead = true;
+    }
+    return res;
+  };
+  clean.state.onEnter = () => emitResult(clean);
+  const out = await runNormalSearch({ keyword: '动捕精修', city: '' }, async cb => cb(clean.page));
+  assert.match(out, /动捕精修/);
+  assert.equal(clean.state.idleCalls, 2);
+  assert.equal(postSearchStateEvals, 1);
+  assert.ok(cleanFrameEvals > 0);
+
+  let resetEvals = 0;
+  let clearEvals = 0;
+  const countFrame = {
+    evaluate: async script => {
+      resetEvals++;
+      return origCleanEval(script);
+    },
+  };
+  assert.equal(await resetNormalSearchFilters(countFrame), false);
+  assert.equal(resetEvals, 1);
+
+  const clearFrame = {
+    evaluate: async script => {
+      clearEvals++;
+      return origCleanEval(script);
+    },
+  };
+  await assert.doesNotReject(() => assertNormalSearchFiltersClear(clearFrame));
+  assert.equal(clearEvals, 1);
+
+  const dirty = pageFixture({ job: '不限职位' });
+  let dirtyDegree = '本科及以上';
+  const origDirtyQuery = dirty.doc.querySelector;
+  const resetBtn = {
+    scrollIntoView() {},
+    click() { dirtyDegree = '不限'; },
+  };
+  dirty.doc.querySelector = sel => {
+    if (sel === '.reset-btn') return resetBtn;
+    if (sel === '.degree-ui .degree-item.active') return { textContent: dirtyDegree };
+    return origDirtyQuery(sel);
+  };
+  dirty.state.onJobClick = item => {
+    dirty.state.job = item.textContent;
+    dirty.handlers.get('request')({
+      frame: () => dirty.frame,
+      url: () => 'https://www.zhipin.com/wapi/zpitem/web/boss/search/getFilterConditions.json?encryptJobId=job-abc',
+    });
+  };
+  dirty.state.onEnter = () => emitResult(dirty, { jobId: 'job-abc' });
+  const dirtyOut = await runNormalSearch(
+    { keyword: '动捕精修', jobKeyword: '资深动画师', city: '' },
+    async cb => cb(dirty.page),
+  );
+  assert.match(dirtyOut, /资深动画师/);
+  assert.equal(dirty.state.idleCalls, 4);
+});
+
+test('批量读取保持自定义学历、经验滑块与自定义年龄区间文案一致', async () => {
+  const f = pageFixture();
+  const origQuery = f.doc.querySelector;
+  const ageBox = {
+    style: { display: 'block' },
+    querySelectorAll: sel => sel === '.dropdown-wrap'
+      ? [
+          { querySelector: s => s === 'input[type=hidden]' ? { value: '25' } : null },
+          { querySelector: s => s === 'input[type=hidden]' ? { value: '10000' } : null },
+        ]
+      : [],
+  };
+  let customActive = false;
+  f.doc.querySelector = sel => {
+    if (customActive && sel === '.degree-select-custom-slider .ui-slider input[type=hidden]') return { value: '5,6' };
+    if (customActive && sel === '.experience-select-custom-slider .ui-slider input[type=hidden]') return { value: '4,12' };
+    if (customActive && sel === '.age-custom') return ageBox;
+    return origQuery(sel);
+  };
+  f.state.onEnter = () => {
+    customActive = true;
+    emitResult(f);
+  };
+  const out = await runNormalSearch({ keyword: '动捕精修', city: '' }, async cb => cb(f.page));
+  assert.match(out, /本科-硕士（自定义）/);
+  assert.match(out, /3年-10年以上（自定义）/);
+  assert.match(out, /25岁-46岁\+（自定义）/);
 });

@@ -15,7 +15,6 @@ export const JOB_SEARCH_ACTION_GAP_MS = { min: 420, max: 980 };
 export const RESUME_PREVIEW_OPEN_GAP_MS = { min: 420, max: 1100 };
 export const LIST_POLL_MS = { min: 420, max: 780 };
 export const LIST_MIN_BEFORE_READY_MS = 5000;
-export const PROBE_LOGIN_POLL_MS = { min: 520, max: 980 };
 export const SEND_INPUT_CLICK_MS = { min: 45, max: 160 };
 export const SEND_TYPING_GAP_MS = { min: 38, max: 125 };
 export const SEND_AFTER_ENTER_MS = { min: 260, max: 920 };

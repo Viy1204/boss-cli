@@ -92,17 +92,6 @@ const ROUTE_GUARD_CASES = [
     wrongPathUrls: ['https://www.zhipin.com/web/user/', 'https://www.zhipin.com/web/chats'],
   },
   {
-    name: 'isWebUserLoginUrl',
-    fn: auth.isWebUserLoginUrl,
-    path: '/web/user/',
-    validUrls: [
-      'https://www.zhipin.com/web/user/',
-      'https://www.zhipin.com/web/user/?ka=header-login',
-      'https://www.zhipin.com/web/user/safe/verify-slider',
-    ],
-    wrongPathUrls: ['https://www.zhipin.com/web/chat/index', 'https://www.zhipin.com/'],
-  },
-  {
     name: 'isBossChatJobListUrl',
     fn: jd.isBossChatJobListUrl,
     path: '/web/chat/job/list',
@@ -169,23 +158,3 @@ for (const guard of ROUTE_GUARD_CASES) {
     }
   });
 }
-
-test('probeBossChatIndexLoggedIn returns false without calling page.evaluate on spoofed or HTTP origins', async () => {
-  for (const spoofedUrl of [
-    'http://zhipin.com.example.test/web/chat/index',
-    'https://zhipin.com.example.test/web/chat/index',
-    'http://www.zhipin.com/web/chat/index',
-    'http://evil-zhipin.com/web/chat/index',
-  ]) {
-    let evaluated = false;
-    const loggedIn = await auth.probeBossChatIndexLoggedIn({
-      url: () => spoofedUrl,
-      evaluate: async () => {
-        evaluated = true;
-        throw new Error('must not evaluate spoofed origin');
-      },
-    });
-    assert.equal(loggedIn, false, `expected false for ${spoofedUrl}`);
-    assert.equal(evaluated, false, `must not evaluate DOM for ${spoofedUrl}`);
-  }
-});

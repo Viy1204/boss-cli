@@ -94,15 +94,31 @@ async function markCandidateNotFitWithoutReason(page: Page): Promise<string> {
   return '已点击「不合适」。';
 }
 
-async function runExchangeWechat(page: Page): Promise<string> {
-  await ensureInCandidateChat(page, '换微信');
+type ExchangeTooltipActionConfig = {
+  buttonLabel: string;
+  tooltipKeyword: string;
+  notFoundError: string;
+  unavailableError: string;
+  clickFailedError: string;
+  confirmFailedError: string;
+  successMessage: string;
+};
+
+async function runExchangeTooltipAction(
+  page: Page,
+  config: ExchangeTooltipActionConfig,
+): Promise<string> {
+  await ensureInCandidateChat(page, config.buttonLabel);
+
+  const buttonLabelJson = JSON.stringify(config.buttonLabel);
+  const tooltipKeywordJson = JSON.stringify(config.tooltipKeyword);
 
   const availability = (await page.evaluate(`(() => {
     const norm = (v) => (v ?? "").replace(/\\s+/g, "");
     const items = Array.from(
       document.querySelectorAll(".operate-exchange-left .operate-icon-item, .operate-icon-item"),
     );
-    const target = items.find((el) => norm(el.querySelector(".operate-btn")?.textContent).includes("换微信"));
+    const target = items.find((el) => norm(el.querySelector(".operate-btn")?.textContent).includes(${buttonLabelJson}));
     if (!target) return { found: false, available: false };
     const btn = target.querySelector(".operate-btn");
     const className = [target.className ?? "", btn?.className ?? ""].join(" ");
@@ -110,10 +126,10 @@ async function runExchangeWechat(page: Page): Promise<string> {
     return { found: true, available: !disabled };
   })()`)) as { found: boolean; available: boolean };
   if (!availability.found) {
-    throw new Error('未找到“换微信”按钮，当前页面可能不支持该操作。');
+    throw new Error(config.notFoundError);
   }
   if (!availability.available) {
-    throw new Error('当前“换微信”按钮不可用，请先确认会话状态是否满足交换条件。');
+    throw new Error(config.unavailableError);
   }
 
   await sleepRandom(220, 620);
@@ -123,7 +139,7 @@ async function runExchangeWechat(page: Page): Promise<string> {
     const items = Array.from(
       document.querySelectorAll(".operate-exchange-left .operate-icon-item, .operate-icon-item"),
     );
-    const target = items.find((el) => norm(el.querySelector(".operate-btn")?.textContent).includes("换微信"));
+    const target = items.find((el) => norm(el.querySelector(".operate-btn")?.textContent).includes(${buttonLabelJson}));
     if (!target) return false;
     const btn = target.querySelector(".operate-btn");
     const host = btn instanceof HTMLElement ? btn : target;
@@ -132,7 +148,7 @@ async function runExchangeWechat(page: Page): Promise<string> {
     return true;
   })()`)) as boolean;
   if (!clicked) {
-    throw new Error('点击“换微信”失败，请确认当前会话是否仍处于可操作状态。');
+    throw new Error(config.clickFailedError);
   }
 
   await sleepRandom(280, 520);
@@ -150,7 +166,7 @@ async function runExchangeWechat(page: Page): Promise<string> {
       for (const tip of tips) {
         if (!isVisible(tip)) continue;
         const raw = (tip.textContent ?? "").replace(/\\s+/g, "");
-        if (!raw.includes("交换微信")) continue;
+        if (!raw.includes(${tooltipKeywordJson})) continue;
         const primary = tip.querySelector(".btn-box .boss-btn-primary");
         return primary instanceof HTMLElement;
       }
@@ -173,7 +189,7 @@ async function runExchangeWechat(page: Page): Promise<string> {
     const tips = Array.from(document.querySelectorAll(".exchange-tooltip"));
     for (const tip of tips) {
       if (!isVisible(tip)) continue;
-      if (!norm(tip.textContent).includes("交换微信")) continue;
+      if (!norm(tip.textContent).includes(${tooltipKeywordJson})) continue;
       const primary = tip.querySelector(".btn-box .boss-btn-primary.boss-btn, .btn-box .boss-btn-primary");
       if (!(primary instanceof HTMLElement)) continue;
       if (!norm(primary.textContent).includes("确定")) continue;
@@ -184,110 +200,36 @@ async function runExchangeWechat(page: Page): Promise<string> {
     return false;
   })()`)) as boolean;
   if (!confirmed) {
-    throw new Error('已弹出交换微信确认框，但未点到「确定」按钮。');
+    throw new Error(config.confirmFailedError);
   }
 
   await sleepRandom(320, 780);
-  return '已点击「换微信」并在弹窗中确认。';
+  return config.successMessage;
+}
+
+async function runExchangeWechat(page: Page): Promise<string> {
+  return runExchangeTooltipAction(page, {
+    buttonLabel: '换微信',
+    tooltipKeyword: '交换微信',
+    notFoundError: '未找到“换微信”按钮，当前页面可能不支持该操作。',
+    unavailableError: '当前“换微信”按钮不可用，请先确认会话状态是否满足交换条件。',
+    clickFailedError: '点击“换微信”失败，请确认当前会话是否仍处于可操作状态。',
+    confirmFailedError: '已弹出交换微信确认框，但未点到「确定」按钮。',
+    successMessage: '已点击「换微信」并在弹窗中确认。',
+  });
 }
 
 export async function runRequestAttachmentResume(page: Page): Promise<string> {
-  await ensureInCandidateChat(page, '求简历');
-
-  const availability = (await page.evaluate(`(() => {
-    const norm = (v) => (v ?? "").replace(/\\s+/g, "");
-    const items = Array.from(
-      document.querySelectorAll(".operate-exchange-left .operate-icon-item, .operate-icon-item"),
-    );
-    const target = items.find((el) => norm(el.querySelector(".operate-btn")?.textContent).includes("求简历"));
-    if (!target) return { found: false, available: false };
-    const btn = target.querySelector(".operate-btn");
-    const className = [target.className ?? "", btn?.className ?? ""].join(" ");
-    const disabled = /disabled|forbid|ban/i.test(className) || btn?.getAttribute("disabled") !== null;
-    return { found: true, available: !disabled };
-  })()`)) as { found: boolean; available: boolean };
-  if (!availability.found) {
-    throw new Error('未找到「求简历」按钮，当前页面可能不支持该操作。');
-  }
-  if (!availability.available) {
-    throw new Error(
+  return runExchangeTooltipAction(page, {
+    buttonLabel: '求简历',
+    tooltipKeyword: '索取简历',
+    notFoundError: '未找到「求简历」按钮，当前页面可能不支持该操作。',
+    unavailableError:
       '当前「求简历」不可用。Boss 要求双方各至少发送一条消息后才可以向对方请求附件简历，请先与对方互发消息后再试。',
-    );
-  }
-
-  await sleepRandom(220, 620);
-
-  const clicked = (await page.evaluate(`(() => {
-    const norm = (v) => (v ?? "").replace(/\\s+/g, "");
-    const items = Array.from(
-      document.querySelectorAll(".operate-exchange-left .operate-icon-item, .operate-icon-item"),
-    );
-    const target = items.find((el) => norm(el.querySelector(".operate-btn")?.textContent).includes("求简历"));
-    if (!target) return false;
-    const btn = target.querySelector(".operate-btn");
-    const host = btn instanceof HTMLElement ? btn : target;
-    host.scrollIntoView({ block: "center", inline: "nearest" });
-    host.click();
-    return true;
-  })()`)) as boolean;
-  if (!clicked) {
-    throw new Error('点击「求简历」失败，请确认当前会话是否仍处于可操作状态。');
-  }
-
-  await sleepRandom(280, 520);
-
-  await page.waitForFunction(
-    `(() => {
-      function isVisible(el) {
-        if (!(el instanceof HTMLElement)) return false;
-        const st = window.getComputedStyle(el);
-        if (st.display === "none" || st.visibility === "hidden") return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      }
-      const tips = Array.from(document.querySelectorAll(".exchange-tooltip"));
-      for (const tip of tips) {
-        if (!isVisible(tip)) continue;
-        const raw = (tip.textContent ?? "").replace(/\\s+/g, "");
-        if (!raw.includes("索取简历")) continue;
-        const primary = tip.querySelector(".btn-box .boss-btn-primary");
-        return primary instanceof HTMLElement;
-      }
-      return false;
-    })()`,
-    { timeout: 12_000 },
-  );
-
-  const confirmed = (await page.evaluate(`(() => {
-    function isVisible(el) {
-      if (!(el instanceof HTMLElement)) return false;
-      const st = window.getComputedStyle(el);
-      if (st.display === "none" || st.visibility === "hidden") return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    }
-    function norm(v) {
-      return (v ?? "").replace(/\\s+/g, "").trim();
-    }
-    const tips = Array.from(document.querySelectorAll(".exchange-tooltip"));
-    for (const tip of tips) {
-      if (!isVisible(tip)) continue;
-      if (!norm(tip.textContent).includes("索取简历")) continue;
-      const primary = tip.querySelector(".btn-box .boss-btn-primary.boss-btn, .btn-box .boss-btn-primary");
-      if (!(primary instanceof HTMLElement)) continue;
-      if (!norm(primary.textContent).includes("确定")) continue;
-      primary.scrollIntoView({ block: "center", inline: "nearest" });
-      primary.click();
-      return true;
-    }
-    return false;
-  })()`)) as boolean;
-  if (!confirmed) {
-    throw new Error('已弹出求简历确认框，但未点到「确定」按钮。');
-  }
-
-  await sleepRandom(320, 780);
-  return '已点击「求简历」并在弹窗中确认（将发送默认话术「方便发一份你的简历过来吗？」）。';
+    clickFailedError: '点击「求简历」失败，请确认当前会话是否仍处于可操作状态。',
+    confirmFailedError: '已弹出求简历确认框，但未点到「确定」按钮。',
+    successMessage: '已点击「求简历」并在弹窗中确认（将发送默认话术「方便发一份你的简历过来吗？」）。',
+  });
 }
 
 async function updateCandidateRemark(page: Page, remarkText: string): Promise<string> {
