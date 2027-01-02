@@ -1,3 +1,4 @@
+import { type LoginOptions } from './login.js';
 import { CHAT_LIST_TABS, parseChatListTab, type ChatListTab, type ListCandidatesOptions, type ListFetchMode } from './list.js';
 import { type ChatPageAction } from './action.js';
 import { type NormalSearchOptions, type SearchExclusionFilterKey, type SearchExclusionFilterSpec } from './normal-search.js';
@@ -8,7 +9,8 @@ export { runFavorite, type FavoriteCommand } from './favorite.js';
 export type { ChatPageAction };
 export type { DeepSearchGeekItem } from './deep-search.js';
 export { CHAT_LIST_TABS, parseChatListTab, type ChatListTab, type ListCandidatesOptions, type ListFetchMode, };
-export declare function implLogin(): Promise<string>;
+export type { LoginOptions };
+export declare function implLogin(opts?: LoginOptions): Promise<string>;
 export declare function implListCandidates(opts?: ListCandidatesOptions): Promise<string>;
 export declare function implListUnreadCandidates(opts?: ListCandidatesOptions): Promise<string>;
 export declare function implOpenChat(candidateName: string, exact: boolean): Promise<string>;
