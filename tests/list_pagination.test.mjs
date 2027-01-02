@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
+import * as riskStop from '../dist/common/risk_stop.js';
 
 const compiled = new Map(
   await Promise.all(
@@ -410,6 +412,8 @@ function cliFixture() {
     './banner.js': {},
     './version.js': {},
     '../common/busy_lock.js': {},
+    '../common/errors.js': errors,
+    '../common/risk_stop.js': riskStop,
   };
   const exports = {};
   vm.runInNewContext(compiled.get('../src/cli/cliRouter.ts'), {

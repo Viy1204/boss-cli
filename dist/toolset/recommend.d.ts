@@ -1,4 +1,5 @@
 import type { Frame, Page } from 'puppeteer-core';
+import { type CommandExecutionResult } from '../common/errors.js';
 export type RecommendCandidate = {
     index: number;
     geekId: string;
@@ -40,5 +41,11 @@ export declare function openRecommendResumePreview(frame: Frame, target: string,
     index: number;
 }>;
 export declare function openCandidateListResumeDetail(frame: Frame, target: string, index?: number, source?: CandidateListSource): Promise<CandidateListSelection>;
+export type RecommendData = {
+    selectedJob: string;
+    count: number;
+    candidates: RecommendCandidate[];
+};
+export declare function runRecommendResult(jobKeyword?: string): Promise<CommandExecutionResult<RecommendData>>;
 export declare function runRecommend(jobKeyword?: string): Promise<string>;
 //# sourceMappingURL=recommend.d.ts.map

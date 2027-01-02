@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
 
 async function loadSource(file, imports) {
   const source = await readFile(new URL(file, import.meta.url), 'utf8');
@@ -57,6 +58,7 @@ async function searchFixture() {
     '../browser/human_delay.js': { GREET_PAYWALL_WAIT_MAX_MS: 0, ONLINE_RESUME_IFRAME_WAIT_MAX_MS: 0 },
     '../browser/timing.js': { sleepRandom: async () => {} },
     './c_resume_capture.js': { frameHasVisibleCResumeIframe: async () => false },
+    './errors.js': errors,
   });
   const dialog = await loadSource('../src/common/boss_greet_card_dialog.ts', {
     '../browser/timing.js': { sleepRandom: async () => {} },
@@ -68,6 +70,7 @@ async function searchFixture() {
     '../browser/index.js': { sleepRandom: async () => {}, RESUME_PREVIEW_OPEN_GAP_MS: { min: 0, max: 0 } },
     '../common/boss_session_page.js': {},
     '../common/boss_greet_card_dialog.js': dialog,
+    '../common/errors.js': errors,
   });
   return { state, frame, api, window };
 }
@@ -150,6 +153,7 @@ async function previewFixture(path, { capture = { ok: true, panelClosed: true },
     '../browser/index.js': { withWindowVisible: async (_page, callback) => callback(), snapshotBossPageViewport: async () => ({ width: 1200, height: 800 }) },
     '../common/boss_session_page.js': { withBossSessionPage: async callback => callback(page) },
     '../common/boss_paywall_popup.js': { waitForCResumeIframeOrPaywall: async () => 'iframe' },
+    '../common/errors.js': errors,
     '../common/c_resume_capture.js': {
       waitForVisibleCResumeIframeReady: async () => true,
       captureCResumeIframeToFile: async (_page, _viewport, file) => { state.captures.push(file); return capture; },

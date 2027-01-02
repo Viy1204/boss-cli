@@ -4,6 +4,7 @@ import path from 'node:path';
 import { sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { clickBossSidebarMenuToPath } from '../common/boss_sidebar_nav.js';
+import { isTypedBossError, type CommandExecutionResult } from '../common/errors.js';
 import { JD_DIR } from '../config.js';
 import type { Frame, Page } from 'puppeteer-core';
 
@@ -396,9 +397,30 @@ function formatJobDetailMarkdown(job: JobListItem, detail: JobDetail): string {
   ].join('\n');
 }
 
-export async function runListOpenPositions(
+export type PositionsData = {
+  sourceUrl: string;
+  totalText: string;
+  counts: {
+    total: number;
+    open: number;
+    pending: number;
+    closed: number;
+  };
+  positions: Array<JobListItem & { index: number }>;
+};
+
+export type JdData = {
+  query: string;
+  cached: boolean;
+  cachePath: string;
+  title: string;
+  markdown: string;
+  detail?: JobDetail;
+};
+
+export async function runListOpenPositionsResult(
   deps: ListOpenPositionsDeps = {},
-): Promise<string> {
+): Promise<CommandExecutionResult<PositionsData | JdData>> {
   const settleMin = deps.settleWaitMsMin ?? JD_PAGE_SETTLE_MS.min;
   const settleMax = deps.settleWaitMsMax ?? JD_PAGE_SETTLE_MS.max;
   const detailMode = deps.detail === true;
@@ -410,7 +432,17 @@ export async function runListOpenPositions(
     const candidates = cacheFileCandidates(projectDir, detailName);
     for (const p of candidates) {
       if (await fileExists(p)) {
-        return readFile(p, 'utf8');
+        const markdown = await readFile(p, 'utf8');
+        return {
+          text: markdown,
+          data: {
+            query: detailName,
+            cached: true,
+            cachePath: p,
+            title: detailName,
+            markdown,
+          },
+        };
       }
     }
   }
@@ -442,12 +474,29 @@ export async function runListOpenPositions(
       const totalText = ready.data.totalText ? `（页面统计：${ready.data.totalText}）` : '';
 
       if (!detailMode) {
-        return [
+        const text = [
           `已读取 ${jobs.length} 个职位${totalText}。`,
           `状态统计：开放中 ${openCount}｜待开放 ${waitOpenCount}｜已关闭 ${closedCount}`,
           `来源页面：${BOSS_CHAT_JOB_LIST_URL}`,
           `职位明细：\n${details}`,
         ].join('\n');
+        return {
+          text,
+          data: {
+            sourceUrl: BOSS_CHAT_JOB_LIST_URL,
+            totalText: ready.data.totalText,
+            counts: {
+              total: jobs.length,
+              open: openCount,
+              pending: waitOpenCount,
+              closed: closedCount,
+            },
+            positions: jobs.map((it, idx) => ({
+              index: idx + 1,
+              ...it,
+            })),
+          },
+        };
       }
       const targetJob = resolveTargetJob(jobs, detailName);
       if (!targetJob) {
@@ -470,11 +519,30 @@ export async function runListOpenPositions(
         const msg = closeError instanceof Error ? closeError.message : String(closeError);
         console.warn(`[boss-cli] jd detail close warning: ${msg}`);
       }
-      return markdown;
+      return {
+        text: markdown,
+        data: {
+          query: detailName,
+          cached: false,
+          cachePath: outPath,
+          title: targetJob.title,
+          markdown,
+          detail,
+        },
+      };
     });
   } catch (e) {
+    if (isTypedBossError(e)) {
+      throw e;
+    }
     const message = e instanceof Error ? e.message : String(e);
     console.error(`[boss-cli] list_open_positions error: ${message}`);
-    throw new Error(`获取岗位列表失败：${message}`);
+    throw new Error(`获取岗位列表失败：${message}`, { cause: e });
   }
+}
+
+export async function runListOpenPositions(
+  deps: ListOpenPositionsDeps = {},
+): Promise<string> {
+  return (await runListOpenPositionsResult(deps)).text;
 }

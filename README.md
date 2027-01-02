@@ -5,7 +5,7 @@
 
 这里是 [Viy1204/boss-cli](https://github.com/Viy1204/boss-cli)，基于 [joohw/boss-cli](https://github.com/joohw/boss-cli) 维护的 fork。npm 包名是 **`@viyzhu/boss-cli-fork`**，安装后的命令仍是 `boss`。
 
-boss-cli 通过 Puppeteer 和 CDP 驱动本机浏览器，操作 BOSS 直聘招聘端。你可以读取聊天列表、候选人摘要、推荐和搜索结果，收藏人选留待跟进，按需保存在线简历截图，也可以向已确认的候选人发送消息或打招呼。它输出纯文本，不内置对话式 Agent，也不提供 JSON 输出参数。
+boss-cli 通过 Puppeteer 和 CDP 驱动本机浏览器，操作 BOSS 直聘招聘端。你可以读取聊天列表、候选人摘要、推荐和搜索结果，收藏人选留待跟进，按需保存在线简历截图，也可以向已确认的候选人发送消息或打招呼。它默认输出纯文本，不内置对话式 Agent；支持在查询与操作命令以及 `boss risk` 上通过 `--json` 输出结构化 JSON，并按错误类型返回退出码。
 
 源码版本见 [package.json](./package.json)，发布记录见 [CHANGELOG.md](./CHANGELOG.md)。平台页面、账号权限和额度决定命令能否执行。
 
@@ -252,12 +252,43 @@ boss greet --index N --snapshot-ref REF
 | --- | --- |
 | `boss login` | 打开可见登录页，交给人工登录和验证 |
 | `boss reload` | 刷新当前已登录主壳页并检查侧栏，作废旧搜索快照；不接受参数，不自动重做查询或发送 |
+| `boss risk [--clear] [--json]` | 查看本地风控停止状态；传 `--clear` 在人工排查完成后解除本地风控阻止 |
 | `boss shutdown` | 关闭常驻浏览器，保留浏览器数据目录；登录是否有效以平台为准 |
 | `boss version` | 显示包名与版本，并查询 npm 更新 |
 | `boss update` | 通过 npm 全局更新当前安装包 |
 | `boss help` 或 `boss --help` | 显示完整命令与参数 |
 
 直接运行不带参数的 `boss` 不进入交互模式。交互模式仅供源码开发时的 `npm run dev` 使用。
+
+### JSON 输出与退出码
+
+`list`、`chat`、`action`、`send`、`positions`、`jd`、`recommend`、`search`、`preview`、`favorite`、`greet` 和 `risk` 支持可选参数 `--json`。省略 `--json` 时，默认纯文本输出与既有行为保持不变。
+
+开启 `--json` 后，`stdout` 仅输出单个合法 JSON 信封，更新提示和诊断日志一律输出到 `stderr`：
+
+```json
+{
+  "ok": true,
+  "command": "list",
+  "data": {},
+  "error": null,
+  "exitCode": 0
+}
+```
+
+失败时 `ok` 为 `false`、`data` 为 `null`，`error` 包含 `{ "code", "message", ... }`。对 `send` 和 `greet`，JSON 回执明确标记未确认送达或扣费（例如 `status: "submitted_unverified"`、`deliveryConfirmed: false`、`feeConfirmed: false`）。
+
+进程退出码按错误类型区分：
+
+| 退出码 | 错误码 | 含义与处理 |
+| --- | --- | --- |
+| `0` | — | 命令成功 |
+| `1` | `CLI_ERROR` | 一般错误或参数用法错误 |
+| `2` | `AUTH_EXPIRED` | 登录态失效或跳转登录页；运行 `boss login` 重新登录 |
+| `3` | `RISK_CONTROL` | 触发验证页/风控熔断，或处于本地风控停止状态；写入 `~/.boss-cli/risk-stop.json` 阻止后续页面命令，人工处理后执行 `boss risk --clear` 解除 |
+| `4` | `PAYWALL_BLOCKED` | 命中平台 VIP/畅聊卡/付费推广阻断弹层，`error.title` 保留弹层标题（如有） |
+
+风控停止生效期间，`boss login`、`boss shutdown`、`boss risk`、`boss help`、`boss version` 和 `boss update` 仍可运行。
 
 ## 搜索筛选条件
 
@@ -321,6 +352,7 @@ CLI 会核对本次关键词、岗位响应和当前卡片的候选人标识顺�
 | `~/.boss-cli/.cache/resume-screenshots/` | 在线简历 PNG 截图 |
 | `~/.boss-cli/.cache/ocr/` | 开启 OCR 后生成的文本 |
 | `~/.boss-cli/jd/` | 职位 JD 缓存 |
+| `~/.boss-cli/risk-stop.json` | 本地风控停止记录；触发风控时写入，执行 `boss risk --clear` 清除 |
 | `~/.boss-cli/.env` | 用户配置，可包含 OCR 密钥 |
 
 CLI 本身不内置模型服务。浏览器会访问 BOSS 直聘，版本检查会访问 npm，显式开启 OCR 后会访问百度。外部 Agent 如何处理命令输出和截图，由调用方的配置决定。

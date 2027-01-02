@@ -1,8 +1,10 @@
 import type { Page } from 'puppeteer-core';
+import { AuthExpiredError } from './errors.js';
 export declare const BOSS_ZHIPIN_HOME = "https://www.zhipin.com/";
 export declare const BOSS_DEFAULT_LANDING_URL = "https://www.zhipin.com/hangzhou/?seoRefer=index";
 export declare const BOSS_CHAT_INDEX_URL = "https://www.zhipin.com/web/chat/index";
 export declare function createWaitManualLoginRequiredText(action: string): string;
+export declare function createAuthExpiredError(action: string): AuthExpiredError;
 export declare function isBossZhipinSiteUrl(url: string): boolean;
 export declare function isBossChatIndexUrl(url: string): boolean;
 export declare function isBossChatShellUrl(url: string): boolean;

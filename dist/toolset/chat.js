@@ -367,7 +367,7 @@ async function scrapeCurrentChatMessages(page) {
     return { messages, hasFriendResumeAttachment };
   })()`));
 }
-async function renderOpenedCandidateChat(page, foundName) {
+async function renderOpenedCandidateChatResult(page, foundName) {
     const scraped = await scrapeCurrentChatMessages(page);
     const detailLines = scraped.messages.map((m) => {
         const tag = chatRoleTag(m.from);
@@ -415,9 +415,17 @@ async function renderOpenedCandidateChat(page, foundName) {
     else {
         out.push('', '(暂无)');
     }
-    return out.join('\n');
+    return {
+        text: out.join('\n'),
+        data: {
+            candidateName: summaryName,
+            summary,
+            hasFriendResumeAttachment: scraped.hasFriendResumeAttachment,
+            messages: scraped.messages,
+        },
+    };
 }
-export async function runOpenCandidateChatByIndex(page, params) {
+export async function runOpenCandidateChatByIndexResult(page, params) {
     if (!Number.isInteger(params.index) || params.index < 1) {
         throw new Error(`聊天列表序号必须是从 1 开始的整数，当前值：${params.index}`);
     }
@@ -462,9 +470,12 @@ export async function runOpenCandidateChatByIndex(page, params) {
     await page.mouse.click(rowInfo.x, rowInfo.y, { delay: 40 });
     await sleepRandom(OPEN_CHAT_AFTER_ROW_CLICK_MS.min, OPEN_CHAT_AFTER_ROW_CLICK_MS.max);
     await waitForOpenedCandidateChat(page, rowInfo.name);
-    return renderOpenedCandidateChat(page, rowInfo.name);
+    return renderOpenedCandidateChatResult(page, rowInfo.name);
 }
-export async function runOpenCandidateChat(page, candidateName, exact = true) {
+export async function runOpenCandidateChatByIndex(page, params) {
+    return (await runOpenCandidateChatByIndexResult(page, params)).text;
+}
+export async function runOpenCandidateChatResult(page, candidateName, exact = true) {
     const targetName = candidateName.trim();
     try {
         await ensureChatListReady(page);
@@ -596,7 +607,7 @@ export async function runOpenCandidateChat(page, candidateName, exact = true) {
       })()`));
             throw new Error(`已尝试点击 ${foundName}，但未检测到对应聊天详情面板（selected=${state.selectedName || '空'}，detail=${state.detailName || '空'}）。`);
         }
-        return renderOpenedCandidateChat(page, foundName);
+        return renderOpenedCandidateChatResult(page, foundName);
     }
     catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -605,5 +616,8 @@ export async function runOpenCandidateChat(page, candidateName, exact = true) {
         }
         throw new Error(`打开候选人聊天失败：${message}`);
     }
+}
+export async function runOpenCandidateChat(page, candidateName, exact = true) {
+    return (await runOpenCandidateChatResult(page, candidateName, exact)).text;
 }
 //# sourceMappingURL=chat.js.map

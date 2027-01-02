@@ -14,6 +14,7 @@ import {
   getBossPageRiskState,
   withBossSessionPage,
 } from '../common/boss_session_page.js';
+import type { CommandExecutionResult } from '../common/errors.js';
 
 export const CHAT_LIST_TABS = ['全部', '新招呼', '沟通中', '已约面'] as const;
 export type ChatListTab = (typeof CHAT_LIST_TABS)[number];
@@ -496,16 +497,62 @@ export function formatCandidateListOutput(
   return [header, previewText].filter(Boolean).join('\n');
 }
 
-export async function runGetCandidateList(
+export type ListCandidatesData = {
+  tab: ChatListTab | null;
+  unreadOnly: boolean;
+  mode: ListFetchMode;
+  totalCount: number;
+  unreadCount: number;
+  count: number;
+  stopReason: ListCollectStopReason;
+  hasMore: boolean;
+  candidates: Array<CandidateItem & { index: number }>;
+};
+
+export function buildCandidateListData(
+  collected: CollectedCandidateList,
   opts: ListCandidatesOptions = {},
-): Promise<string> {
+): ListCandidatesData {
+  const unreadOnly = opts.unreadOnly === true;
+  const mode = opts.mode ?? { kind: 'window' };
+  const candidates = collected.items;
+  const unreadCount = candidates.filter((it) => it.unreadCount > 0).length;
+  const visible = unreadOnly
+    ? candidates.filter((it) => it.unreadCount > 0)
+    : candidates;
+  const hasMore =
+    mode.kind === 'window'
+      ? collected.hasMoreInScroller
+      : collected.stopReason !== 'end';
+  return {
+    tab: opts.tab ?? null,
+    unreadOnly,
+    mode,
+    totalCount: candidates.length,
+    unreadCount,
+    count: visible.length,
+    stopReason: collected.stopReason,
+    hasMore,
+    candidates: visible.map((item, idx) => ({
+      index: idx + 1,
+      ...item,
+    })),
+  };
+}
+
+export async function runGetCandidateListResult(
+  opts: ListCandidatesOptions = {},
+): Promise<CommandExecutionResult<ListCandidatesData>> {
   const mode = opts.mode ?? { kind: 'window' };
 
   try {
     return await withBossSessionPage(async (page) => {
       await ensureChatListReady(page, 'all', opts.tab);
       const collected = await collectCandidateList(page, mode);
-      return formatCandidateListOutput(collected, opts);
+      return {
+        text: formatCandidateListOutput(collected, opts),
+        data: buildCandidateListData(collected, opts),
+      };
     });
   } catch (e) {
     if (e instanceof Error) {
@@ -513,4 +560,10 @@ export async function runGetCandidateList(
     }
     throw new Error(`获取候选人列表失败：${String(e)}`);
   }
+}
+
+export async function runGetCandidateList(
+  opts: ListCandidatesOptions = {},
+): Promise<string> {
+  return (await runGetCandidateListResult(opts)).text;
 }

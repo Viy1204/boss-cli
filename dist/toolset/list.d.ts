@@ -1,4 +1,5 @@
 import type { Page } from 'puppeteer-core';
+import type { CommandExecutionResult } from '../common/errors.js';
 export declare const CHAT_LIST_TABS: readonly ["全部", "新招呼", "沟通中", "已约面"];
 export type ChatListTab = (typeof CHAT_LIST_TABS)[number];
 export type ListFetchMode = {
@@ -34,5 +35,20 @@ export declare const UNREAD_BADGE_COUNT_JS = "const unreadCountFromBadgeText = (
 export declare function ensureChatListReady(page: Page, filter?: 'all' | 'unread', tab?: ChatListTab): Promise<void>;
 export declare function collectCandidateList(page: Page, mode?: ListFetchMode): Promise<CollectedCandidateList>;
 export declare function formatCandidateListOutput(collected: CollectedCandidateList, opts?: ListCandidatesOptions): string;
+export type ListCandidatesData = {
+    tab: ChatListTab | null;
+    unreadOnly: boolean;
+    mode: ListFetchMode;
+    totalCount: number;
+    unreadCount: number;
+    count: number;
+    stopReason: ListCollectStopReason;
+    hasMore: boolean;
+    candidates: Array<CandidateItem & {
+        index: number;
+    }>;
+};
+export declare function buildCandidateListData(collected: CollectedCandidateList, opts?: ListCandidatesOptions): ListCandidatesData;
+export declare function runGetCandidateListResult(opts?: ListCandidatesOptions): Promise<CommandExecutionResult<ListCandidatesData>>;
 export declare function runGetCandidateList(opts?: ListCandidatesOptions): Promise<string>;
 //# sourceMappingURL=list.d.ts.map

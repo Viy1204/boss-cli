@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
+import * as riskStop from '../dist/common/risk_stop.js';
 
 const source = await readFile(new URL('../src/cli/cliRouter.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, {
@@ -25,6 +27,8 @@ function fixture() {
     './banner.js': {},
     './version.js': {},
     '../common/busy_lock.js': {},
+    '../common/errors.js': errors,
+    '../common/risk_stop.js': riskStop,
   };
   const exports = {};
   vm.runInNewContext(outputText, {
@@ -60,7 +64,7 @@ test('preview 无效定位参数在访问浏览器前拒绝', async () => {
   for (const args of [
     [], ['--index'], ['--index='], ['--index', '0'], ['--index=-1'],
     ['--index', '1.5'], ['--index', 'NaN'], ['--index', '9007199254740992'],
-    ['张三', '--job', '研发'], ['张三', '--json'],
+    ['张三', '--job', '研发'], ['张三', '--unknown'],
   ]) {
     const f = fixture();
     await assert.rejects(f.execute(['preview', ...args]), /preview/);

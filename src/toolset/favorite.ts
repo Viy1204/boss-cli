@@ -2,6 +2,7 @@ import type { Frame, Page } from 'puppeteer-core';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import { validatedSearchSelectionScript } from '../common/boss_greet_card_dialog.js';
 import { closeCResumePanel } from '../common/c_resume_capture.js';
+import type { CommandExecutionResult } from '../common/errors.js';
 import {
   assertNormalSearchPageReadyForPreview,
   isBossChatSearchUrl,
@@ -14,6 +15,7 @@ import {
   isBossChatRecommendUrl,
   openCandidateListResumeDetail,
   readRecommendList,
+  type RecommendCandidate,
   validatedCandidateListSelectionScript,
 } from './recommend.js';
 
@@ -21,7 +23,27 @@ export type FavoriteCommand =
   | { kind: 'set'; candidateTarget: string; candidateIndex?: number; desired: 'saved' | 'unsaved' }
   | { kind: 'list' };
 
-export async function runFavorite(command: FavoriteCommand): Promise<string> {
+export type FavoriteData =
+  | {
+      mode: 'list';
+      finished: boolean;
+      count: number;
+      candidates: RecommendCandidate[];
+    }
+  | {
+      mode: 'set';
+      source: 'search' | 'recommend' | 'favorites';
+      candidate: { name: string; index: number };
+      desired: 'saved' | 'unsaved';
+      status: 'saved' | 'unsaved';
+      changed: boolean;
+      snapshotInvalidated: boolean;
+      message: string;
+    };
+
+export async function runFavoriteResult(
+  command: FavoriteCommand,
+): Promise<CommandExecutionResult<FavoriteData>> {
   if (command.kind === 'set') {
     if (command.candidateIndex !== undefined && (!Number.isSafeInteger(command.candidateIndex) || command.candidateIndex < 1)) {
       throw new Error('候选人序号必须是从 1 开始的整数。');
@@ -68,16 +90,27 @@ export async function runFavorite(command: FavoriteCommand): Promise<string> {
       await ready.dispose();
       if (state.kind === 'error') throw new Error(state.message);
       const candidates = await readRecommendList(frame, 'favorites');
-      if (candidates.length === 0) return '收藏牛人列表为空（平台已加载完成）。';
-      return [
-        `收藏牛人：当前已加载 ${candidates.length} 人${state.finished ? '（平台已加载完成）' : '（尚有未加载结果）'}`,
-        '序号仅用于当前收藏列表；取消后须重新执行 boss favorite --list。',
-        '',
-        ...candidates.map(candidate => [
-          `${candidate.index}. ${candidate.name}`,
-          ...[candidate.baseInfo, candidate.salary, candidate.expect].filter(Boolean).map(value => `   ${value}`),
-        ].join('\n')),
-      ].join('\n');
+      const text =
+        candidates.length === 0
+          ? '收藏牛人列表为空（平台已加载完成）。'
+          : [
+              `收藏牛人：当前已加载 ${candidates.length} 人${state.finished ? '（平台已加载完成）' : '（尚有未加载结果）'}`,
+              '序号仅用于当前收藏列表；取消后须重新执行 boss favorite --list。',
+              '',
+              ...candidates.map(candidate => [
+                `${candidate.index}. ${candidate.name}`,
+                ...[candidate.baseInfo, candidate.salary, candidate.expect].filter(Boolean).map(value => `   ${value}`),
+              ].join('\n')),
+            ].join('\n');
+      return {
+        text,
+        data: {
+          mode: 'list',
+          finished: state.finished,
+          count: candidates.length,
+          candidates,
+        },
+      };
     }
 
     let confirmedResult: string | undefined;
@@ -89,6 +122,7 @@ export async function runFavorite(command: FavoriteCommand): Promise<string> {
       let sourceScript: string;
       let confirmationSourceScript: string;
       let searchDetail = false;
+      let resolvedSource: 'search' | 'recommend' | 'favorites';
       const fromFavorites = path === '/web/chat/interaction';
       if (isBossChatSearchUrl(page.url())) {
         const frame = await assertNormalSearchPageReadyForPreview(page);
@@ -98,6 +132,7 @@ export async function runFavorite(command: FavoriteCommand): Promise<string> {
         sourceScript = `${validatedSearchSelectionScript(selection)} const expectedId = candidateId(picked);`;
         confirmationSourceScript = sourceScript;
         searchDetail = true;
+        resolvedSource = 'search';
       } else if (isBossChatRecommendUrl(page.url()) || fromFavorites) {
         const source = fromFavorites ? 'favorites' : 'recommend';
         const frame = fromFavorites ? await getCandidateListFrame(page, source) : await assertRecommendPageReady(page, '操作收藏');
@@ -106,6 +141,7 @@ export async function runFavorite(command: FavoriteCommand): Promise<string> {
         context = frame;
         sourceScript = validatedCandidateListSelectionScript(selection);
         confirmationSourceScript = validatedCandidateListSelectionScript(selection, !(fromFavorites && command.desired === 'unsaved'));
+        resolvedSource = source;
       } else {
         throw new Error(`当前不在搜索、推荐或收藏列表页，未点击候选人。当前页面：${page.url()}；请先执行 boss search、boss recommend 或 boss favorite --list。`);
       }
@@ -182,11 +218,25 @@ export async function runFavorite(command: FavoriteCommand): Promise<string> {
       }
       const result = command.desired === 'saved' ? '已收藏' : '已取消收藏';
       confirmedResult = `#${selected.index} ${selected.name}：${result}${action === 'unchanged' ? '（原状态已满足，未重复点击）' : '（已确认）'}`;
+      let snapshotInvalidated = false;
       if (fromFavorites && command.desired === 'unsaved') {
         await context.evaluate('delete window.__bossCliFavoriteSnapshot');
         confirmedResult += '\n收藏列表快照已失效，请重新执行 boss favorite --list。';
+        snapshotInvalidated = true;
       }
-      return confirmedResult;
+      return {
+        text: confirmedResult,
+        data: {
+          mode: 'set',
+          source: resolvedSource,
+          candidate: selected,
+          desired: command.desired,
+          status: command.desired,
+          changed: action === 'clicked',
+          snapshotInvalidated,
+          message: confirmedResult,
+        },
+      };
     } catch (error) {
       operationError = error instanceof Error ? error : new Error(String(error));
       throw operationError;
@@ -200,4 +250,8 @@ export async function runFavorite(command: FavoriteCommand): Promise<string> {
       }
     }
   }, { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
+}
+
+export async function runFavorite(command: FavoriteCommand): Promise<string> {
+  return (await runFavoriteResult(command)).text;
 }

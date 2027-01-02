@@ -1,6 +1,7 @@
 import type { Page } from 'puppeteer-core';
 import { PROBE_LOGIN_POLL_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
+import { AuthExpiredError } from './errors.js';
 
 export const BOSS_ZHIPIN_HOME = 'https://www.zhipin.com/';
 
@@ -11,6 +12,10 @@ export const BOSS_CHAT_INDEX_URL = 'https://www.zhipin.com/web/chat/index';
 
 export function createWaitManualLoginRequiredText(action: string): string {
   return `浏览器尚未初始化，无法${action}。请先运行 boss login 并在浏览器中完成登录。`;
+}
+
+export function createAuthExpiredError(action: string): AuthExpiredError {
+  return new AuthExpiredError(createWaitManualLoginRequiredText(action));
 }
 
 export function isBossZhipinSiteUrl(url: string): boolean {

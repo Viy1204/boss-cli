@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
+import * as riskStop from '../dist/common/risk_stop.js';
 
 const source = await readFile(new URL('../src/cli/cliRouter.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, {
@@ -24,6 +26,8 @@ function fixture() {
     './banner.js': {},
     './version.js': {},
     '../common/busy_lock.js': {},
+    '../common/errors.js': errors,
+    '../common/risk_stop.js': riskStop,
   };
   const exports = {};
   vm.runInNewContext(outputText, {

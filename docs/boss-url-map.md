@@ -34,6 +34,8 @@
 - `chat` 输出仅覆盖当前已加载聊天消息；“附件简历消息：未发现”只表示这些消息里没有附件卡片，不表示在线简历不可读。纯简历卡片会话可正常读取，不要求先发送文字。
 - `action request-attachment-resume` 和 `action agree-resume` 是向候选人索取附件/同意接收请求的独立操作，不是在线简历的前提。当前没有附件下载命令，也没有按 `resume_id` 或跨来源 ID 读取简历的接口。
 - `send` 返回“文本已提交发送（未确认送达）”，仅证明已按发送键。`send --request-resume` 的后续操作失败时，错误保留文本已提交的事实和原因，须核对聊天记录，不能直接重跑整条命令。
+- 查询与操作命令（`list`、`chat`、`action`、`send`、`positions`、`jd`、`recommend`、`search`、`preview`、`favorite`、`greet`）以及 `boss risk` 支持可选 `--json`；开启后 `stdout` 仅输出单个 `{ ok, command, data, error, exitCode }` JSON 信封，更新提示与诊断输出保留在 `stderr`。`send` / `greet` 的 JSON 回执同样不声称已确认送达或扣费。
+- 进程退出码区分：`0` 成功、`1` 一般/用法错误（`CLI_ERROR`）、`2` 登录态失效（`AUTH_EXPIRED`）、`3` 风控熔断或本地风控停止（`RISK_CONTROL`）、`4` 付费/VIP 推广弹层阻断（`PAYWALL_BLOCKED`）。触发风控错误时会持久化 `~/.boss-cli/risk-stop.json`，后续页面命令直接以退出码 `3` 阻止，直到人工排查后执行 `boss risk --clear`；`login`、`shutdown`、`risk`、`help`、`version`、`update` 在风控停止期间仍可执行。
 
 ## 收藏命令的来源与确认
 

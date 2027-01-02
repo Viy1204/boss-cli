@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
 import { JOB_SEARCH_ACTION_GAP_MS, JOB_SELECT_ACTION_GAP_MS, RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom, } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
+import { isTypedBossError } from '../common/errors.js';
 import { ensurePage } from '../common/ensure_page.js';
 const BOSS_CHAT_RECOMMEND_URL = 'https://www.zhipin.com/web/chat/recommend';
 const sessionGreetProducedGeekIds = new Set();
@@ -539,19 +540,32 @@ export async function openCandidateListResumeDetail(frame, target, index, source
     await sleepRandom(RESUME_PREVIEW_OPEN_GAP_MS.min, RESUME_PREVIEW_OPEN_GAP_MS.max);
     return selected;
 }
-export async function runRecommend(jobKeyword) {
+export async function runRecommendResult(jobKeyword) {
     try {
         return await withBossSessionPage(async (page) => {
             const frame = await ensureInRecommendPage(page);
             const selectedJob = await selectRecommendJob(frame, (jobKeyword ?? '').trim());
             const candidates = await readRecommendList(frame);
             const title = selectedJob ? `当前岗位：${selectedJob}` : '当前岗位：默认';
-            return [title, '', renderRecommendList(candidates)].join('\n');
+            return {
+                text: [title, '', renderRecommendList(candidates)].join('\n'),
+                data: {
+                    selectedJob: selectedJob || '默认',
+                    count: candidates.length,
+                    candidates,
+                },
+            };
         });
     }
     catch (e) {
+        if (isTypedBossError(e)) {
+            throw e;
+        }
         const message = e instanceof Error ? e.message : String(e);
         throw new Error(`读取推荐列表失败：${message}`, { cause: e });
     }
+}
+export async function runRecommend(jobKeyword) {
+    return (await runRecommendResult(jobKeyword)).text;
 }
 //# sourceMappingURL=recommend.js.map

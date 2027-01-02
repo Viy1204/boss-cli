@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as errors from '../dist/common/errors.js';
 
 import * as auth from '../dist/common/auth.js';
 import * as foreground from '../dist/browser/cdp_browser.js';
@@ -98,6 +99,7 @@ async function readFixture(windowState = 'normal') {
     '../browser/timing.js': { sleepRandom: noDelay },
     './boss_page_guards.js': { getBossPageRiskState: () => null, installBossPageGuards: noDelay },
     './boss_session_lock.js': { withBossSessionLock: callback => callback() },
+    './errors.js': errors,
   });
   const list = await loadSource('../src/toolset/list.ts', {
     '../browser/index.js': {

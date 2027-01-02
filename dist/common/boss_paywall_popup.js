@@ -1,6 +1,7 @@
 import { GREET_PAYWALL_WAIT_MAX_MS, ONLINE_RESUME_IFRAME_WAIT_MAX_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
 import { frameHasVisibleCResumeIframe } from './c_resume_capture.js';
+import { PaywallBlockedError } from './errors.js';
 export const OVERLAY_ROOT_SELECTOR = '.boss-popup__wrapper, .boss-dialog__wrapper, .ui-dialog, .vip-filter-guide-dialog, .dialog-wrap.active, .dialog-container, [role="dialog"]';
 export const VIP_PAYWALL_UI_SELECTOR = '.block-vip2, .vip2-layout, .payment-layout-v2, .rights-table-vip, .qrcode-v1, .pay-wrap-qrcode-v1, .panel-deadline, .vip-filter-guide-dialog, .vip-filter-banner, .vip-chat-banner, .vip-but, .vip-btn';
 export const VIP_PAYWALL_TEXT_PATTERN_SOURCE = 'VIP账号|开通VIP|立享该特权|解锁该权益|过滤不符牛人|商品需付|直豆|扫码支付|请使用.*支付宝|请使用.*微信|增值服务协议|VIP\\s*\\d+项|限时特惠|直豆抵扣';
@@ -123,8 +124,8 @@ export async function closeBossPaywallPopupIfPresent(page) {
     }
     return closed;
 }
-export async function describeBossPaywallPopupIfPresent(page, purpose = 'resume') {
-    const msg = (await page.evaluate(`(() => {
+export async function inspectBossPaywallPopupIfPresent(page, purpose = 'resume') {
+    const result = (await page.evaluate(`(() => {
     ${buildFindPaywallRootScript()}
     const root = findPaywallRoot();
     if (!root) return null;
@@ -138,17 +139,38 @@ export async function describeBossPaywallPopupIfPresent(page, purpose = 'resume'
       }
     }
     if (title) {
-      return (
-        "页面出现付费弹层（" +
-        title +
-        "），可能需开通 VIP 或购买权益后才能查看在线简历。"
-      );
+      return {
+        title,
+        message:
+          "页面出现付费弹层（" +
+          title +
+          "），可能需开通 VIP 或购买权益后才能查看在线简历。",
+      };
     }
-    return "页面出现 VIP/付费购买弹层，可能需开通权益后才能查看在线简历。";
+    return {
+      title: null,
+      message: "页面出现 VIP/付费购买弹层，可能需开通权益后才能查看在线简历。",
+    };
   })()`));
-    if (!msg || purpose === 'resume') {
-        return msg;
+    if (!result) {
+        return null;
     }
-    return msg.replace(/后才能查看在线简历/g, '后才能完成打招呼');
+    if (purpose === 'resume') {
+        return result;
+    }
+    return {
+        title: result.title,
+        message: result.message.replace(/后才能查看在线简历/g, '后才能完成打招呼'),
+    };
+}
+export async function describeBossPaywallPopupIfPresent(page, purpose = 'resume') {
+    const info = await inspectBossPaywallPopupIfPresent(page, purpose);
+    return info ? info.message : null;
+}
+export function createPaywallBlockedError(info, fallbackMessage) {
+    if (info) {
+        return new PaywallBlockedError(info.message, info.title ?? undefined);
+    }
+    return new PaywallBlockedError(fallbackMessage);
 }
 //# sourceMappingURL=boss_paywall_popup.js.map
