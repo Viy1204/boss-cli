@@ -9,15 +9,15 @@ export default function Footer() {
             <span className="text-teal-500 font-bold text-base">boss</span>
             <span className="text-white font-bold text-base">-cli</span>
           </div>
-          <p className="text-slate-500 text-xs">Boss直聘招聘自动化工具 · 开源 · GPL-3.0</p>
+          <p className="text-muted text-xs">Boss直聘招聘自动化工具 · 开源 · GPL-3.0</p>
         </div>
 
         <div className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-          <a href="/blog" className="text-slate-400 hover:text-white transition-colors">博客</a>
-          <a href="https://github.com/Viy1204/boss-cli" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">GitHub</a>
-          <a href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">NPM</a>
-          <a href="https://github.com/Viy1204/boss-cli/issues" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">Issues</a>
-          <a href="https://github.com/Viy1204/boss-cli/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-white transition-colors">许可证</a>
+          <a href="/blog" className="no-underline text-slate-400 hover:text-white transition-colors">博客</a>
+          <a href="https://github.com/Viy1204/boss-cli" target="_blank" rel="noopener noreferrer" className="no-underline text-slate-400 hover:text-white transition-colors">GitHub</a>
+          <a href="https://www.npmjs.com/package/@viyzhu/boss-cli-fork" target="_blank" rel="noopener noreferrer" className="no-underline text-slate-400 hover:text-white transition-colors">NPM</a>
+          <a href="https://github.com/Viy1204/boss-cli/issues" target="_blank" rel="noopener noreferrer" className="no-underline text-slate-400 hover:text-white transition-colors">Issues</a>
+          <a href="https://github.com/Viy1204/boss-cli/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="no-underline text-slate-400 hover:text-white transition-colors">许可证</a>
         </div>
       </div>
     </footer>

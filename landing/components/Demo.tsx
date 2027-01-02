@@ -52,7 +52,7 @@ export default function Demo() {
                   <span className="w-3 h-3 rounded-full bg-slate-700"></span>
                   <span className="w-3 h-3 rounded-full bg-slate-700"></span>
                 </div>
-                <span className="text-slate-500 text-xs ml-2">{ex.title}</span>
+                <span className="text-muted text-xs ml-2">{ex.title}</span>
               </div>
               <div className="p-4 font-mono text-sm space-y-1.5">
                 {ex.lines.map((line, j) => (
@@ -66,7 +66,7 @@ export default function Demo() {
                         ? 'text-white'
                         : (line as { highlight?: boolean }).highlight
                           ? 'text-teal-400'
-                          : 'text-slate-500'
+                          : 'text-muted'
                     }>
                       {line.text}
                     </span>

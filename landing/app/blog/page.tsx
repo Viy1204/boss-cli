@@ -33,16 +33,16 @@ export default function BlogIndexPage() {
         <p className="text-slate-400 mb-10">Boss直聘招聘自动化教程、HR 效率技巧与产品实践。</p>
 
         {posts.length === 0 ? (
-          <p className="text-slate-500">暂无文章。</p>
+          <p className="text-muted">暂无文章。</p>
         ) : (
           <ul className="space-y-4">
             {posts.map((post) => (
               <li key={post.slug}>
                 <Link
                   href={`/blog/${post.slug}`}
-                  className="block rounded-lg border border-slate-800 p-5 transition-colors hover:border-slate-700"
+                  className="no-underline block rounded-lg border border-slate-800 p-5 transition-colors hover:border-slate-700"
                 >
-                  {post.date ? <time className="text-xs text-slate-500">{post.date}</time> : null}
+                  {post.date ? <time className="text-xs text-muted">{post.date}</time> : null}
                   <h2 className="mt-2 text-xl font-semibold text-white">{post.title}</h2>
                   {post.description ? (
                     <p className="mt-2 text-sm leading-relaxed text-slate-400">{post.description}</p>

@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-action-primary: var(--color-teal-500);
+  --color-action-primary-hover: var(--color-teal-400);
+  --color-action-primary-fg: var(--color-slate-950);
+  --color-action-secondary: var(--color-slate-800);
+  --color-action-secondary-hover: var(--color-slate-700);
+  --color-action-secondary-fg: #ffffff;
+  --color-action-secondary-border: var(--color-slate-500);
+  --color-action-secondary-border-hover: var(--color-slate-400);
+  --color-muted: var(--color-slate-400);
+  --color-link-inline: var(--color-teal-400);
+  --color-link-inline-hover: var(--color-teal-300);
+  --color-focus-ring: var(--color-teal-300);
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -7,10 +22,6 @@ html {
 body {
   background-color: #0f172a;
   color: #e2e8f0;
-}
-
-a {
-  text-decoration: none;
 }
 
 .blog-prose {
