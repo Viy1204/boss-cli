@@ -29,7 +29,9 @@ function ensureInCandidateChat(page: Page, actionLabel: string): Promise<void> {
   return (async () => {
     const currentUrl = page.url();
     if (!isBossChatIndexUrl(currentUrl)) {
-      throw new Error('请先进入聊天列表页（/web/chat/index）并打开候选人聊天。');
+      throw new Error(
+        '请先进入聊天列表页（/web/chat/index）并打开候选人聊天。',
+      );
     }
     const inCandidateChat = await page.$('.base-info-single-container');
     if (!inCandidateChat) {
@@ -212,7 +214,8 @@ async function runExchangeWechat(page: Page): Promise<string> {
     buttonLabel: '换微信',
     tooltipKeyword: '交换微信',
     notFoundError: '未找到“换微信”按钮，当前页面可能不支持该操作。',
-    unavailableError: '当前“换微信”按钮不可用，请先确认会话状态是否满足交换条件。',
+    unavailableError:
+      '当前“换微信”按钮不可用，请先确认会话状态是否满足交换条件。',
     clickFailedError: '点击“换微信”失败，请确认当前会话是否仍处于可操作状态。',
     confirmFailedError: '已弹出交换微信确认框，但未点到「确定」按钮。',
     successMessage: '已点击「换微信」并在弹窗中确认。',
@@ -226,13 +229,18 @@ export async function runRequestAttachmentResume(page: Page): Promise<string> {
     notFoundError: '未找到「求简历」按钮，当前页面可能不支持该操作。',
     unavailableError:
       '当前「求简历」不可用。Boss 要求双方各至少发送一条消息后才可以向对方请求附件简历，请先与对方互发消息后再试。',
-    clickFailedError: '点击「求简历」失败，请确认当前会话是否仍处于可操作状态。',
+    clickFailedError:
+      '点击「求简历」失败，请确认当前会话是否仍处于可操作状态。',
     confirmFailedError: '已弹出求简历确认框，但未点到「确定」按钮。',
-    successMessage: '已点击「求简历」并在弹窗中确认（将发送默认话术「方便发一份你的简历过来吗？」）。',
+    successMessage:
+      '已点击「求简历」并在弹窗中确认（将发送默认话术「方便发一份你的简历过来吗？」）。',
   });
 }
 
-async function updateCandidateRemark(page: Page, remarkText: string): Promise<string> {
+async function updateCandidateRemark(
+  page: Page,
+  remarkText: string,
+): Promise<string> {
   const nextRemark = remarkText.trim();
   if (!nextRemark) {
     throw new Error('备注内容不能为空。');
@@ -262,7 +270,9 @@ async function updateCandidateRemark(page: Page, remarkText: string): Promise<st
     return !!wrap && isVisible(wrap);
   })()`)) as boolean;
   if (!openedMoreMenu) {
-    throw new Error('未找到右侧“更多”按钮（rightbar-more），无法打开备注菜单。');
+    throw new Error(
+      '未找到右侧“更多”按钮（rightbar-more），无法打开备注菜单。',
+    );
   }
 
   await sleepRandom(120, 300);
@@ -297,7 +307,9 @@ async function updateCandidateRemark(page: Page, remarkText: string): Promise<st
   const textareaSel =
     '.boss-dialog__wrapper.dialog-default-v2 .dialog-geek-remark textarea.input, ' +
     '.boss-popup__wrapper.dialog-default-v2 .dialog-geek-remark textarea.input';
-  const textarea = await page.waitForSelector(textareaSel, { timeout: 12_000 }).catch(() => null);
+  const textarea = await page
+    .waitForSelector(textareaSel, { timeout: 12_000 })
+    .catch(() => null);
   if (!textarea) {
     throw new Error('已点击“备注”，但未出现备注输入弹窗。');
   }
@@ -357,7 +369,10 @@ async function updateCandidateRemark(page: Page, remarkText: string): Promise<st
   return `已更新备注: ${nextRemark}`;
 }
 
-async function runIncomingResumeCardAction(page: Page, which: IncomingCardBtn): Promise<string> {
+async function runIncomingResumeCardAction(
+  page: Page,
+  which: IncomingCardBtn,
+): Promise<string> {
   await ensureInCandidateChat(page, '附件简历处理');
   await sleepRandom(200, 550);
 
@@ -404,7 +419,9 @@ async function runIncomingResumeCardAction(page: Page, which: IncomingCardBtn): 
     | { kind: 'not_found'; which: IncomingCardBtn };
 
   if (result.kind === 'not_found') {
-    throw new Error('未找到待处理的「对方发送附件简历」确认卡片（标题需含「附件简历」）。');
+    throw new Error(
+      '未找到待处理的「对方发送附件简历」确认卡片（标题需含「附件简历」）。',
+    );
   }
   if (result.kind === 'already_handled') {
     return result.which === 'agree'
@@ -431,7 +448,9 @@ async function captureOnlineResumeScreenshot(
   candidateLabel: string,
 ): Promise<{ path: string; detail?: string }> {
   // 最小化时 canvas 可能停止绘制，截图前需恢复渲染。
-  return withWindowVisible(page, () => captureOnlineResumeScreenshotVisible(page, candidateLabel));
+  return withWindowVisible(page, () =>
+    captureOnlineResumeScreenshotVisible(page, candidateLabel),
+  );
 }
 
 async function captureOnlineResumeScreenshotVisible(
@@ -453,7 +472,10 @@ async function captureOnlineResumeScreenshotVisible(
     throw new Error('未找到可用的在线简历入口（.resume-btn-online）。');
   }
 
-  const outcome = await waitForCResumeIframeOrPaywall(page, ONLINE_RESUME_IFRAME_WAIT_MAX_MS);
+  const outcome = await waitForCResumeIframeOrPaywall(
+    page,
+    ONLINE_RESUME_IFRAME_WAIT_MAX_MS,
+  );
   if (outcome !== 'iframe') {
     const paywall = await describeBossPaywallPopupIfPresent(page);
     await closeBossPaywallPopupIfPresent(page);
@@ -472,7 +494,11 @@ async function captureOnlineResumeScreenshotVisible(
   const fileName = `online-resume-${safeResumeScreenshotFileBase(candidateLabel)}-${Date.now()}.png`;
   const absPath = join(RESUME_SCREENSHOTS_DIR, fileName);
 
-  const capture = await captureCResumeIframeToFile(page, savedViewport, absPath);
+  const capture = await captureCResumeIframeToFile(
+    page,
+    savedViewport,
+    absPath,
+  );
   if (!capture.ok) {
     await closeCResumePanel(page);
     throw new Error(capture.detail ?? '在线简历 iframe 截图失败。');
@@ -503,10 +529,9 @@ export async function runChatActionOnCurrentConversation(
       await ensureInCandidateChat(page, '在线简历');
       const candidateLabel = await getCandidateLabelForResumeShot(page);
       const capture = await captureOnlineResumeScreenshot(page, candidateLabel);
-      const result = [
-        `在线简历截图文件：${capture.path}`,
-        capture.detail,
-      ].filter(Boolean).join('\n');
+      const result = [`在线简历截图文件：${capture.path}`, capture.detail]
+        .filter(Boolean)
+        .join('\n');
       if (!isResumeOcrEnabled()) {
         return result;
       }
@@ -515,7 +540,9 @@ export async function runChatActionOnCurrentConversation(
         return `${result}\n在线简历 OCR 正文：\n\n${ocr.text}`;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        throw new Error(`${result}\n在线简历截图成功，但 OCR 失败：${msg}`, { cause: e });
+        throw new Error(`${result}\n在线简历截图成功，但 OCR 失败：${msg}`, {
+          cause: e,
+        });
       }
     }
     case 'agree-resume':

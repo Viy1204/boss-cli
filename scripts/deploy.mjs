@@ -1,78 +1,88 @@
 #!/usr/bin/env node
-import fs from 'node:fs'
-import path from 'node:path'
-import { spawn } from 'node:child_process'
-import { Client } from 'ssh2'
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { Client } from 'ssh2';
 
 function parseEnvFile(filePath) {
   if (!fs.existsSync(filePath)) {
-    throw new Error(`file not found: ${filePath}`)
+    throw new Error(`file not found: ${filePath}`);
   }
-  const content = fs.readFileSync(filePath, 'utf8')
-  const env = {}
+  const content = fs.readFileSync(filePath, 'utf8');
+  const env = {};
   for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('#')) continue
-    const idx = line.indexOf('=')
-    if (idx <= 0) continue
-    const key = line.slice(0, idx).trim()
-    let value = line.slice(idx + 1).trim()
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const idx = line.indexOf('=');
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim();
+    let value = line.slice(idx + 1).trim();
     if (
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"))
     ) {
-      value = value.slice(1, -1)
+      value = value.slice(1, -1);
     }
-    env[key] = value
+    env[key] = value;
   }
-  return env
+  return env;
 }
 
 function run(command, args, options = {}) {
-  const { cwd, input, redactedArgs } = options
-  const printableArgs = redactedArgs || args
-  console.log(`> ${command} ${printableArgs.join(' ')}`)
+  const { cwd, input, redactedArgs } = options;
+  const printableArgs = redactedArgs || args;
+  console.log(`> ${command} ${printableArgs.join(' ')}`);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
       stdio: ['pipe', 'inherit', 'inherit'],
       shell: false,
-    })
-    child.on('error', reject)
+    });
+    child.on('error', reject);
     child.on('exit', (code) => {
-      if (code === 0) resolve()
-      else reject(new Error(`${command} exited with code ${code ?? 'unknown'}`))
-    })
+      if (code === 0) resolve();
+      else
+        reject(new Error(`${command} exited with code ${code ?? 'unknown'}`));
+    });
     if (input != null) {
-      child.stdin.write(input)
+      child.stdin.write(input);
     }
-    child.stdin.end()
-  })
+    child.stdin.end();
+  });
 }
 
 function shEscape(value) {
-  return `'${String(value).replace(/'/g, `'\\''`)}'`
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
 function parseRegistryLoginHost(registry) {
-  const host = String(registry || '').split('/')[0]?.trim()
-  if (host) return host
-  return 'docker.io'
+  const host = String(registry || '')
+    .split('/')[0]
+    ?.trim();
+  if (host) return host;
+  return 'docker.io';
 }
 
 function getArgValue(flag) {
-  const idx = process.argv.indexOf(flag)
-  if (idx === -1) return undefined
-  return process.argv[idx + 1]
+  const idx = process.argv.indexOf(flag);
+  if (idx === -1) return undefined;
+  return process.argv[idx + 1];
 }
 
 function hasFlag(flag) {
-  return process.argv.includes(flag)
+  return process.argv.includes(flag);
 }
 
 function isTruthy(value) {
-  const normalized = String(value ?? '').trim().toLowerCase()
-  return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on'
+  const normalized = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    normalized === '1' ||
+    normalized === 'true' ||
+    normalized === 'yes' ||
+    normalized === 'on'
+  );
 }
 
 function printHelp() {
@@ -88,16 +98,18 @@ Options:
   --no-image-update     Skip local build/login/push and remote pull
   --dry-run             Print commands only, do not execute
   --help                Show help
-`)
+`);
 }
 
 function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function isRetryableSshError(error) {
-  const message = String(error?.message || error || '')
-  return /handshake|ECONNRESET|ETIMEDOUT|EPIPE|ENOTCONN|Socket closed|Connection lost|connect/i.test(message)
+  const message = String(error?.message || error || '');
+  return /handshake|ECONNRESET|ETIMEDOUT|EPIPE|ENOTCONN|Socket closed|Connection lost|connect/i.test(
+    message,
+  );
 }
 
 function buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword }) {
@@ -105,11 +117,11 @@ function buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword }) {
     host: sshHost,
     port: sshPort,
     username: sshUser,
-  }
+  };
   if (sshPassword) {
-    connectOptions.password = sshPassword
+    connectOptions.password = sshPassword;
   }
-  return connectOptions
+  return connectOptions;
 }
 
 async function runRemoteBashOnce({
@@ -120,110 +132,129 @@ async function runRemoteBashOnce({
   remoteCommand,
 }) {
   return new Promise((resolve, reject) => {
-    const conn = new Client()
+    const conn = new Client();
     conn.on('ready', () => {
       conn.exec(`bash -lc ${shEscape(remoteCommand)}`, (err, stream) => {
         if (err) {
-          conn.end()
-          reject(err)
-          return
+          conn.end();
+          reject(err);
+          return;
         }
 
         stream.on('close', (code) => {
-          conn.end()
-          if (code === 0) resolve()
-          else reject(new Error(`remote command exited with code ${code ?? 'unknown'}`))
-        })
-        stream.stderr.on('data', (chunk) => process.stderr.write(chunk))
-        stream.on('data', (chunk) => process.stdout.write(chunk))
-        stream.end()
-      })
-    })
-    conn.on('error', reject)
-    conn.connect(buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword }))
-  })
+          conn.end();
+          if (code === 0) resolve();
+          else
+            reject(
+              new Error(`remote command exited with code ${code ?? 'unknown'}`),
+            );
+        });
+        stream.stderr.on('data', (chunk) => process.stderr.write(chunk));
+        stream.on('data', (chunk) => process.stdout.write(chunk));
+        stream.end();
+      });
+    });
+    conn.on('error', reject);
+    conn.connect(
+      buildSshConnectOptions({ sshHost, sshPort, sshUser, sshPassword }),
+    );
+  });
 }
 
 async function runRemoteBash(options) {
-  const maxAttempts = 5
+  const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await runRemoteBashOnce(options)
-      return
+      await runRemoteBashOnce(options);
+      return;
     } catch (error) {
       if (attempt >= maxAttempts || !isRetryableSshError(error)) {
-        throw error
+        throw error;
       }
-      const waitMs = attempt * 3000
+      const waitMs = attempt * 3000;
       console.warn(
         `SSH attempt ${attempt}/${maxAttempts} failed: ${error.message}. Retrying in ${waitMs / 1000}s...`,
-      )
-      await sleep(waitMs)
+      );
+      await sleep(waitMs);
     }
   }
 }
 
 async function main() {
   if (hasFlag('--help')) {
-    printHelp()
-    return
+    printHelp();
+    return;
   }
 
-  const dryRun = hasFlag('--dry-run')
-  const noImageUpdate = hasFlag('--no-image-update')
-  const repoRoot = process.cwd()
-  const configPath = path.resolve(repoRoot, getArgValue('--config') || '.env.deploy')
-  const landingRoot = path.resolve(repoRoot, 'landing')
-  const dockerfilePath = path.resolve(landingRoot, 'Dockerfile')
+  const dryRun = hasFlag('--dry-run');
+  const noImageUpdate = hasFlag('--no-image-update');
+  const repoRoot = process.cwd();
+  const configPath = path.resolve(
+    repoRoot,
+    getArgValue('--config') || '.env.deploy',
+  );
+  const landingRoot = path.resolve(repoRoot, 'landing');
+  const dockerfilePath = path.resolve(landingRoot, 'Dockerfile');
 
   if (!fs.existsSync(dockerfilePath)) {
-    throw new Error(`dockerfile not found: ${dockerfilePath}`)
+    throw new Error(`dockerfile not found: ${dockerfilePath}`);
   }
 
-  const deployEnv = parseEnvFile(configPath)
+  const deployEnv = parseEnvFile(configPath);
 
-  const registry = deployEnv.DOCKER_REGISTRY || ''
-  const dockerUsername = deployEnv.DOCKER_USERNAME || ''
-  const dockerPassword = deployEnv.DOCKER_PASSWORD || ''
-  const sshHost = deployEnv.SSH_HOST
-  const sshUser = deployEnv.SSH_USERNAME
-  const sshPassword = deployEnv.SSH_PASSWORD || ''
-  const sshPort = Number(deployEnv.SSH_PORT || '22')
+  const registry = deployEnv.DOCKER_REGISTRY || '';
+  const dockerUsername = deployEnv.DOCKER_USERNAME || '';
+  const dockerPassword = deployEnv.DOCKER_PASSWORD || '';
+  const sshHost = deployEnv.SSH_HOST;
+  const sshUser = deployEnv.SSH_USERNAME;
+  const sshPassword = deployEnv.SSH_PASSWORD || '';
+  const sshPort = Number(deployEnv.SSH_PORT || '22');
 
   if (!registry) {
-    throw new Error('DOCKER_REGISTRY is required in deploy config')
+    throw new Error('DOCKER_REGISTRY is required in deploy config');
   }
   if (!sshHost || !sshUser) {
-    throw new Error('SSH_HOST and SSH_USERNAME are required in deploy config')
+    throw new Error('SSH_HOST and SSH_USERNAME are required in deploy config');
   }
   if (!dockerUsername || !dockerPassword) {
-    throw new Error('DOCKER_USERNAME and DOCKER_PASSWORD are required in deploy config')
+    throw new Error(
+      'DOCKER_USERNAME and DOCKER_PASSWORD are required in deploy config',
+    );
   }
 
-  const imageName = getArgValue('--image') || deployEnv.DOCKER_IMAGE_NAME || 'boss-cli-landing'
+  const imageName =
+    getArgValue('--image') || deployEnv.DOCKER_IMAGE_NAME || 'boss-cli-landing';
   const imageTag =
     getArgValue('--tag') ||
     deployEnv.DEPLOY_TAG ||
     deployEnv.DOCKER_IMAGE_TAG ||
     (process.env.GITHUB_SHA ? process.env.GITHUB_SHA.slice(0, 7) : '') ||
-    'latest'
-  const containerName = getArgValue('--container') || deployEnv.DEPLOY_CONTAINER_NAME || 'boss-cli-landing'
+    'latest';
+  const containerName =
+    getArgValue('--container') ||
+    deployEnv.DEPLOY_CONTAINER_NAME ||
+    'boss-cli-landing';
   const frontendHostPort =
     getArgValue('--host-port') ||
     deployEnv.DEPLOY_PUBLISH_PORT ||
     deployEnv.REMOTE_FRONTEND_PORT ||
     deployEnv.REMOTE_HOST_PORT ||
-    '38522'
-  const containerTz = (deployEnv.DEPLOY_CONTAINER_TZ || '').trim()
-  const skipImageUpdate = noImageUpdate || isTruthy(deployEnv.DEPLOY_SKIP_IMAGE_UPDATE)
-  const dockerPlatform = (deployEnv.DEPLOY_DOCKER_PLATFORM || 'linux/amd64').trim()
+    '38522';
+  const containerTz = (deployEnv.DEPLOY_CONTAINER_TZ || '').trim();
+  const skipImageUpdate =
+    noImageUpdate || isTruthy(deployEnv.DEPLOY_SKIP_IMAGE_UPDATE);
+  const dockerPlatform = (
+    deployEnv.DEPLOY_DOCKER_PLATFORM || 'linux/amd64'
+  ).trim();
   const pullBaseImages =
-    hasFlag('--pull-base') || isTruthy(deployEnv.DEPLOY_DOCKER_PULL_BASE)
+    hasFlag('--pull-base') || isTruthy(deployEnv.DEPLOY_DOCKER_PULL_BASE);
 
-  const imageRef = `${registry.replace(/\/+$/, '')}/${imageName}:${imageTag}`
-  const registryLoginHost = parseRegistryLoginHost(registry)
-  const dockerPasswordB64 = Buffer.from(dockerPassword, 'utf8').toString('base64')
-  const tzFlag = containerTz ? `-e TZ=${shEscape(containerTz)}` : ''
+  const imageRef = `${registry.replace(/\/+$/, '')}/${imageName}:${imageTag}`;
+  const registryLoginHost = parseRegistryLoginHost(registry);
+  const dockerPasswordB64 = Buffer.from(dockerPassword, 'utf8').toString(
+    'base64',
+  );
+  const tzFlag = containerTz ? `-e TZ=${shEscape(containerTz)}` : '';
 
   const remoteImagePrepare = skipImageUpdate
     ? "echo 'skip image update: use existing remote image'"
@@ -232,7 +263,7 @@ async function main() {
         `printf '%s' "$REG_PASS" | docker login ${shEscape(registryLoginHost)} -u ${shEscape(dockerUsername)} --password-stdin`,
         'unset REG_PASS',
         `docker pull ${shEscape(imageRef)}`,
-      ].join(' && ')
+      ].join(' && ');
 
   const remoteCommand = [
     'set -e',
@@ -245,59 +276,95 @@ async function main() {
       `-p ${shEscape(`${frontendHostPort}:3000`)}`,
       tzFlag,
       shEscape(imageRef),
-    ].filter(Boolean).join(' '),
+    ]
+      .filter(Boolean)
+      .join(' '),
     `echo "[deploy] 容器已启动: ${containerName}"`,
-  ].join(' && ')
+  ].join(' && ');
 
-  console.log('Deploy plan:')
-  console.log('- mode: landing-only')
-  console.log(`- dockerfile: ${path.relative(repoRoot, dockerfilePath)}`)
-  console.log(`- image: ${imageRef}`)
-  console.log(`- remote: ${sshUser}@${sshHost}:${sshPort}`)
-  console.log(`- container: ${containerName}`)
-  console.log(`- ports: ${frontendHostPort}->3000`)
-  console.log(`- docker platform: ${dockerPlatform}`)
-  console.log(`- image update: ${skipImageUpdate ? 'disabled' : 'enabled'}`)
+  console.log('Deploy plan:');
+  console.log('- mode: landing-only');
+  console.log(`- dockerfile: ${path.relative(repoRoot, dockerfilePath)}`);
+  console.log(`- image: ${imageRef}`);
+  console.log(`- remote: ${sshUser}@${sshHost}:${sshPort}`);
+  console.log(`- container: ${containerName}`);
+  console.log(`- ports: ${frontendHostPort}->3000`);
+  console.log(`- docker platform: ${dockerPlatform}`);
+  console.log(`- image update: ${skipImageUpdate ? 'disabled' : 'enabled'}`);
   if (!skipImageUpdate) {
-    console.log(`- docker build base images: ${pullBaseImages ? 'pull from registry' : 'local only (--pull=false)'}`)
+    console.log(
+      `- docker build base images: ${pullBaseImages ? 'pull from registry' : 'local only (--pull=false)'}`,
+    );
   }
   if (dryRun) {
-    console.log('\n[dry-run] skip execution')
-    return
+    console.log('\n[dry-run] skip execution');
+    return;
   }
 
   if (!skipImageUpdate) {
-    console.log('\n[1/4] Building local docker image...')
+    console.log('\n[1/4] Building local docker image...');
     const buildArgs = pullBaseImages
-      ? ['build', '--platform', dockerPlatform, '--pull=true', '-f', dockerfilePath, '-t', imageRef, landingRoot]
-      : ['build', '--platform', dockerPlatform, '--pull=false', '-f', dockerfilePath, '-t', imageRef, landingRoot]
-    await run('docker', buildArgs, { cwd: repoRoot })
+      ? [
+          'build',
+          '--platform',
+          dockerPlatform,
+          '--pull=true',
+          '-f',
+          dockerfilePath,
+          '-t',
+          imageRef,
+          landingRoot,
+        ]
+      : [
+          'build',
+          '--platform',
+          dockerPlatform,
+          '--pull=false',
+          '-f',
+          dockerfilePath,
+          '-t',
+          imageRef,
+          landingRoot,
+        ];
+    await run('docker', buildArgs, { cwd: repoRoot });
 
-    console.log('\n[2/4] Logging in to registry...')
-    await run('docker', ['login', registryLoginHost, '-u', dockerUsername, '--password-stdin'], {
-      input: `${dockerPassword}\n`,
-      redactedArgs: ['login', registryLoginHost, '-u', dockerUsername, '--password-stdin'],
-    })
+    console.log('\n[2/4] Logging in to registry...');
+    await run(
+      'docker',
+      ['login', registryLoginHost, '-u', dockerUsername, '--password-stdin'],
+      {
+        input: `${dockerPassword}\n`,
+        redactedArgs: [
+          'login',
+          registryLoginHost,
+          '-u',
+          dockerUsername,
+          '--password-stdin',
+        ],
+      },
+    );
 
-    console.log('\n[3/4] Pushing image...')
-    await run('docker', ['push', imageRef], { cwd: repoRoot })
+    console.log('\n[3/4] Pushing image...');
+    await run('docker', ['push', imageRef], { cwd: repoRoot });
   } else {
-    console.log('\n[1-3/4] Image update disabled; skip local build/login/push.')
+    console.log(
+      '\n[1-3/4] Image update disabled; skip local build/login/push.',
+    );
   }
 
-  console.log('\n[4/4] SSH to server, pull image, and run container...')
+  console.log('\n[4/4] SSH to server, pull image, and run container...');
   await runRemoteBash({
     sshHost,
     sshPort,
     sshUser,
     sshPassword,
     remoteCommand,
-  })
+  });
 
-  console.log('\nDeploy completed.')
+  console.log('\nDeploy completed.');
 }
 
 main().catch((error) => {
-  console.error(`Deploy failed: ${error.message}`)
-  process.exit(1)
-})
+  console.error(`Deploy failed: ${error.message}`);
+  process.exit(1);
+});

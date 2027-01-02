@@ -35,7 +35,11 @@ export {
   ageTokenToLabel,
   defaultSearchCityFromEnv,
 } from './normal-search.js';
-export type { NormalSearchOptions, SearchExclusionFilterKey, SearchExclusionFilterSpec };
+export type {
+  NormalSearchOptions,
+  SearchExclusionFilterKey,
+  SearchExclusionFilterSpec,
+};
 export { runReload } from './reload.js';
 export { runFavorite, type FavoriteCommand } from './favorite.js';
 import { runRecommend } from './recommend.js';
@@ -55,7 +59,9 @@ export async function implLogin(): Promise<string> {
   return runLogin();
 }
 
-export async function implListCandidates(opts: ListCandidatesOptions = {}): Promise<string> {
+export async function implListCandidates(
+  opts: ListCandidatesOptions = {},
+): Promise<string> {
   return runGetCandidateList(opts);
 }
 
@@ -69,7 +75,9 @@ export async function implOpenChat(
   candidateName: string,
   exact: boolean,
 ): Promise<string> {
-  return withBossSessionPage(async (page) => runOpenCandidateChat(page, candidateName, exact));
+  return withBossSessionPage(async (page) =>
+    runOpenCandidateChat(page, candidateName, exact),
+  );
 }
 
 export async function implOpenChatByIndex(params: {
@@ -92,7 +100,9 @@ export async function implChatAction(params: {
   action: ChatPageAction;
   remark?: string;
 }): Promise<string> {
-  return withBossSessionPage(async (page) => runChatActionOnCurrentConversation(page, params));
+  return withBossSessionPage(async (page) =>
+    runChatActionOnCurrentConversation(page, params),
+  );
 }
 
 export async function implSendMessage(params: {
@@ -130,7 +140,9 @@ export async function implBossSearch(
   return runBossSearch(opts);
 }
 
-export async function implNormalSearch(opts: NormalSearchOptions = {}): Promise<string> {
+export async function implNormalSearch(
+  opts: NormalSearchOptions = {},
+): Promise<string> {
   return runNormalSearch(opts);
 }
 

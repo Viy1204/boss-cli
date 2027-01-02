@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import puppeteer, { type Browser, type CDPSession, type Page } from 'puppeteer-core';
+import puppeteer, {
+  type Browser,
+  type CDPSession,
+  type Page,
+} from 'puppeteer-core';
 import { BROWSER_USER_DATA_DIR, ensureAppDataLayout } from '../config.js';
 
 const CDP_WEBSOCKET_ENDPOINT_REGEX = /^DevTools listening on (ws:\/\/.*)$/;
@@ -27,15 +31,21 @@ export function clearSpawnedChromeProcessRef(): void {
 
 export function resolveHeadlessFromEnv(): boolean {
   const own = process.env.BOSS_BROWSER_HEADLESS?.trim().toLowerCase();
-  if (own === 'true' || own === '1' || own === 'yes' || own === 'y') return true;
-  if (own === 'false' || own === '0' || own === 'no' || own === 'n') return false;
+  if (own === 'true' || own === '1' || own === 'yes' || own === 'y')
+    return true;
+  if (own === 'false' || own === '0' || own === 'no' || own === 'n')
+    return false;
   const shared = process.env.RECRUIT_BROWSER_HIDDEN?.trim().toLowerCase();
-  if (shared === 'true' || shared === '1' || shared === 'yes' || shared === 'y') return true;
-  if (shared === 'false' || shared === '0' || shared === 'no' || shared === 'n') return false;
+  if (shared === 'true' || shared === '1' || shared === 'yes' || shared === 'y')
+    return true;
+  if (shared === 'false' || shared === '0' || shared === 'no' || shared === 'n')
+    return false;
   return false;
 }
 
-const LAUNCH_ARGS_HEADLESS_SCREEN = ['--screen-info={0,0 1920x1080 workAreaBottom=40}'] as const;
+const LAUNCH_ARGS_HEADLESS_SCREEN = [
+  '--screen-info={0,0 1920x1080 workAreaBottom=40}',
+] as const;
 
 export async function probeRemoteHeadless(
   port: number = REMOTE_DEBUGGING_PORT,
@@ -44,7 +54,9 @@ export async function probeRemoteHeadless(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctrl.signal });
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+      signal: ctrl.signal,
+    });
     if (!res.ok) return null;
     const data = (await res.json()) as { 'User-Agent'?: string };
     const ua = data['User-Agent'];
@@ -56,7 +68,9 @@ export async function probeRemoteHeadless(
   }
 }
 
-export async function closeRemoteBrowser(port: number = REMOTE_DEBUGGING_PORT): Promise<boolean> {
+export async function closeRemoteBrowser(
+  port: number = REMOTE_DEBUGGING_PORT,
+): Promise<boolean> {
   const wsUrl = await probeRemoteDebuggingWsEndpoint(port, 800);
   if (!wsUrl) return false;
   try {
@@ -95,7 +109,9 @@ function abortLaunch(proc: ChildProcess, cause: unknown): never {
     try {
       if (!proc.kill()) throw new Error('未能终止浏览器进程 ' + proc.pid);
     } catch (error) {
-      throw new AggregateError([cause, error], '浏览器启动和清理均失败', { cause });
+      throw new AggregateError([cause, error], '浏览器启动和清理均失败', {
+        cause,
+      });
     }
   }
   throw cause;
@@ -106,9 +122,13 @@ function waitForDevToolsWebSocketUrl(
   userDataDir: string,
   timeoutMs: number,
 ): Promise<string> {
-  const streams = [proc.stdout, proc.stderr].filter((s): s is NonNullable<typeof s> => s != null);
+  const streams = [proc.stdout, proc.stderr].filter(
+    (s): s is NonNullable<typeof s> => s != null,
+  );
   if (streams.length === 0) {
-    return Promise.reject(new Error('浏览器子进程无 stdout/stderr，无法获取 CDP 地址'));
+    return Promise.reject(
+      new Error('浏览器子进程无 stdout/stderr，无法获取 CDP 地址'),
+    );
   }
 
   return new Promise((resolve, reject) => {
@@ -121,7 +141,7 @@ function waitForDevToolsWebSocketUrl(
         try {
           rl.close();
         } catch (error) {
-          console.error("[boss-cli] 关闭浏览器启动日志流失败", error);
+          console.error('[boss-cli] 关闭浏览器启动日志流失败', error);
         }
       }
       rls.length = 0;
@@ -142,7 +162,9 @@ function waitForDevToolsWebSocketUrl(
 
     timer = setTimeout(() => {
       finish(() => {
-        reject(new Error(`等待 Chrome 输出 DevTools 地址超时（${timeoutMs}ms）`));
+        reject(
+          new Error(`等待 Chrome 输出 DevTools 地址超时（${timeoutMs}ms）`),
+        );
       });
     }, timeoutMs);
 
@@ -186,7 +208,10 @@ function waitForDevToolsWebSocketUrl(
 
 const execFileAsync = promisify(execFile);
 
-export function toWindowsCommandLine(exe: string, args: readonly string[]): string {
+export function toWindowsCommandLine(
+  exe: string,
+  args: readonly string[],
+): string {
   const quote = (s: string): string => {
     if (s.length > 0 && !/[\s"]/.test(s)) return s;
     let out = '"';
@@ -246,7 +271,9 @@ export async function spawnViaWmi(
   }
   const pid = Number.parseInt(stdout.trim(), 10);
   if (!Number.isFinite(pid) || pid <= 0) {
-    throw new Error(`WMI 已受理启动请求但未返回有效 PID（stdout: ${JSON.stringify(stdout)}）。`);
+    throw new Error(
+      `WMI 已受理启动请求但未返回有效 PID（stdout: ${JSON.stringify(stdout)}）。`,
+    );
   }
   return pid;
 }
@@ -294,7 +321,10 @@ async function waitForRemoteDebuggingWsEndpoint(
 ): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const wsUrl = await probeRemoteDebuggingWsEndpoint(REMOTE_DEBUGGING_PORT, 800);
+    const wsUrl = await probeRemoteDebuggingWsEndpoint(
+      REMOTE_DEBUGGING_PORT,
+      800,
+    );
     if (wsUrl) return wsUrl;
     if (!isProcessAlive(pid)) {
       throw new Error(
@@ -315,15 +345,25 @@ function findLocalChromiumExecutable(): string | undefined {
     const pf = process.env.PROGRAMFILES;
     const pf86 = process.env['PROGRAMFILES(X86)'];
     if (local) {
-      candidates.push(path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+      candidates.push(
+        path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      );
     }
     if (pf) {
-      candidates.push(path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'));
-      candidates.push(path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
+      candidates.push(
+        path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      );
+      candidates.push(
+        path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      );
     }
     if (pf86) {
-      candidates.push(path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'));
-      candidates.push(path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
+      candidates.push(
+        path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      );
+      candidates.push(
+        path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      );
     }
   } else if (process.platform === 'darwin') {
     candidates.push(
@@ -348,9 +388,7 @@ function findLocalChromiumExecutable(): string | undefined {
   return undefined;
 }
 
-export const LAUNCH_ARGS_LESS_AUTOMATION = [
-  '--disable-infobars',
-] as const;
+export const LAUNCH_ARGS_LESS_AUTOMATION = ['--disable-infobars'] as const;
 
 export const LAUNCH_ARGS_ALLOW_ALL_CORS = [
   '--disable-web-security',
@@ -363,11 +401,17 @@ export type ConnectBrowserOptions = {
   profileDirectory?: string;
   headless?: boolean;
   allowAllCors?: boolean;
-}
+};
 
 export function defaultViewportFromEnv(): { width: number; height: number } {
-  const w = Number.parseInt(process.env.BOSS_BROWSER_VIEWPORT_WIDTH?.trim() ?? '', 10);
-  const h = Number.parseInt(process.env.BOSS_BROWSER_VIEWPORT_HEIGHT?.trim() ?? '', 10);
+  const w = Number.parseInt(
+    process.env.BOSS_BROWSER_VIEWPORT_WIDTH?.trim() ?? '',
+    10,
+  );
+  const h = Number.parseInt(
+    process.env.BOSS_BROWSER_VIEWPORT_HEIGHT?.trim() ?? '',
+    10,
+  );
   return {
     width: Number.isFinite(w) && w > 0 ? w : 1280,
     height: Number.isFinite(h) && h > 0 ? h : 1200,
@@ -383,7 +427,9 @@ function launchViewportFromEnv(): { width: number; height: number } | null {
   return defaultViewportFromEnv();
 }
 
-export async function connectBrowser(options: ConnectBrowserOptions = {}): Promise<Browser> {
+export async function connectBrowser(
+  options: ConnectBrowserOptions = {},
+): Promise<Browser> {
   const executablePath =
     options.executablePath?.trim() ||
     process.env.CHROME_PATH?.trim() ||
@@ -398,7 +444,8 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
     options.userDataDir?.trim() || envUserData || BROWSER_USER_DATA_DIR;
 
   const profileDirectory =
-    options.profileDirectory?.trim() || process.env.BOSS_BROWSER_PROFILE_DIRECTORY?.trim();
+    options.profileDirectory?.trim() ||
+    process.env.BOSS_BROWSER_PROFILE_DIRECTORY?.trim();
 
   if (!executablePath) {
     throw new Error(
@@ -407,12 +454,16 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
   }
 
   const headless = options.headless ?? resolveHeadlessFromEnv();
-  const allowAllCors = options.allowAllCors ?? process.env.BOSS_BROWSER_ALLOW_ALL_CORS === 'true';
+  const allowAllCors =
+    options.allowAllCors ?? process.env.BOSS_BROWSER_ALLOW_ALL_CORS === 'true';
   const disableGpu = process.env.BOSS_BROWSER_DISABLE_GPU === 'true';
 
   clearSpawnedChromeProcessRef();
 
-  const existingWsUrl = await probeRemoteDebuggingWsEndpoint(REMOTE_DEBUGGING_PORT, 800);
+  const existingWsUrl = await probeRemoteDebuggingWsEndpoint(
+    REMOTE_DEBUGGING_PORT,
+    800,
+  );
   if (existingWsUrl) {
     return await puppeteer.connect({
       browserWSEndpoint: existingWsUrl,
@@ -420,7 +471,9 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
     });
   }
 
-  const disableWasm = process.env.BOSS_BROWSER_DISABLE_WASM === 'true' || process.env.BOSS_BROWSER_DISABLE_WASM === '1';
+  const disableWasm =
+    process.env.BOSS_BROWSER_DISABLE_WASM === 'true' ||
+    process.env.BOSS_BROWSER_DISABLE_WASM === '1';
   const userArgs = [
     ...LAUNCH_ARGS_LESS_AUTOMATION,
     '--hide-crash-restore-bubble',
@@ -438,7 +491,10 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
       headless,
       args: userArgs,
     })
-    .filter((a) => a !== '--enable-automation' && a !== 'about:blank' && a !== 'data:,');
+    .filter(
+      (a) =>
+        a !== '--enable-automation' && a !== 'about:blank' && a !== 'data:,',
+    );
 
   if (!chromeArgs.some((a) => a.startsWith('--remote-debugging-'))) {
     chromeArgs.push(`--remote-debugging-port=${REMOTE_DEBUGGING_PORT}`);
@@ -447,7 +503,9 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
   let breakawayPid: number | null = null;
   if (shouldBreakawayFromJob()) {
     try {
-      breakawayPid = await spawnViaWmi(toWindowsCommandLine(executablePath, chromeArgs));
+      breakawayPid = await spawnViaWmi(
+        toWindowsCommandLine(executablePath, chromeArgs),
+      );
     } catch (e) {
       warnBreakawayUnavailable(e);
     }
@@ -455,7 +513,11 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
 
   if (breakawayPid !== null) {
     // WMI 已创建进程，端口超时再启动会争用同一 profile。
-    const wsUrl = await waitForRemoteDebuggingWsEndpoint(breakawayPid, userDataDir, LAUNCH_READY_MS);
+    const wsUrl = await waitForRemoteDebuggingWsEndpoint(
+      breakawayPid,
+      userDataDir,
+      LAUNCH_READY_MS,
+    );
     return await puppeteer.connect({
       browserWSEndpoint: wsUrl,
       defaultViewport: launchViewportFromEnv(),
@@ -472,7 +534,11 @@ export async function connectBrowser(options: ConnectBrowserOptions = {}): Promi
 
   let wsUrl: string;
   try {
-    wsUrl = await waitForDevToolsWebSocketUrl(proc, userDataDir, LAUNCH_READY_MS);
+    wsUrl = await waitForDevToolsWebSocketUrl(
+      proc,
+      userDataDir,
+      LAUNCH_READY_MS,
+    );
   } catch (e) {
     abortLaunch(proc, e);
   }
@@ -500,15 +566,21 @@ export function resolveNoForegroundFromEnv(): boolean {
   return true;
 }
 
-export type BringToFrontOutcome = 'raised' | 'skipped-env' | 'skipped-minimized';
+export type BringToFrontOutcome =
+  'raised' | 'skipped-env' | 'skipped-minimized';
 
-export function decideBringToFront(windowState: string | undefined, noForeground: boolean): BringToFrontOutcome {
+export function decideBringToFront(
+  windowState: string | undefined,
+  noForeground: boolean,
+): BringToFrontOutcome {
   if (noForeground) return 'skipped-env';
   if (windowState === 'minimized') return 'skipped-minimized';
   return 'raised';
 }
 
-export async function bringToFrontUnlessMinimized(page: Page): Promise<BringToFrontOutcome> {
+export async function bringToFrontUnlessMinimized(
+  page: Page,
+): Promise<BringToFrontOutcome> {
   const noForeground = resolveNoForegroundFromEnv();
   let windowState: string | undefined;
   if (!noForeground) {
@@ -524,7 +596,10 @@ export async function bringToFrontUnlessMinimized(page: Page): Promise<BringToFr
   return outcome;
 }
 
-export async function withWindowVisible<T>(page: Page, fn: () => Promise<T>): Promise<T> {
+export async function withWindowVisible<T>(
+  page: Page,
+  fn: () => Promise<T>,
+): Promise<T> {
   const cdp = await page.createCDPSession();
   let windowId: number;
   let wasMinimized: boolean;
@@ -533,7 +608,10 @@ export async function withWindowVisible<T>(page: Page, fn: () => Promise<T>): Pr
     windowId = info.windowId;
     wasMinimized = info.bounds.windowState === 'minimized';
     if (wasMinimized) {
-      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      await cdp.send('Browser.setWindowBounds', {
+        windowId,
+        bounds: { windowState: 'normal' },
+      });
     }
   } catch (e) {
     await cdp.detach();
@@ -544,7 +622,10 @@ export async function withWindowVisible<T>(page: Page, fn: () => Promise<T>): Pr
   } finally {
     try {
       if (wasMinimized) {
-        await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+        await cdp.send('Browser.setWindowBounds', {
+          windowId,
+          bounds: { windowState: 'minimized' },
+        });
       }
     } finally {
       await cdp.detach();

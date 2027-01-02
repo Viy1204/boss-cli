@@ -7,21 +7,29 @@ import puppeteer from 'puppeteer-core';
 
 test('compiled CLI preview and dry-run share the second row', async () => {
   assert.equal(globalThis.bossVerifyGuard, true, 'run through verify.cjs');
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, headless: true, pipe: true });
+  const browser = await puppeteer.launch({
+    executablePath: process.env.CHROME_PATH,
+    headless: true,
+    pipe: true,
+  });
   try {
     const page = await browser.newPage();
     const url = 'https://www.zhipin.com/web/chat/search';
     const requests = [];
     await page.setOfflineMode(true);
     await page.setRequestInterception(true);
-    page.on('request', request => {
+    page.on('request', (request) => {
       requests.push(request.url());
-      if (request.url() !== url || requests.length !== 1) return void request.abort();
-      void request.respond({ status: 200, contentType: 'text/html; charset=utf-8',
-        body: '<!doctype html><link rel="icon" href="data:,"><iframe name="searchFrame" width="600" height="160"></iframe>' });
+      if (request.url() !== url || requests.length !== 1)
+        return void request.abort();
+      void request.respond({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: '<!doctype html><link rel="icon" href="data:,"><iframe name="searchFrame" width="600" height="160"></iframe>',
+      });
     });
     await page.goto(url);
-    const frame = page.frames().find(f => f.name() === 'searchFrame');
+    const frame = page.frames().find((f) => f.name() === 'searchFrame');
     await frame.setContent(`<input class="search-input"><span class="search-current-job">离线岗位</span>
       <script>
         top.actions = [];
@@ -55,22 +63,38 @@ test('compiled CLI preview and dry-run share the second row', async () => {
       </script>`);
 
     globalThis.offlinePage = page;
-    registerHooks({ resolve(specifier, context, next) {
-      if (specifier === '../common/boss_session_page.js' && /\/toolset\/(preview|greet)\.js$/.test(context.parentURL)) {
-        return { shortCircuit: true, url: 'data:text/javascript,export const withBossSessionPage = fn => fn(globalThis.offlinePage)' };
-      }
-      return next(specifier, context);
-    } });
+    registerHooks({
+      resolve(specifier, context, next) {
+        if (
+          specifier === '../common/boss_session_page.js' &&
+          /\/toolset\/(preview|greet)\.js$/.test(context.parentURL)
+        ) {
+          return {
+            shortCircuit: true,
+            url: 'data:text/javascript,export const withBossSessionPage = fn => fn(globalThis.offlinePage)',
+          };
+        }
+        return next(specifier, context);
+      },
+    });
     const { runCli } = await import('./dist/cli/cliRouter.js');
-    const { captureSearchPoolSnapshot } = await import('./dist/toolset/normal-search.js');
+    const { captureSearchPoolSnapshot } = await import(
+      './dist/toolset/normal-search.js'
+    );
     const { RESUME_SCREENSHOTS_DIR } = await import('./dist/config.js');
-    const [first, second] = await captureSearchPoolSnapshot(frame, ['fiction-1', 'fiction-2']);
+    const [first, second] = await captureSearchPoolSnapshot(frame, [
+      'fiction-1',
+      'fiction-2',
+    ]);
     assert.ok(second.snapshotRef && first.snapshotRef !== second.snapshotRef);
     const locator = ['--index', '2', '--snapshot-ref', second.snapshotRef];
     console.log('preview --index 2 --snapshot-ref <row-2>');
     await runCli(['preview', ...locator]);
     assert.equal(process.exitCode ?? 0, 0);
-    assert.deepEqual(await page.evaluate('window.actions'), ['preview-2', 'close']);
+    assert.deepEqual(await page.evaluate('window.actions'), [
+      'preview-2',
+      'close',
+    ]);
     const files = readdirSync(RESUME_SCREENSHOTS_DIR);
     assert.equal(files.length, 1);
     assert.match(files[0], /^preview-#2 .*\.png$/);
@@ -83,9 +107,17 @@ test('compiled CLI preview and dry-run share the second row', async () => {
     console.log('actions', actions.join(','));
     assert.deepEqual(actions, ['preview-2', 'close', 'contact-2', 'cancel']);
     assert.equal(process.exitCode ?? 0, 0);
-    assert.equal(await page.evaluate('document.querySelectorAll(".dialog-lib-resume,.common-job-list-dialog").length'), 0);
+    assert.equal(
+      await page.evaluate(
+        'document.querySelectorAll(".dialog-lib-resume,.common-job-list-dialog").length',
+      ),
+      0,
+    );
     assert.deepEqual(requests, [url]);
-    assert.deepEqual(readdirSync(join(process.env.HOME, '.recruit-browser')), []);
+    assert.deepEqual(
+      readdirSync(join(process.env.HOME, '.recruit-browser')),
+      [],
+    );
   } finally {
     await browser.close();
   }

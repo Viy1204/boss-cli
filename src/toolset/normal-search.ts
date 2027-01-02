@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { TimeoutError } from 'puppeteer-core';
-import type { ElementHandle, Frame, HTTPRequest, HTTPResponse, Page } from 'puppeteer-core';
+import type {
+  ElementHandle,
+  Frame,
+  HTTPRequest,
+  HTTPResponse,
+  Page,
+} from 'puppeteer-core';
 import { RESUME_PREVIEW_OPEN_GAP_MS, sleepRandom } from '../browser/index.js';
 import { withBossSessionPage } from '../common/boss_session_page.js';
 import {
@@ -67,7 +73,7 @@ export function parseRangeArg(raw: string): { min: string; max: string } {
     .trim()
     .split(/[-－~～]/)
     .map((s) => s.trim());
-  if (parts.length !== 2 || parts.some(part => !part)) {
+  if (parts.length !== 2 || parts.some((part) => !part)) {
     throw new Error(`区间要写成「下限-上限」两段，收到「${raw}」。`);
   }
   return { min: parts[0], max: parts[1] };
@@ -103,9 +109,13 @@ export function degreeSliderLabel(index: number): string {
 
 export function degreeTokenToIndex(token: string): number {
   const t = token.trim();
-  const i = DEGREE_SLIDER_LABELS.indexOf(t as (typeof DEGREE_SLIDER_LABELS)[number]);
+  const i = DEGREE_SLIDER_LABELS.indexOf(
+    t as (typeof DEGREE_SLIDER_LABELS)[number],
+  );
   if (i < 0) {
-    throw new Error(`学历区间只认：${DEGREE_SLIDER_LABELS.join('｜')}，收到「${token}」。`);
+    throw new Error(
+      `学历区间只认：${DEGREE_SLIDER_LABELS.join('｜')}，收到「${token}」。`,
+    );
   }
   return i + 1;
 }
@@ -120,7 +130,9 @@ export function expTokenToIndex(token: string): number {
   }
   const years = Number(t.replace(/年$/, ''));
   if (!Number.isInteger(years) || years < 1 || years > 10) {
-    throw new Error(`经验区间只认「应届」、1-10 的整数年、或「10+」，收到「${token}」。`);
+    throw new Error(
+      `经验区间只认「应届」、1-10 的整数年、或「10+」，收到「${token}」。`,
+    );
   }
   return years + 1;
 }
@@ -182,19 +194,29 @@ const VISIBLE_SEARCH_IFRAME_SCRIPT = `
 
 async function getSearchFrame(page: Page): Promise<Frame> {
   const token = randomUUID();
-  const binding = await page.evaluate(`(() => {
+  const binding = (await page.evaluate(`(() => {
     ${VISIBLE_SEARCH_IFRAME_SCRIPT}
     const doc = iframe?.contentDocument;
     if (!doc) throw new Error("当前搜索 iframe 文档尚未就绪。");
     doc.defaultView.__bossCliSearchFrameBinding = ${JSON.stringify(token)};
     return { name: iframe.name, url: doc.location.href };
-  })()`) as { name: string; url: string };
-  const matches = page.frames().filter(frame => frame.name() === binding.name && frame.url() === binding.url);
+  })()`)) as { name: string; url: string };
+  const matches = page
+    .frames()
+    .filter(
+      (frame) => frame.name() === binding.name && frame.url() === binding.url,
+    );
   const verified: Frame[] = [];
   for (const frame of matches) {
-    if (await frame.evaluate(`window.__bossCliSearchFrameBinding === ${JSON.stringify(token)}`)) verified.push(frame);
+    if (
+      await frame.evaluate(
+        `window.__bossCliSearchFrameBinding === ${JSON.stringify(token)}`,
+      )
+    )
+      verified.push(frame);
   }
-  if (verified.length !== 1) throw new Error('搜索 iframe 与读取 frame 不匹配；停止操作。');
+  if (verified.length !== 1)
+    throw new Error('搜索 iframe 与读取 frame 不匹配；停止操作。');
   return verified[0]!;
 }
 
@@ -231,17 +253,24 @@ export async function ensureInNormalSearchPage(page: Page): Promise<Frame> {
         return true;
       })()`);
       if (!clicked) throw new Error('侧栏搜索入口点击失败；停止操作。');
-      await page.waitForFunction('location.pathname === "/web/chat/search"', { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 });
+      await page.waitForFunction('location.pathname === "/web/chat/search"', {
+        timeout: SEARCH_FRAME_READY_TIMEOUT_MS,
+        polling: 100,
+      });
     }
     stage = '搜索表单与当前 iframe 就绪';
     return await settleNormalSearchFrame(page);
   } catch (error) {
     if (!(error instanceof TimeoutError)) throw error;
-    throw new Error(`search 初始化超时（阶段：${stage}；当前页面：${page.url()}）。${error.message}\n请先在浏览器中确认登录和验证状态，再显式执行 boss reload；主壳刷新成功后重新执行原 boss search 命令。`, { cause: error });
+    throw new Error(
+      `search 初始化超时（阶段：${stage}；当前页面：${page.url()}）。${error.message}\n请先在浏览器中确认登录和验证状态，再显式执行 boss reload；主壳刷新成功后重新执行原 boss search 命令。`,
+      { cause: error },
+    );
   }
 }
 
-export type SearchExclusionFilterKey = 'excludeViewed' | 'excludeColleagueExchange';
+export type SearchExclusionFilterKey =
+  'excludeViewed' | 'excludeColleagueExchange';
 export type SearchExclusionFilterSpec = {
   readonly key: SearchExclusionFilterKey;
   readonly flag: string;
@@ -275,12 +304,24 @@ export type ExpectedSearchState = {
 };
 const selectedSearchJobs = new WeakMap<Page, { label: string; id: string }>();
 
-export async function settleNormalSearchFrame(page: Page, expected: ExpectedSearchState = {}, phase: 'form' | 'results' = 'form'): Promise<Frame> {
-  if (!isBossChatSearchUrl(page.url())) throw new Error('搜索期间页面已离开 /web/chat/search；停止操作。');
-  await page.waitForFunction('!!document.querySelector(\'iframe[name="searchFrame"]\')', { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 });
-  await page.waitForNetworkIdle({ idleTime: 1000, timeout: SEARCH_FRAME_READY_TIMEOUT_MS });
+export async function settleNormalSearchFrame(
+  page: Page,
+  expected: ExpectedSearchState = {},
+  phase: 'form' | 'results' = 'form',
+): Promise<Frame> {
+  if (!isBossChatSearchUrl(page.url()))
+    throw new Error('搜索期间页面已离开 /web/chat/search；停止操作。');
+  await page.waitForFunction(
+    '!!document.querySelector(\'iframe[name="searchFrame"]\')',
+    { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 },
+  );
+  await page.waitForNetworkIdle({
+    idleTime: 1000,
+    timeout: SEARCH_FRAME_READY_TIMEOUT_MS,
+  });
   const token = randomUUID();
-  await page.waitForFunction(`(() => {
+  await page.waitForFunction(
+    `(() => {
     if (location.pathname !== "/web/chat/search") throw new Error("搜索期间页面已离开搜索页；停止操作。");
     ${VISIBLE_SEARCH_IFRAME_SCRIPT}
     const doc = iframe?.contentDocument;
@@ -320,53 +361,95 @@ export async function settleNormalSearchFrame(page: Page, expected: ExpectedSear
       }
       return Date.now() - previous.since >= 500;
     })();
-  })()`, { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 });
-  if (!isBossChatSearchUrl(page.url())) throw new Error('搜索期间页面已离开 /web/chat/search；停止操作。');
+  })()`,
+    { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 },
+  );
+  if (!isBossChatSearchUrl(page.url()))
+    throw new Error('搜索期间页面已离开 /web/chat/search；停止操作。');
   const frame = await getSearchFrame(page);
   const stillBound = await page.evaluate(`(() => {
     ${VISIBLE_SEARCH_IFRAME_SCRIPT}
     return iframe?.contentDocument === window.__bossCliSearchSettling?.doc;
   })()`);
-  if (!stillBound || await getSearchFrame(page) !== frame) throw new Error('搜索结果 frame 已重建；请重新执行 boss search。');
+  if (!stillBound || (await getSearchFrame(page)) !== frame)
+    throw new Error('搜索结果 frame 已重建；请重新执行 boss search。');
   return frame;
 }
 
-export async function assertNormalSearchPageReadyForPreview(page: Page): Promise<Frame> {
+export async function assertNormalSearchPageReadyForPreview(
+  page: Page,
+): Promise<Frame> {
   if (!isBossChatSearchUrl(page.url())) {
-    throw new Error('当前不在常规搜索页（/web/chat/search），请先通过 boss search 进入。');
+    throw new Error(
+      '当前不在常规搜索页（/web/chat/search），请先通过 boss search 进入。',
+    );
   }
   const frame = await getSearchFrame(page);
   await ensureSearchFrameReady(frame);
   return frame;
 }
 
-export async function runKeywordSearch(page: Page, frame: Frame, keyword: string, expected: ExpectedSearchState): Promise<{ frame: Frame; candidateIds: string[] }> {
+export async function runKeywordSearch(
+  page: Page,
+  frame: Frame,
+  keyword: string,
+  expected: ExpectedSearchState,
+): Promise<{ frame: Frame; candidateIds: string[] }> {
   const selected = selectedSearchJobs.get(page);
-  const jobId = expected.job === '不限职位' ? '' : selected && selected.label === expected.job ? selected.id : undefined;
-  if (jobId === undefined) throw new Error('缺少当前已选岗位与请求 jobId 的绑定证据；停止关键词搜索。');
+  const jobId =
+    expected.job === '不限职位'
+      ? ''
+      : selected && selected.label === expected.job
+        ? selected.id
+        : undefined;
+  if (jobId === undefined)
+    throw new Error(
+      '缺少当前已选岗位与请求 jobId 的绑定证据；停止关键词搜索。',
+    );
   const pending = new Set<HTTPRequest>();
   let resolveResult!: (value: HTTPResponse) => void;
   let rejectResult!: (error: Error) => void;
-  const result = new Promise<HTTPResponse>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
+  const result = new Promise<HTTPResponse>((resolve, reject) => {
+    resolveResult = resolve;
+    rejectResult = reject;
+  });
   const started = (request: HTTPRequest) => {
     const url = new URL(request.url());
     const exclusionsMatch = SEARCH_EXCLUSION_FILTERS.every((spec) => {
       if (expected[spec.key]) {
         return url.searchParams.get(spec.queryParam) === '1';
       }
-      return !url.searchParams.has(spec.queryParam) || url.searchParams.get(spec.queryParam) === '0';
+      return (
+        !url.searchParams.has(spec.queryParam) ||
+        url.searchParams.get(spec.queryParam) === '0'
+      );
     });
-    if (request.frame() === frame && url.origin === 'https://www.zhipin.com' &&
-        url.pathname === '/wapi/zpitem/web/boss/search/geeks.json' &&
-        url.searchParams.get('keywords') === keyword && url.searchParams.get('jobId') === jobId &&
-        url.searchParams.get('page') === '1' && exclusionsMatch) pending.add(request);
+    if (
+      request.frame() === frame &&
+      url.origin === 'https://www.zhipin.com' &&
+      url.pathname === '/wapi/zpitem/web/boss/search/geeks.json' &&
+      url.searchParams.get('keywords') === keyword &&
+      url.searchParams.get('jobId') === jobId &&
+      url.searchParams.get('page') === '1' &&
+      exclusionsMatch
+    )
+      pending.add(request);
   };
-  const responded = (response: HTTPResponse) => { if (pending.has(response.request())) resolveResult(response); };
+  const responded = (response: HTTPResponse) => {
+    if (pending.has(response.request())) resolveResult(response);
+  };
   page.on('request', started);
   page.on('response', responded);
-  const timeout = setTimeout(() => rejectResult(new Error('没有等到与本次关键词及岗位绑定的结果响应；停止搜索。')), SEARCH_FRAME_READY_TIMEOUT_MS);
+  const timeout = setTimeout(
+    () =>
+      rejectResult(
+        new Error('没有等到与本次关键词及岗位绑定的结果响应；停止搜索。'),
+      ),
+    SEARCH_FRAME_READY_TIMEOUT_MS,
+  );
   try {
-    const [dispatched, response] = await Promise.all([frame.evaluate(`(() => {
+    const [dispatched, response] = await Promise.all([
+      frame.evaluate(`(() => {
       const input = document.querySelector(".search-input");
       if (!(input instanceof HTMLInputElement)) throw new Error("未找到搜索关键词输入框。");
       input.focus(); input.value = ${JSON.stringify(keyword)};
@@ -376,19 +459,35 @@ export async function runKeywordSearch(page: Page, frame: Frame, keyword: string
         key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true,
       })));
       return true;
-    })()`), result]);
+    })()`),
+      result,
+    ]);
     if (!dispatched) throw new Error('搜索关键词事件未触发；停止搜索。');
-    if (response.status() < 200 || response.status() >= 300) throw new Error(`搜索结果 HTTP ${response.status()}；停止搜索。`);
+    if (response.status() < 200 || response.status() >= 300)
+      throw new Error(`搜索结果 HTTP ${response.status()}；停止搜索。`);
     const payload = await response.json();
-    if (payload?.code !== 0 || !Array.isArray(payload?.zpData?.geeks) || payload.zpData.page !== 1) {
-      throw new Error(`搜索结果业务状态或数据结构异常（code=${payload?.code}）；停止搜索。`);
+    if (
+      payload?.code !== 0 ||
+      !Array.isArray(payload?.zpData?.geeks) ||
+      payload.zpData.page !== 1
+    ) {
+      throw new Error(
+        `搜索结果业务状态或数据结构异常（code=${payload?.code}）；停止搜索。`,
+      );
     }
-    const ids = payload.zpData.geeks.map((geek: { geekCard?: { encryptGeekId?: unknown } }) => geek?.geekCard?.encryptGeekId);
-    if (ids.some((id: unknown) => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) {
+    const ids = payload.zpData.geeks.map(
+      (geek: { geekCard?: { encryptGeekId?: unknown } }) =>
+        geek?.geekCard?.encryptGeekId,
+    );
+    if (
+      ids.some((id: unknown) => typeof id !== 'string' || !id.trim()) ||
+      new Set(ids).size !== ids.length
+    ) {
       throw new Error('结果响应缺少唯一候选人ID；停止搜索。');
     }
     try {
-      await page.waitForFunction(`(() => {
+      await page.waitForFunction(
+        `(() => {
         if (location.pathname !== "/web/chat/search") throw new Error("搜索期间页面已离开搜索页。");
         ${VISIBLE_SEARCH_IFRAME_SCRIPT}
         const doc = iframe?.contentDocument;
@@ -396,17 +495,28 @@ export async function runKeywordSearch(page: Page, frame: Frame, keyword: string
         const expectedIds = ${JSON.stringify(ids)};
         const actualIds = Array.from(doc.querySelectorAll(".geek-info-card")).map(card => card.__vue__?.$props?.geek?.geekCard?.encryptGeekId);
         return actualIds.length === expectedIds.length && actualIds.every((id, i) => id === expectedIds[i]);
-      })()`, { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 });
+      })()`,
+        { timeout: SEARCH_FRAME_READY_TIMEOUT_MS, polling: 100 },
+      );
     } catch (error) {
-      throw new Error(`本次搜索结果候选人ID未应用到当前列表：${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(
+        `本次搜索结果候选人ID未应用到当前列表：${error instanceof Error ? error.message : String(error)}`,
+      );
     }
-    const resultFrame = await settleNormalSearchFrame(page, { ...expected, keyword }, 'results');
+    const resultFrame = await settleNormalSearchFrame(
+      page,
+      { ...expected, keyword },
+      'results',
+    );
     const applied = await resultFrame.evaluate(`(() => {
       const expectedIds = ${JSON.stringify(ids)};
       const actualIds = Array.from(document.querySelectorAll(".geek-info-card")).map(card => card.__vue__?.$props?.geek?.geekCard?.encryptGeekId);
       return actualIds.length === expectedIds.length && actualIds.every((id, i) => id === expectedIds[i]);
     })()`);
-    if (!applied) throw new Error('当前搜索列表候选人ID与本次结果响应不一致；未创建搜索快照。');
+    if (!applied)
+      throw new Error(
+        '当前搜索列表候选人ID与本次结果响应不一致；未创建搜索快照。',
+      );
     return { frame: resultFrame, candidateIds: ids };
   } finally {
     clearTimeout(timeout);
@@ -427,12 +537,18 @@ async function readCurrentSearchJob(frame: Frame): Promise<string> {
   )) as string;
 }
 
-export async function readNormalSearchSelectedJobLabel(frame: Frame): Promise<string> {
+export async function readNormalSearchSelectedJobLabel(
+  frame: Frame,
+): Promise<string> {
   const label = await readCurrentSearchJob(frame);
   return label || '默认';
 }
 
-export async function selectNormalSearchJob(frame: Frame, keyword: string, page?: Page): Promise<string> {
+export async function selectNormalSearchJob(
+  frame: Frame,
+  keyword: string,
+  page?: Page,
+): Promise<string> {
   const kw = keyword.trim();
   if (!kw) {
     return readNormalSearchSelectedJobLabel(frame);
@@ -451,7 +567,11 @@ export async function selectNormalSearchJob(frame: Frame, keyword: string, page?
   let selectedId: string | undefined;
   const recordJob = (request: HTTPRequest) => {
     const url = new URL(request.url());
-    if (request.frame() === frame && url.origin === 'https://www.zhipin.com' && url.pathname === '/wapi/zpitem/web/boss/search/getFilterConditions.json') {
+    if (
+      request.frame() === frame &&
+      url.origin === 'https://www.zhipin.com' &&
+      url.pathname === '/wapi/zpitem/web/boss/search/getFilterConditions.json'
+    ) {
       const id = url.searchParams.get('encryptJobId');
       if (id) selectedId = id;
     }
@@ -473,43 +593,67 @@ export async function selectNormalSearchJob(frame: Frame, keyword: string, page?
       target.scrollIntoView({ block: "center", inline: "nearest" });
       target.click();
       return { ok: true, label };
-    })()`)) as { ok: boolean; label?: string; reason?: string; available?: string[] };
+    })()`)) as {
+      ok: boolean;
+      label?: string;
+      reason?: string;
+      available?: string[];
+    };
 
     if (!picked.ok) {
-      if (picked.reason === 'ambiguous') throw new Error(`岗位关键词命中多人选项，请使用完整职位名称：${(picked.available ?? []).join('｜')}`);
+      if (picked.reason === 'ambiguous')
+        throw new Error(
+          `岗位关键词命中多人选项，请使用完整职位名称：${(picked.available ?? []).join('｜')}`,
+        );
       if (picked.reason === 'not_found') {
         const avail = (picked.available ?? []).join('｜');
-        throw new Error(`未找到匹配岗位“${kw}”。可选岗位：${avail || '（空）'}`);
+        throw new Error(
+          `未找到匹配岗位“${kw}”。可选岗位：${avail || '（空）'}`,
+        );
       }
       throw new Error('未找到常规搜索岗位下拉选项（.job-name）。');
     }
 
     const label = picked.label ?? kw;
-    const selectedFrame = page ? await settleNormalSearchFrame(page, { job: label }) : frame;
+    const selectedFrame = page
+      ? await settleNormalSearchFrame(page, { job: label })
+      : frame;
     await waitForSelectedSearchJob(selectedFrame, label);
 
     await sleepRandom(JOB_SWITCH_SETTLE_MS.min, JOB_SWITCH_SETTLE_MS.max);
     if (page) {
-      if (!selectedId) throw new Error('已选岗位缺少 getFilterConditions 请求绑定；停止搜索。');
+      if (!selectedId)
+        throw new Error(
+          '已选岗位缺少 getFilterConditions 请求绑定；停止搜索。',
+        );
       selectedSearchJobs.set(page, { label, id: selectedId });
     }
     return label;
   } finally {
     page?.off('request', recordJob);
   }
-
 }
 
-async function waitForSelectedSearchJob(frame: Frame, label: string): Promise<void> {
-  await frame.waitForFunction(`(() => {
+async function waitForSelectedSearchJob(
+  frame: Frame,
+  label: string,
+): Promise<void> {
+  await frame.waitForFunction(
+    `(() => {
     const norm = v => (v ?? "").replace(/\\s+/g, " ").trim();
     return norm(document.querySelector(".search-current-job")?.textContent) === ${JSON.stringify(label)};
-  })()`, { timeout: 8_000, polling: 100 });
+  })()`,
+    { timeout: 8_000, polling: 100 },
+  );
   const actual = await readCurrentSearchJob(frame);
-  if (actual !== label) throw new Error(`搜索岗位未生效：期望「${label}」，实际「${actual}」。`);
+  if (actual !== label)
+    throw new Error(`搜索岗位未生效：期望「${label}」，实际「${actual}」。`);
 }
 
-export async function selectNormalSearchAnyJob(frame: Frame, page?: Page): Promise<string> {
+export async function selectNormalSearchAnyJob(
+  frame: Frame,
+  page?: Page,
+): Promise<string> {
   const current = await readCurrentSearchJob(frame);
   if (current === '不限职位') {
     return current;
@@ -534,18 +678,28 @@ export async function selectNormalSearchAnyJob(frame: Frame, page?: Page): Promi
   })()`)) as boolean;
 
   if (!ok) {
-    throw new Error('未找到岗位下拉里的「不限职位」项（li[ka="search_select_job"]）。');
+    throw new Error(
+      '未找到岗位下拉里的「不限职位」项（li[ka="search_select_job"]）。',
+    );
   }
   await sleepRandom(JOB_SWITCH_SETTLE_MS.min, JOB_SWITCH_SETTLE_MS.max);
-  const selectedFrame = page ? await settleNormalSearchFrame(page, { job: '不限职位' }) : frame;
+  const selectedFrame = page
+    ? await settleNormalSearchFrame(page, { job: '不限职位' })
+    : frame;
   await waitForSelectedSearchJob(selectedFrame, '不限职位');
   return '不限职位';
 }
 
-export async function prepareNormalSearchJob(page: Page, frame: Frame, keyword: string): Promise<{ frame: Frame; label: string }> {
+export async function prepareNormalSearchJob(
+  page: Page,
+  frame: Frame,
+  keyword: string,
+): Promise<{ frame: Frame; label: string }> {
   await selectNormalSearchAnyJob(frame, page);
   let current = await settleNormalSearchFrame(page, { job: '不限职位' });
-  const label = keyword ? await selectNormalSearchJob(current, keyword, page) : '不限职位';
+  const label = keyword
+    ? await selectNormalSearchJob(current, keyword, page)
+    : '不限职位';
   current = await settleNormalSearchFrame(page, { job: label });
   return { frame: current, label };
 }
@@ -559,7 +713,10 @@ async function readSelectedCity(frame: Frame): Promise<string> {
   })()`)) as string;
 }
 
-export async function selectNormalSearchCity(frame: Frame, city: string): Promise<string> {
+export async function selectNormalSearchCity(
+  frame: Frame,
+  city: string,
+): Promise<string> {
   const target = city.trim();
   if (!target) {
     return readSelectedCity(frame);
@@ -618,7 +775,13 @@ export async function selectNormalSearchCity(frame: Frame, city: string): Promis
       exact.click();
       return { ok: true, label, exact: true };
     })()`,
-  )) as { ok: boolean; label?: string; exact?: boolean; reason?: string; options?: string[] };
+  )) as {
+    ok: boolean;
+    label?: string;
+    exact?: boolean;
+    reason?: string;
+    options?: string[];
+  };
 
   if (!picked.ok) {
     if (picked.reason === 'no_exact') {
@@ -626,7 +789,9 @@ export async function selectNormalSearchCity(frame: Frame, city: string): Promis
         `城市「${target}」没有完全匹配项，已中止以免选错。候选：${(picked.options ?? []).join('｜')}`,
       );
     }
-    throw new Error(`城市「${target}」查无此项，换个写法试试（如「深圳」而不是「深圳市」）。`);
+    throw new Error(
+      `城市「${target}」查无此项，换个写法试试（如「深圳」而不是「深圳市」）。`,
+    );
   }
   await sleepRandom(CITY_SETTLE_MS.min, CITY_SETTLE_MS.max);
   return picked.label ?? target;
@@ -682,19 +847,32 @@ async function evalWithPanelRetry<T extends { ok: boolean; reason?: string }>(
   }
 }
 
-export async function selectNormalSearchDegree(frame: Frame, degree: string): Promise<string> {
+export async function selectNormalSearchDegree(
+  frame: Frame,
+  degree: string,
+): Promise<string> {
   const target = degree.trim();
   if (!target) {
     return '';
   }
-  const picked = await clickFilterItem(frame, '.degree-ui', '.degree-item', target, {
-    skipIfActive: true,
-  });
+  const picked = await clickFilterItem(
+    frame,
+    '.degree-ui',
+    '.degree-item',
+    target,
+    {
+      skipIfActive: true,
+    },
+  );
   if (!picked.ok) {
     if (picked.reason === 'not_found') {
-      throw new Error(`学历要求没有「${target}」这一项。可选：${(picked.options ?? []).join('｜')}`);
+      throw new Error(
+        `学历要求没有「${target}」这一项。可选：${(picked.options ?? []).join('｜')}`,
+      );
     }
-    throw new Error(`未找到学历要求控件（.degree-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到学历要求控件（.degree-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
   if (!picked.already) {
     await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
@@ -708,7 +886,9 @@ async function readSelectedExp(frame: Frame): Promise<string> {
     return preset;
   }
   const range = await readSliderRange(frame, EXP_SLIDER);
-  return range ? `${expSliderLabel(range.min)}-${expSliderLabel(range.max)}（自定义）` : '';
+  return range
+    ? `${expSliderLabel(range.min)}-${expSliderLabel(range.max)}（自定义）`
+    : '';
 }
 
 async function readSelectedAge(frame: Frame): Promise<string> {
@@ -720,19 +900,32 @@ async function readSelectedAge(frame: Frame): Promise<string> {
   return range ? `${range.min}-${range.max}（自定义）` : '';
 }
 
-export async function selectNormalSearchExp(frame: Frame, exp: string): Promise<string> {
+export async function selectNormalSearchExp(
+  frame: Frame,
+  exp: string,
+): Promise<string> {
   const target = exp.trim();
   if (!target) {
     return '';
   }
-  const picked = await clickFilterItem(frame, '.exp-list-ui', '.exp-item', target, {
-    skipIfActive: true,
-  });
+  const picked = await clickFilterItem(
+    frame,
+    '.exp-list-ui',
+    '.exp-item',
+    target,
+    {
+      skipIfActive: true,
+    },
+  );
   if (!picked.ok) {
     if (picked.reason === 'not_found') {
-      throw new Error(`经验要求没有「${target}」这一项。可选：${(picked.options ?? []).join('｜')}`);
+      throw new Error(
+        `经验要求没有「${target}」这一项。可选：${(picked.options ?? []).join('｜')}`,
+      );
     }
-    throw new Error(`未找到经验要求控件（.exp-list-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到经验要求控件（.exp-list-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
   if (!picked.already) {
     await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
@@ -740,19 +933,32 @@ export async function selectNormalSearchExp(frame: Frame, exp: string): Promise<
   return picked.label ?? target;
 }
 
-export async function selectNormalSearchAge(frame: Frame, age: string): Promise<string> {
+export async function selectNormalSearchAge(
+  frame: Frame,
+  age: string,
+): Promise<string> {
   const target = age.trim();
   if (!target) {
     return '';
   }
-  const picked = await clickFilterItem(frame, '.age-list-ui', '.age-item', target, {
-    skipIfActive: true,
-  });
+  const picked = await clickFilterItem(
+    frame,
+    '.age-list-ui',
+    '.age-item',
+    target,
+    {
+      skipIfActive: true,
+    },
+  );
   if (!picked.ok) {
     if (picked.reason === 'not_found') {
-      throw new Error(`年龄要求没有「${target}」这一项。可选：${(picked.options ?? []).join('｜')}`);
+      throw new Error(
+        `年龄要求没有「${target}」这一项。可选：${(picked.options ?? []).join('｜')}`,
+      );
     }
-    throw new Error(`未找到年龄要求控件（.age-list-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到年龄要求控件（.age-list-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
   if (!picked.already) {
     await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
@@ -828,7 +1034,9 @@ async function dragOneHandle(
     const handles = await frame.$$(`${spec.wrap} .ui-slider-button-wrap`);
     const box = await handles[handleIndex]?.boundingBox();
     if (!box) {
-      throw new Error(`未找到${spec.name}滑块的拖动手柄（.ui-slider-button-wrap）。`);
+      throw new Error(
+        `未找到${spec.name}滑块的拖动手柄（.ui-slider-button-wrap）。`,
+      );
     }
     const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const landed = await readSliderIndices(frame, spec);
@@ -883,7 +1091,13 @@ export async function selectNormalSearchExpRange(
   minToken: string,
   maxToken: string,
 ): Promise<string> {
-  return setSliderRange(page, frame, EXP_SLIDER, expTokenToIndex(minToken), expTokenToIndex(maxToken));
+  return setSliderRange(
+    page,
+    frame,
+    EXP_SLIDER,
+    expTokenToIndex(minToken),
+    expTokenToIndex(maxToken),
+  );
 }
 
 export async function selectNormalSearchDegreeRange(
@@ -918,7 +1132,9 @@ async function setSliderRange(
   return `${spec.label(minIndex)}-${spec.label(maxIndex)}`;
 }
 
-async function readAgeCustomRange(frame: Frame): Promise<{ min: string; max: string } | null> {
+async function readAgeCustomRange(
+  frame: Frame,
+): Promise<{ min: string; max: string } | null> {
   const raw = (await frame.evaluate(`(() => {
     const box = document.querySelector(".age-custom");
     if (!box || getComputedStyle(box).display === "none") return null;
@@ -964,7 +1180,9 @@ export async function selectNormalSearchAgeRange(
     })()`,
   );
   if (!opened.ok) {
-    throw new Error(`未找到年龄的「自定义」入口（.age-list-ui .custom），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到年龄的「自定义」入口（.age-list-ui .custom），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
   await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
 
@@ -980,7 +1198,11 @@ export async function selectNormalSearchAgeRange(
   return `${minLabel}-${maxLabel}`;
 }
 
-async function pickAgeCustomDropdown(frame: Frame, index: 0 | 1, label: string): Promise<void> {
+async function pickAgeCustomDropdown(
+  frame: Frame,
+  index: 0 | 1,
+  label: string,
+): Promise<void> {
   const opened = await evalWithPanelRetry<{ ok: boolean; reason?: string }>(
     frame,
     `(() => {
@@ -1019,16 +1241,28 @@ async function pickAgeCustomDropdown(frame: Frame, index: 0 | 1, label: string):
   await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
 }
 
-export async function selectNormalSearchSchools(frame: Frame, labels: string[]): Promise<string[]> {
+export async function selectNormalSearchSchools(
+  frame: Frame,
+  labels: string[],
+): Promise<string[]> {
   const wanted = labels.map((s) => s.trim()).filter(Boolean);
   const done: string[] = [];
   for (const label of wanted) {
-    const picked = await clickFilterItem(frame, '.school-ui', '.checkbox-text', label);
+    const picked = await clickFilterItem(
+      frame,
+      '.school-ui',
+      '.checkbox-text',
+      label,
+    );
     if (!picked.ok) {
       if (picked.reason === 'not_found') {
-        throw new Error(`院校要求没有「${label}」这一项。可选：${(picked.options ?? []).join('｜')}`);
+        throw new Error(
+          `院校要求没有「${label}」这一项。可选：${(picked.options ?? []).join('｜')}`,
+        );
       }
-      throw new Error(`未找到院校要求控件（.school-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+      throw new Error(
+        `未找到院校要求控件（.school-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+      );
     }
     done.push(picked.label ?? label);
     await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
@@ -1037,7 +1271,11 @@ export async function selectNormalSearchSchools(frame: Frame, labels: string[]):
 }
 
 async function readSelectedDegree(frame: Frame): Promise<string> {
-  const preset = await readActiveFilterItem(frame, '.degree-ui', '.degree-item');
+  const preset = await readActiveFilterItem(
+    frame,
+    '.degree-ui',
+    '.degree-item',
+  );
   if (preset) {
     return preset;
   }
@@ -1047,7 +1285,11 @@ async function readSelectedDegree(frame: Frame): Promise<string> {
     : '';
 }
 
-async function readActiveFilterItem(frame: Frame, rootSel: string, itemSel: string): Promise<string> {
+async function readActiveFilterItem(
+  frame: Frame,
+  rootSel: string,
+  itemSel: string,
+): Promise<string> {
   return (await frame.evaluate(`(() => {
     const el = document.querySelector("${rootSel} ${itemSel}.active");
     const t = (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
@@ -1118,7 +1360,11 @@ export async function selectNormalSearchExclusions(
     if (!spec) {
       throw new Error(`未知的搜索过滤项：${key}`);
     }
-    const picked = await evalWithPanelRetry<{ ok: boolean; already?: boolean; reason?: string }>(
+    const picked = await evalWithPanelRetry<{
+      ok: boolean;
+      already?: boolean;
+      reason?: string;
+    }>(
       frame,
       `(() => {
         const labelEl = document.querySelector(${JSON.stringify(`label[ka="${spec.ka}"]`)});
@@ -1146,7 +1392,9 @@ export async function selectNormalSearchExclusions(
       if (picked.reason === 'disabled') {
         throw new Error(`「${spec.label}」筛选项不可用（已禁用）。`);
       }
-      throw new Error(`未找到「${spec.label}」筛选项（label[ka="${spec.ka}"]），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+      throw new Error(
+        `未找到「${spec.label}」筛选项（label[ka="${spec.ka}"]），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+      );
     }
     if (!picked.already) {
       try {
@@ -1155,7 +1403,9 @@ export async function selectNormalSearchExclusions(
           { timeout: FILTER_PANEL_TIMEOUT_MS, polling: 100 },
         );
       } catch {
-        throw new Error(`「${spec.label}」勾选未生效，可能需要对应账号权限或页面未响应。`);
+        throw new Error(
+          `「${spec.label}」勾选未生效，可能需要对应账号权限或页面未响应。`,
+        );
       }
       await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
     }
@@ -1164,7 +1414,9 @@ export async function selectNormalSearchExclusions(
   return done;
 }
 
-export async function assertNormalSearchFiltersClear(frame: Frame): Promise<void> {
+export async function assertNormalSearchFiltersClear(
+  frame: Frame,
+): Promise<void> {
   const [degree, exp, age, schools, others, exclusions] = await Promise.all([
     readSelectedDegree(frame),
     readSelectedExp(frame),
@@ -1173,12 +1425,24 @@ export async function assertNormalSearchFiltersClear(frame: Frame): Promise<void
     readOtherFilters(frame),
     readSelectedExclusions(frame),
   ]);
-  if (degree || exp || age || schools.length > 0 || others.length > 0 || exclusions.length > 0) {
-    throw new Error(`清空筛选未生效：${[degree, exp, age, ...schools, ...others, ...exclusions].filter(Boolean).join('｜')}；停止搜索。`);
+  if (
+    degree ||
+    exp ||
+    age ||
+    schools.length > 0 ||
+    others.length > 0 ||
+    exclusions.length > 0
+  ) {
+    throw new Error(
+      `清空筛选未生效：${[degree, exp, age, ...schools, ...others, ...exclusions].filter(Boolean).join('｜')}；停止搜索。`,
+    );
   }
 }
 
-export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promise<boolean> {
+export async function resetNormalSearchFilters(
+  frame: Frame,
+  page?: Page,
+): Promise<boolean> {
   const dirty =
     (await readSelectedDegree(frame)) !== '' ||
     (await readSelectedExp(frame)) !== '' ||
@@ -1201,7 +1465,9 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
     })()`,
   );
   if (!clicked.ok) {
-    throw new Error(`未找到「清空筛选」按钮（.reset-btn），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到「清空筛选」按钮（.reset-btn），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
 
   const resetFrame = page ? await settleNormalSearchFrame(page) : frame;
@@ -1233,13 +1499,20 @@ export async function resetNormalSearchFilters(frame: Frame, page?: Page): Promi
   return true;
 }
 
-export async function selectNormalSearchStatus(frame: Frame, labels: string[]): Promise<string[]> {
+export async function selectNormalSearchStatus(
+  frame: Frame,
+  labels: string[],
+): Promise<string[]> {
   const wanted = labels.map((s) => s.trim()).filter(Boolean);
   if (wanted.length === 0) {
     return [];
   }
 
-  const opened = await evalWithPanelRetry<{ ok: boolean; reason?: string; index?: number }>(
+  const opened = await evalWithPanelRetry<{
+    ok: boolean;
+    reason?: string;
+    index?: number;
+  }>(
     frame,
     `(() => {
       const norm = (v) => (v ?? "").replace(/\\s+/g, "").trim();
@@ -1255,7 +1528,9 @@ export async function selectNormalSearchStatus(frame: Frame, labels: string[]): 
     })()`,
   );
   if (!opened.ok) {
-    throw new Error('未找到「求职状态」筛选项（.more-filter-container 里的 .mutil-select）。');
+    throw new Error(
+      '未找到「求职状态」筛选项（.more-filter-container 里的 .mutil-select）。',
+    );
   }
   await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
 
@@ -1291,7 +1566,10 @@ export async function selectNormalSearchStatus(frame: Frame, labels: string[]): 
   return done;
 }
 
-export async function selectNormalSearchJobHop(frame: Frame, label: string): Promise<string> {
+export async function selectNormalSearchJobHop(
+  frame: Frame,
+  label: string,
+): Promise<string> {
   const target = normalizeFilterLabel(label);
   if (!target) {
     return '';
@@ -1310,7 +1588,9 @@ export async function selectNormalSearchJobHop(frame: Frame, label: string): Pro
     })()`,
   );
   if (!opened.ok) {
-    throw new Error(`未找到「跳槽频率」筛选项，等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到「跳槽频率」筛选项，等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
   await sleepRandom(FILTER_SETTLE_MS.min, FILTER_SETTLE_MS.max);
 
@@ -1337,13 +1617,18 @@ export async function selectNormalSearchJobHop(frame: Frame, label: string): Pro
   return picked.label ?? target;
 }
 
-export async function selectNormalSearchMajors(frame: Frame, labels: string[]): Promise<string[]> {
+export async function selectNormalSearchMajors(
+  frame: Frame,
+  labels: string[],
+): Promise<string[]> {
   const wanted = labels.map((s) => s.trim()).filter(Boolean);
   if (wanted.length === 0) {
     return [];
   }
   if (wanted.length > MAJOR_MAX_SELECT) {
-    throw new Error(`专业最多选 ${MAJOR_MAX_SELECT} 个，收到 ${wanted.length} 个。`);
+    throw new Error(
+      `专业最多选 ${MAJOR_MAX_SELECT} 个，收到 ${wanted.length} 个。`,
+    );
   }
 
   await closeMajorDialog(frame, false);
@@ -1355,9 +1640,13 @@ export async function selectNormalSearchMajors(frame: Frame, labels: string[]): 
       await input.click();
       await input.type(label, { delay: 90 });
       try {
-        await frame.waitForFunction(`(() => (${MAJOR_SUGGEST_ITEMS}).length > 0)()`, {
-          timeout: CITY_SUGGEST_TIMEOUT_MS, polling: 100,
-        });
+        await frame.waitForFunction(
+          `(() => (${MAJOR_SUGGEST_ITEMS}).length > 0)()`,
+          {
+            timeout: CITY_SUGGEST_TIMEOUT_MS,
+            polling: 100,
+          },
+        );
       } catch {
         const blank = (await frame.evaluate(
           `(() => (${VISIBLE_MAJOR_DIALOG}?.querySelector(".major-lists .blank")?.textContent ?? "").replace(/\\s+/g, " ").trim())()`,
@@ -1416,13 +1705,18 @@ async function openMajorDialog(frame: Frame): Promise<ElementHandle<Element>> {
     })()`,
   );
   if (!opened.ok) {
-    throw new Error(`未找到「专业」筛选项（.major-input-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`);
+    throw new Error(
+      `未找到「专业」筛选项（.major-input-ui），等了 ${FILTER_PANEL_TIMEOUT_MS / 1000}s。`,
+    );
   }
 
-  const input = await frame.waitForSelector('.major-dialog .major-input input', {
-    timeout: FILTER_PANEL_TIMEOUT_MS,
-    visible: true,
-  });
+  const input = await frame.waitForSelector(
+    '.major-dialog .major-input input',
+    {
+      timeout: FILTER_PANEL_TIMEOUT_MS,
+      visible: true,
+    },
+  );
   if (!input) {
     throw new Error('「专业」弹层没出来（.major-dialog .major-input input）。');
   }
@@ -1449,8 +1743,15 @@ async function closeMajorDialog(frame: Frame, confirm: boolean): Promise<void> {
 }
 
 function requireSearchReference(index?: number, snapshotRef?: string): void {
-  if (index === undefined || !Number.isSafeInteger(index) || index < 1 || !snapshotRef) {
-    throw new Error('搜索池须同时提供原 --index 序号和该行快照引用 --snapshot-ref；禁止按姓名补发。');
+  if (
+    index === undefined ||
+    !Number.isSafeInteger(index) ||
+    index < 1 ||
+    !snapshotRef
+  ) {
+    throw new Error(
+      '搜索池须同时提供原 --index 序号和该行快照引用 --snapshot-ref；禁止按姓名补发。',
+    );
   }
 }
 
@@ -1461,7 +1762,12 @@ export async function openNormalSearchResumePreview(
   snapshotRef?: string,
 ): Promise<{ name: string; index: number }> {
   requireSearchReference(index, snapshotRef);
-  const selection = await openNormalSearchResumeDetail(frame, target, index, snapshotRef);
+  const selection = await openNormalSearchResumeDetail(
+    frame,
+    target,
+    index,
+    snapshotRef,
+  );
   return { name: selection.name, index: selection.index };
 }
 
@@ -1471,7 +1777,12 @@ export async function openNormalSearchResumeDetail(
   index?: number,
   snapshotRef?: string,
 ): Promise<SearchPoolSelection> {
-  const selection = await selectSearchPoolCandidate(frame, { target, index, snapshotRef, match: 'name' });
+  const selection = await selectSearchPoolCandidate(frame, {
+    target,
+    index,
+    snapshotRef,
+    match: 'name',
+  });
   await frame.evaluate(`(() => {
     ${validatedSearchSelectionScript(selection, '简历点击前')}
     const nameLabel = picked.querySelector(".name-label");
@@ -1481,17 +1792,27 @@ export async function openNormalSearchResumeDetail(
     if (picked.querySelector(".name-label") !== nameLabel) throw new Error("候选人简历入口已变化；未点击。");
     nameLabel.click();
   })()`);
-  await sleepRandom(RESUME_PREVIEW_OPEN_GAP_MS.min, RESUME_PREVIEW_OPEN_GAP_MS.max);
+  await sleepRandom(
+    RESUME_PREVIEW_OPEN_GAP_MS.min,
+    RESUME_PREVIEW_OPEN_GAP_MS.max,
+  );
   return selection;
 }
 
-export const SEARCH_POOL_CONTACT_LABEL_PATTERN = '^(立即沟通|继续沟通|畅聊卡|畅聊|沟通|联系[Tt][Aa])';
+export const SEARCH_POOL_CONTACT_LABEL_PATTERN =
+  '^(立即沟通|继续沟通|畅聊卡|畅聊|沟通|联系[Tt][Aa])';
 
 async function selectSearchPoolCandidate(
   frame: Frame,
-  locator: { index?: number; snapshotRef?: string; target?: string; match?: 'name' | 'name-and-summary' },
+  locator: {
+    index?: number;
+    snapshotRef?: string;
+    target?: string;
+    match?: 'name' | 'name-and-summary';
+  },
 ): Promise<SearchPoolSelection> {
-  const targetIndexExpr = locator.index !== undefined ? JSON.stringify(locator.index - 1) : undefined;
+  const targetIndexExpr =
+    locator.index !== undefined ? JSON.stringify(locator.index - 1) : undefined;
   return (await frame.evaluate(`(() => {
     const frameBinding = window.__bossCliSearchFrameBinding;
     if (!frameBinding) throw new Error("缺少当前搜索 frame 绑定；请重新执行 boss search。");
@@ -1530,14 +1851,29 @@ async function selectSearchPoolCandidate(
   })()`)) as SearchPoolSelection;
 }
 
-async function validateSearchPoolSelection(frame: Frame, selection: SearchPoolSelection, stage: string): Promise<void> {
-  await frame.evaluate(`(() => { ${validatedSearchSelectionScript(selection, stage)} })()`);
+async function validateSearchPoolSelection(
+  frame: Frame,
+  selection: SearchPoolSelection,
+  stage: string,
+): Promise<void> {
+  await frame.evaluate(
+    `(() => { ${validatedSearchSelectionScript(selection, stage)} })()`,
+  );
 }
 
-async function clickSearchPoolContactButton(frame: Frame, selection: SearchPoolSelection): Promise<
+async function clickSearchPoolContactButton(
+  frame: Frame,
+  selection: SearchPoolSelection,
+): Promise<
   | { kind: 'no_btn'; name: string; hint: string[] }
   | { kind: 'disabled'; name: string; text: string }
-  | { kind: 'clicked'; index: number; name: string; text: string; summary: string }
+  | {
+      kind: 'clicked';
+      index: number;
+      name: string;
+      text: string;
+      summary: string;
+    }
 > {
   return (await frame.evaluate(`(() => {
     ${validatedSearchSelectionScript(selection, '联系前')}
@@ -1598,7 +1934,10 @@ const SEARCH_DETAIL_DOM = `
       visibleModeWraps(el).some(hasModeContent)));
 `;
 
-function searchPoolChatModeScript(selection: SearchPoolSelection, stage: 'account' | 'card' | 'read'): string {
+function searchPoolChatModeScript(
+  selection: SearchPoolSelection,
+  stage: 'account' | 'card' | 'read',
+): string {
   return `(async () => {
     ${SEARCH_DETAIL_DOM}
     const start = Date.now();
@@ -1726,22 +2065,38 @@ function searchPoolChatModeScript(selection: SearchPoolSelection, stage: 'accoun
   })()`;
 }
 
-export async function readSearchPoolChatMode(page: Page, selection: SearchPoolSelection): Promise<SearchPoolChatModeState> {
-  return await page.evaluate(searchPoolChatModeScript(selection, 'read')) as SearchPoolChatModeState;
+export async function readSearchPoolChatMode(
+  page: Page,
+  selection: SearchPoolSelection,
+): Promise<SearchPoolChatModeState> {
+  return (await page.evaluate(
+    searchPoolChatModeScript(selection, 'read'),
+  )) as SearchPoolChatModeState;
 }
 
 export async function ensureSearchPoolChatMode(
-  page: Page, mode: 'account' | 'card', selection: SearchPoolSelection,
+  page: Page,
+  mode: 'account' | 'card',
+  selection: SearchPoolSelection,
 ): Promise<SearchPoolChatModeState> {
-  return await page.evaluate(searchPoolChatModeScript(selection, mode)) as SearchPoolChatModeState;
+  return (await page.evaluate(
+    searchPoolChatModeScript(selection, mode),
+  )) as SearchPoolChatModeState;
 }
 
-export async function ensureSearchPoolChatCardMode(page: Page, selection: SearchPoolSelection): Promise<SearchPoolChatModeState> {
+export async function ensureSearchPoolChatCardMode(
+  page: Page,
+  selection: SearchPoolSelection,
+): Promise<SearchPoolChatModeState> {
   return ensureSearchPoolChatMode(page, 'card', selection);
 }
 
-export async function closeSearchPoolDetailPanel(page: Page, timeoutMs = 3_000): Promise<boolean> {
-  return Boolean(await page.evaluate(`(async () => {
+export async function closeSearchPoolDetailPanel(
+  page: Page,
+  timeoutMs = 3_000,
+): Promise<boolean> {
+  return Boolean(
+    await page.evaluate(`(async () => {
     ${FLUSH_STALLED_VUE_LEAVE_HELPER}
     const visible = el => {
       if (!(el instanceof HTMLElement)) return false;
@@ -1780,10 +2135,14 @@ export async function closeSearchPoolDetailPanel(page: Page, timeoutMs = 3_000):
       if (remaining <= 0) return false;
       await new Promise(resolve => setTimeout(resolve, Math.min(50, remaining)));
     }
-  })()`));
+  })()`),
+  );
 }
 
-async function openSearchPoolCardDetail(frame: Frame, selection: SearchPoolSelection): Promise<void> {
+async function openSearchPoolCardDetail(
+  frame: Frame,
+  selection: SearchPoolSelection,
+): Promise<void> {
   await frame.evaluate(`(() => {
     ${validatedSearchSelectionScript(selection, '详情入口')}
     ${SEARCH_DETAIL_DOM}
@@ -1807,17 +2166,34 @@ export function isChatCardDialog(label: string): boolean {
 }
 
 /** 标题不是耗尽证据；只接受当前弹层明确不足且确认不可用。 */
-export function searchPoolDialogFunding(state: GreetCardDialogState): 'account' | 'exhausted' | 'card' | 'unknown' {
+export function searchPoolDialogFunding(
+  state: GreetCardDialogState,
+): 'account' | 'exhausted' | 'card' | 'unknown' {
   if (!state.present) return 'unknown';
-  if (state.title === '选择该牛人开聊职位' && CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel)) return state.confirmDisabled ? 'unknown' : 'card';
-  if (!ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) || state.confirmLabel !== '立即沟通') return 'unknown';
-  const exhausted = /^\s*(?:V?VIP)?账号(?:沟通)?权益(?:已耗尽|已用完|不足)[。！!；;]?\s*$/m.test(state.text);
+  if (
+    state.title === '选择该牛人开聊职位' &&
+    CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel)
+  )
+    return state.confirmDisabled ? 'unknown' : 'card';
+  if (
+    !ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) ||
+    state.confirmLabel !== '立即沟通'
+  )
+    return 'unknown';
+  const exhausted =
+    /^\s*(?:V?VIP)?账号(?:沟通)?权益(?:已耗尽|已用完|不足)[。！!；;]?\s*$/m.test(
+      state.text,
+    );
   if (state.confirmDisabled && exhausted) return 'exhausted';
   if (state.confirmDisabled || exhausted) return 'unknown';
   return 'account';
 }
 
-export async function captureSearchPoolSnapshot(frame: Frame, expectedCandidateIds?: string[], expectedState?: ExpectedSearchState): Promise<NormalSearchCandidate[]> {
+export async function captureSearchPoolSnapshot(
+  frame: Frame,
+  expectedCandidateIds?: string[],
+  expectedState?: ExpectedSearchState,
+): Promise<NormalSearchCandidate[]> {
   return (await frame.evaluate(`(() => {
     ${SEARCH_CANDIDATE_READER_SCRIPT}
     const expected = ${JSON.stringify(expectedState ?? null)};
@@ -1883,12 +2259,16 @@ function renderNormalSearchCandidates(
     exclusions?: string[];
   },
 ): string {
-  const titleKeyword = meta.keyword ? `关键词：${meta.keyword}` : '关键词：默认/热门词';
+  const titleKeyword = meta.keyword
+    ? `关键词：${meta.keyword}`
+    : '关键词：默认/热门词';
   const conds = [
     meta.job ? `当前岗位：${meta.job}` : '',
     meta.city ? `城市：${meta.city}` : '',
     meta.degree ? `学历：${meta.degree}` : '',
-    (meta.schools ?? []).length > 0 ? `院校：${(meta.schools ?? []).join('+')}` : '',
+    (meta.schools ?? []).length > 0
+      ? `院校：${(meta.schools ?? []).join('+')}`
+      : '',
     meta.exp ? `经验：${meta.exp}` : '',
     meta.age ? `年龄：${meta.age}` : '',
     ...(meta.others ?? []),
@@ -1904,9 +2284,12 @@ function renderNormalSearchCandidates(
 
   lines.push('');
   candidates.forEach((item, idx) => {
-    const labelText = item.labels.length > 0 ? `｜标签:${item.labels.join('/')}` : '';
+    const labelText =
+      item.labels.length > 0 ? `｜标签:${item.labels.join('/')}` : '';
     const activeText = item.active ? `｜${item.active}` : '';
-    lines.push(`${idx + 1}. ${item.name}${activeText}${item.basicInfo ? `｜${item.basicInfo}` : ''}${labelText}｜快照引用：${item.snapshotRef}`);
+    lines.push(
+      `${idx + 1}. ${item.name}${activeText}${item.basicInfo ? `｜${item.basicInfo}` : ''}${labelText}｜快照引用：${item.snapshotRef}`,
+    );
     if (item.summary) {
       lines.push(`   摘要: ${item.summary}`);
     }
@@ -1937,9 +2320,13 @@ export type SearchPoolGreetOptions = {
   dryRun: boolean;
 };
 
-function formatGreetDialogFailureDetail(state: GreetCardDialogState, redactions: string[]): string {
+function formatGreetDialogFailureDetail(
+  state: GreetCardDialogState,
+  redactions: string[],
+): string {
   const sanitized = sanitizeDiagnosticText(state.text, redactions);
-  const excerpt = sanitized.length <= 160 ? sanitized : `${sanitized.slice(0, 159)}…`;
+  const excerpt =
+    sanitized.length <= 160 ? sanitized : `${sanitized.slice(0, 159)}…`;
   return `disabled=${state.confirmDisabled}${excerpt ? `；摘要=${excerpt}` : ''}`;
 }
 
@@ -1951,7 +2338,9 @@ export type SearchPoolPreClickContext = {
   hasPropCardChat?: boolean;
 };
 
-export function detectDryRunDirectSendRisk(ctx: SearchPoolPreClickContext): string | null {
+export function detectDryRunDirectSendRisk(
+  ctx: SearchPoolPreClickContext,
+): string | null {
   if (/^(继续沟通|助手沟通中|联系中)/.test(ctx.buttonText)) {
     return `卡片按钮为「${ctx.buttonText}」（已在沟通或助手沟通中），点击可能直接跳转或触达，跳过点击。`;
   }
@@ -2037,9 +2426,13 @@ const WATCHED_CONTACT_API_PATHS = new Set([
 ]);
 
 function createSearchPoolContactApiObserver(page: Page, redactions: string[]) {
-  const entries: Array<{ trace: SearchPoolPostClickApiTrace; rawMessage?: string }> = [];
+  const entries: Array<{
+    trace: SearchPoolPostClickApiTrace;
+    rawMessage?: string;
+  }> = [];
   const pending: Promise<void>[] = [];
-  const canListen = typeof page.on === 'function' && typeof page.off === 'function';
+  const canListen =
+    typeof page.on === 'function' && typeof page.off === 'function';
 
   const onResponse = (response: HTTPResponse) => {
     if (entries.length >= 8) return;
@@ -2053,7 +2446,8 @@ function createSearchPoolContactApiObserver(page: Page, redactions: string[]) {
     const path = url.pathname.replace(/\/+$/, '') || '/';
     if (!WATCHED_CONTACT_API_PATHS.has(path)) return;
 
-    const status = typeof response.status === 'function' ? response.status() : 0;
+    const status =
+      typeof response.status === 'function' ? response.status() : 0;
     const entry: { trace: SearchPoolPostClickApiTrace; rawMessage?: string } = {
       trace: { path, status },
     };
@@ -2068,7 +2462,10 @@ function createSearchPoolContactApiObserver(page: Page, redactions: string[]) {
             msg?: unknown;
           } | null;
           if (body && typeof body === 'object') {
-            if (typeof body.code === 'number' || typeof body.code === 'string') {
+            if (
+              typeof body.code === 'number' ||
+              typeof body.code === 'string'
+            ) {
               entry.trace.code = body.code;
             }
             const rawMsg =
@@ -2103,7 +2500,8 @@ function createSearchPoolContactApiObserver(page: Page, redactions: string[]) {
         if (!sanitized) return trace;
         return {
           ...trace,
-          message: sanitized.length <= 60 ? sanitized : `${sanitized.slice(0, 59)}…`,
+          message:
+            sanitized.length <= 60 ? sanitized : `${sanitized.slice(0, 59)}…`,
         };
       });
     },
@@ -2137,11 +2535,16 @@ function buildNoneDiagnostic(
 ): SearchPoolNoneDiagnostic {
   return {
     ...base,
-    buttonBefore: sanitizeDiagnosticText(ctx.buttonBefore, ctx.redactions) || ctx.buttonBefore,
-    buttonAfter: sanitizeDiagnosticText(ctx.buttonAfter, ctx.redactions) || ctx.buttonAfter,
+    buttonBefore:
+      sanitizeDiagnosticText(ctx.buttonBefore, ctx.redactions) ||
+      ctx.buttonBefore,
+    buttonAfter:
+      sanitizeDiagnosticText(ctx.buttonAfter, ctx.redactions) ||
+      ctx.buttonAfter,
     pagePath: ctx.pagePath,
     chatMode: ctx.preCtx.chatMode
-      ? sanitizeDiagnosticText(ctx.preCtx.chatMode, ctx.redactions) || ctx.preCtx.chatMode
+      ? sanitizeDiagnosticText(ctx.preCtx.chatMode, ctx.redactions) ||
+        ctx.preCtx.chatMode
       : undefined,
     onlineJobCount: ctx.preCtx.onlineJobCount,
     hasDefaultJob: ctx.preCtx.hasDefaultJob,
@@ -2161,7 +2564,8 @@ async function runObservedSearchPoolClick(
   outcome: SearchPoolPostClickOutcome;
 }> {
   const preClickOverlays = await snapshotVisibleSearchPoolOverlays(page);
-  if (preClickOverlays.length) throw new Error('联系入口前出现其他可见弹层；停止操作。');
+  if (preClickOverlays.length)
+    throw new Error('联系入口前出现其他可见弹层；停止操作。');
   const redactions = [selection.name];
   const apiObserver = createSearchPoolContactApiObserver(page, redactions);
   let clicked: Awaited<ReturnType<typeof clickSearchPoolContactButton>>;
@@ -2179,23 +2583,36 @@ async function runObservedSearchPoolClick(
             `候选人 ${clicked.name} 卡片上没有「畅聊」按钮。\n卡片内按钮：${(clicked.hint ?? []).join(' | ')}`,
           );
         case 'disabled':
-          throw new Error(`候选人 ${clicked.name} 的按钮不可点（${clicked.text}）。`);
+          throw new Error(
+            `候选人 ${clicked.name} 的按钮不可点（${clicked.text}）。`,
+          );
         default:
           break;
       }
     }
     if (clicked.summary) redactions.push(clicked.summary);
-    outcome = await waitForSearchPoolPostClickOutcome(page, GREET_CARD_DIALOG_WAIT_MS, {
-      ignoreKeys: preClickOverlays,
-      redactions,
-    });
+    outcome = await waitForSearchPoolPostClickOutcome(
+      page,
+      GREET_CARD_DIALOG_WAIT_MS,
+      {
+        ignoreKeys: preClickOverlays,
+        redactions,
+      },
+    );
   } finally {
     apiObserver.detach();
   }
 
-  if (outcome.kind === 'none' || (outcome.kind === 'dialog' && !outcome.dialog.present)) {
+  if (
+    outcome.kind === 'none' ||
+    (outcome.kind === 'dialog' && !outcome.dialog.present)
+  ) {
     const apis = await apiObserver.collect();
-    const buttonAfter = await readSearchPoolCardButtonAfterClick(frame, selection, redactions);
+    const buttonAfter = await readSearchPoolCardButtonAfterClick(
+      frame,
+      selection,
+      redactions,
+    );
     const baseDiag: SearchPoolNoneDiagnostic =
       outcome.kind === 'none'
         ? outcome.diagnostic
@@ -2243,7 +2660,9 @@ async function handleNonDialogPostClickOutcome(
   }
   const diag = formatNoneDiagnostic(outcome.diagnostic);
   if (opts.retry) {
-    throw new Error(`切卡后未出现畅聊卡确认弹层；未确认、未继续重试。脱敏诊断：${diag}`);
+    throw new Error(
+      `切卡后未出现畅聊卡确认弹层；未确认、未继续重试。脱敏诊断：${diag}`,
+    );
   }
   const message = [
     opts.head,
@@ -2251,7 +2670,10 @@ async function handleNonDialogPostClickOutcome(
     `脱敏诊断：${diag}`,
     '未做进一步操作，未切换会话列表核对（保留当前搜索页）。请人工在浏览器或用 boss list --all 核对是否新增会话。',
   ].join('\n');
-  if (opts.dryRun) throw new Error(`dry-run 未出现确认弹层，无法核实取消。\n脱敏诊断：${diag}\n请人工在浏览器或用 boss list --all 核对是否新增会话。`);
+  if (opts.dryRun)
+    throw new Error(
+      `dry-run 未出现确认弹层，无法核实取消。\n脱敏诊断：${diag}\n请人工在浏览器或用 boss list --all 核对是否新增会话。`,
+    );
   return message;
 }
 
@@ -2273,10 +2695,16 @@ export async function greetSearchPoolOnPage(
         await cancelGreetCardDialog(page, undefined, residual);
       }
       // dry-run 只预览当前模式，不能修改全局持久选择。
-      const selection = await selectSearchPoolCandidate(frame, { index, target, snapshotRef });
+      const selection = await selectSearchPoolCandidate(frame, {
+        index,
+        target,
+        snapshotRef,
+      });
       if (!dryRun) {
         if (!(await closeSearchPoolDetailPanel(page))) {
-          throw new Error('无法关闭残留候选人详情抽屉（.dialog-lib-resume）；停止操作。');
+          throw new Error(
+            '无法关闭残留候选人详情抽屉（.dialog-lib-resume）；停止操作。',
+          );
         }
         let modeReady = false;
         try {
@@ -2286,7 +2714,9 @@ export async function greetSearchPoolOnPage(
         } finally {
           const closed = await closeSearchPoolDetailPanel(page);
           if (modeReady && !closed) {
-            throw new Error('无法关闭候选人详情抽屉（.dialog-lib-resume）；停止操作。');
+            throw new Error(
+              '无法关闭候选人详情抽屉（.dialog-lib-resume）；停止操作。',
+            );
           }
         }
       }
@@ -2294,11 +2724,18 @@ export async function greetSearchPoolOnPage(
       if (dryRun) {
         const risk = detectDryRunDirectSendRisk(preCtx);
         if (risk) {
-          throw new Error(`dry-run 前置直发保护：${risk}；未点击联系入口，零触达、零消耗。`);
+          throw new Error(
+            `dry-run 前置直发保护：${risk}；未点击联系入口，零触达、零消耗。`,
+          );
         }
       }
 
-      const { clicked, outcome } = await runObservedSearchPoolClick(page, frame, selection, preCtx);
+      const { clicked, outcome } = await runObservedSearchPoolClick(
+        page,
+        frame,
+        selection,
+        preCtx,
+      );
       const head = `目标：#${clicked.index} ${clicked.name}｜按钮：${clicked.text}`;
       const redactions = [clicked.name, clicked.summary].filter(Boolean);
       if (outcome.kind !== 'dialog') {
@@ -2306,9 +2743,16 @@ export async function greetSearchPoolOnPage(
       }
       const chooseJob = async () => {
         const requested = jobKeyword?.trim();
-        const picked = requested ? await selectGreetCardDialogJob(page, requested) : '';
+        const picked = requested
+          ? await selectGreetCardDialogJob(page, requested)
+          : '';
         const dialog = await readGreetCardDialog(page);
-        if (requested && (!picked || dialog.activeJob !== picked || dialog.jobs.filter(job => job.active).length !== 1)) {
+        if (
+          requested &&
+          (!picked ||
+            dialog.activeJob !== picked ||
+            dialog.jobs.filter((job) => job.active).length !== 1)
+        ) {
           await cancelGreetCardDialog(page);
           throw new Error('弹层选中职位与目标不一致；未确认。');
         }
@@ -2322,7 +2766,10 @@ export async function greetSearchPoolOnPage(
 
       if (dryRun) {
         await cancelGreetCardDialog(page, undefined, state);
-        lines.push('', 'dry-run：已取消弹层并验证消失，未确认招呼、未修改持久开聊模式。');
+        lines.push(
+          '',
+          'dry-run：已取消弹层并验证消失，未确认招呼、未修改持久开聊模式。',
+        );
         return lines.join('\n');
       }
 
@@ -2337,10 +2784,15 @@ export async function greetSearchPoolOnPage(
         } finally {
           const closed = await closeSearchPoolDetailPanel(page);
           if (cardModeReady && !closed) {
-            throw new Error('无法关闭候选人详情抽屉（.dialog-lib-resume）；停止操作。');
+            throw new Error(
+              '无法关闭候选人详情抽屉（.dialog-lib-resume）；停止操作。',
+            );
           }
         }
-        const retryPreCtx = await readSearchPoolPreClickContext(frame, selection);
+        const retryPreCtx = await readSearchPoolPreClickContext(
+          frame,
+          selection,
+        );
         const { outcome: retryOutcome } = await runObservedSearchPoolClick(
           page,
           frame,
@@ -2349,7 +2801,11 @@ export async function greetSearchPoolOnPage(
           { retry: true },
         );
         if (retryOutcome.kind !== 'dialog') {
-          return handleNonDialogPostClickOutcome(page, retryOutcome, { head, dryRun: false, retry: true });
+          return handleNonDialogPostClickOutcome(page, retryOutcome, {
+            head,
+            dryRun: false,
+            retry: true,
+          });
         }
         Object.assign(state, await chooseJob());
         funding = searchPoolDialogFunding(state);
@@ -2359,7 +2815,10 @@ export async function greetSearchPoolOnPage(
             `切卡后未得到可用畅聊卡弹层（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未继续重试。`,
           );
         }
-        lines.push('账号权益明确不足且确认不可用；已验证切卡模式和新弹层。', renderGreetCardDialog(state));
+        lines.push(
+          '账号权益明确不足且确认不可用；已验证切卡模式和新弹层。',
+          renderGreetCardDialog(state),
+        );
       } else if (funding !== 'account') {
         if (isKnownGreetCardDialog(state)) {
           await cancelGreetCardDialog(page, undefined, state);
@@ -2368,7 +2827,7 @@ export async function greetSearchPoolOnPage(
           `无法可靠确认账号权益状态（${state.title} / ${state.confirmLabel}）；${formatGreetDialogFailureDetail(state, redactions)}；未确认、未切卡、未重试。`,
         );
       }
-      if (!state.activeJob || state.jobs.filter(j => j.active).length !== 1) {
+      if (!state.activeJob || state.jobs.filter((j) => j.active).length !== 1) {
         await cancelGreetCardDialog(page);
         throw new Error('没有可验证的已选职位；未确认。');
       }
@@ -2396,7 +2855,9 @@ export async function greetSearchPoolOnPage(
   }
 }
 
-export async function runSearchPoolGreet(options: SearchPoolGreetOptions): Promise<string> {
+export async function runSearchPoolGreet(
+  options: SearchPoolGreetOptions,
+): Promise<string> {
   return withBossSessionPage((page) => greetSearchPoolOnPage(page, options), {
     retryOnContextDestroyed: false,
     ensureChatShell: false,
@@ -2422,7 +2883,10 @@ export type NormalSearchOptions = {
   excludeColleagueExchange?: boolean;
 };
 
-export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessionPage = withBossSessionPage): Promise<string> {
+export async function runNormalSearch(
+  opts: NormalSearchOptions = {},
+  withSessionPage = withBossSessionPage,
+): Promise<string> {
   const kw = (opts.keyword ?? '').trim();
   const jobKw = (opts.jobKeyword ?? '').trim();
   const city = (opts.city ?? defaultSearchCityFromEnv()).trim();
@@ -2434,13 +2898,19 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
   const age = (opts.age ?? '').trim();
   const ageRange = (opts.ageRange ?? '').trim();
   if (degree && degreeRange) {
-    throw new Error('--degree 和 --degree-range 只能给一个：预设档位和自定义区间在页面上是互斥的。');
+    throw new Error(
+      '--degree 和 --degree-range 只能给一个：预设档位和自定义区间在页面上是互斥的。',
+    );
   }
   if (exp && expRange) {
-    throw new Error('--exp 和 --exp-range 只能给一个：预设档位和自定义区间在页面上是互斥的。');
+    throw new Error(
+      '--exp 和 --exp-range 只能给一个：预设档位和自定义区间在页面上是互斥的。',
+    );
   }
   if (age && ageRange) {
-    throw new Error('--age 和 --age-range 只能给一个：预设档位和自定义区间在页面上是互斥的。');
+    throw new Error(
+      '--age 和 --age-range 只能给一个：预设档位和自定义区间在页面上是互斥的。',
+    );
   }
   const status = (opts.status ?? []).map((s) => s.trim()).filter(Boolean);
   const jobHop = (opts.jobHop ?? '').trim();
@@ -2501,9 +2971,10 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
       if (majors.length > 0) {
         await selectNormalSearchMajors(frame, majors);
       }
-      const exclusionKeys: SearchExclusionFilterKey[] = SEARCH_EXCLUSION_FILTERS
-        .filter((spec) => Boolean(opts[spec.key]))
-        .map((spec) => spec.key);
+      const exclusionKeys: SearchExclusionFilterKey[] =
+        SEARCH_EXCLUSION_FILTERS.filter((spec) => Boolean(opts[spec.key])).map(
+          (spec) => spec.key,
+        );
       if (exclusionKeys.length > 0) {
         await selectNormalSearchExclusions(frame, exclusionKeys);
       }
@@ -2517,7 +2988,11 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
         ...(city ? { city } : {}),
         ...expectedExclusions,
       });
-      frame = await settleNormalSearchFrame(page, { job: expectedJob, keyword: kw, ...(city ? { city } : {}) }, 'results');
+      frame = await settleNormalSearchFrame(
+        page,
+        { job: expectedJob, keyword: kw, ...(city ? { city } : {}) },
+        'results',
+      );
 
       const [
         currentKeyword,
@@ -2540,22 +3015,37 @@ export async function runNormalSearch(opts: NormalSearchOptions = {}, withSessio
         readOtherFilters(frame),
         readSelectedExclusions(frame),
       ]);
-      const expectedExclusionLabels = SEARCH_EXCLUSION_FILTERS
-        .filter((spec) => Boolean(opts[spec.key]))
-        .map((spec) => spec.label);
+      const expectedExclusionLabels = SEARCH_EXCLUSION_FILTERS.filter((spec) =>
+        Boolean(opts[spec.key]),
+      ).map((spec) => spec.label);
       const exclusionsEqual =
         currentExclusions.length === expectedExclusionLabels.length &&
-        expectedExclusionLabels.every((label) => currentExclusions.includes(label));
-      if (currentJob !== expectedJob || (kw && currentKeyword !== kw) || (city && currentCity !== city) || !exclusionsEqual) {
+        expectedExclusionLabels.every((label) =>
+          currentExclusions.includes(label),
+        );
+      if (
+        currentJob !== expectedJob ||
+        (kw && currentKeyword !== kw) ||
+        (city && currentCity !== city) ||
+        !exclusionsEqual
+      ) {
         throw new Error('读取结果时搜索条件已变化；未创建搜索快照。');
       }
-      if (!isBossChatSearchUrl(page.url()) || await getSearchFrame(page) !== frame) throw new Error('读取结果时页面或搜索 frame 已变化；未创建搜索快照。');
-      const candidates = await captureSearchPoolSnapshot(frame, result.candidateIds, {
-        job: expectedJob,
-        keyword: kw,
-        ...(city ? { city } : {}),
-        ...expectedExclusions,
-      });
+      if (
+        !isBossChatSearchUrl(page.url()) ||
+        (await getSearchFrame(page)) !== frame
+      )
+        throw new Error('读取结果时页面或搜索 frame 已变化；未创建搜索快照。');
+      const candidates = await captureSearchPoolSnapshot(
+        frame,
+        result.candidateIds,
+        {
+          job: expectedJob,
+          keyword: kw,
+          ...(city ? { city } : {}),
+          ...expectedExclusions,
+        },
+      );
       return renderNormalSearchCandidates(candidates, {
         keyword: currentKeyword || kw,
         job: currentJob,

@@ -228,7 +228,9 @@ function parseOpts(argv, booleanFlags) {
             }
             const key = a.slice(2);
             const next = argv[i + 1];
-            if (!booleanFlags?.has(key) && next !== undefined && !next.startsWith('-')) {
+            if (!booleanFlags?.has(key) &&
+                next !== undefined &&
+                !next.startsWith('-')) {
                 opts[key] = next;
                 i += 1;
             }
@@ -446,7 +448,9 @@ export async function executeCommand(argv) {
         else if (hasLimit) {
             const rawLimit = opts.limit.trim();
             const limitNum = Number(rawLimit);
-            if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(limitNum) || limitNum < 1) {
+            if (!/^\d+$/.test(rawLimit) ||
+                !Number.isSafeInteger(limitNum) ||
+                limitNum < 1) {
                 die(`❌ list --limit 必须是大于等于 1 的整数，当前值: ${opts.limit || '空'}`);
             }
             listOpts.mode = { kind: 'limit', limit: limitNum };
@@ -466,7 +470,8 @@ export async function executeCommand(argv) {
     if (cmd === 'chat') {
         const { rest, flags, opts } = parseOpts(tail);
         const nameArg = rest.join(' ').trim();
-        if ((opts.action ?? '').trim().length > 0 || (opts.remark ?? '').trim().length > 0) {
+        if ((opts.action ?? '').trim().length > 0 ||
+            (opts.remark ?? '').trim().length > 0) {
             die('❌ chat 不再支持 --action/--remark。请改用: action <操作> [--remark <备注>]');
         }
         const allowedOpts = new Set(['index', 'i', 'action', 'remark']);
@@ -498,7 +503,9 @@ export async function executeCommand(argv) {
     }
     if (cmd === 'action') {
         const { rest, opts } = parseOpts(tail);
-        const raw = (rest[0] ?? opts.type ?? opts.action ?? '').trim().toLowerCase();
+        const raw = (rest[0] ?? opts.type ?? opts.action ?? '')
+            .trim()
+            .toLowerCase();
         const actionMap = {
             resume: 'resume',
             'not-fit': 'not-fit',
@@ -561,7 +568,10 @@ export async function executeCommand(argv) {
         return implBossSearch(parseDeepSearchArgs(tail));
     }
     if (cmd === 'search') {
-        const allowedFlags = new Set(['exclude-viewed', 'exclude-colleague-exchange']);
+        const allowedFlags = new Set([
+            'exclude-viewed',
+            'exclude-colleague-exchange',
+        ]);
         const { rest, opts, flags } = parseOpts(tail, allowedFlags);
         const usage = '❌ 用法: search [关键词] [--job <岗位关键字>] [--city <城市>] [--degree <学历>|--degree-range <下限-上限>] [--school <院校要求,逗号分隔>] [--exp <经验要求>|--exp-range <下限-上限>] [--age <年龄要求>|--age-range <下限-上限>] [--status <求职状态,逗号分隔>] [--job-hop <跳槽频率>] [--major <专业,逗号分隔>] [--exclude-viewed] [--exclude-colleague-exchange]';
         const badFlags = Array.from(flags).filter((f) => !allowedFlags.has(f));
@@ -623,7 +633,10 @@ export async function executeCommand(argv) {
                     die('favorite 不支持重复 --index。');
                 const raw = arg === '--index' ? tail[++i] : arg.slice('--index='.length);
                 const value = Number(raw);
-                if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
+                if (raw === undefined ||
+                    !/^\d+$/.test(raw) ||
+                    !Number.isSafeInteger(value) ||
+                    value < 1) {
                     die(`favorite --index 必须是从 1 开始的整数，当前值: ${raw ?? '缺失'}`);
                 }
                 candidateIndex = value;
@@ -645,16 +658,22 @@ export async function executeCommand(argv) {
         if (!candidateTarget && candidateIndex === undefined) {
             die('用法: favorite [姓名] --index <序号> [--remove]；或 favorite --list');
         }
-        return runFavorite({ kind: 'set', candidateTarget, candidateIndex, desired: remove ? 'unsaved' : 'saved' });
+        return runFavorite({
+            kind: 'set',
+            candidateTarget,
+            candidateIndex,
+            desired: remove ? 'unsaved' : 'saved',
+        });
     }
     if (cmd === 'preview' || cmd === 'greet') {
-        const indexes = tail.filter(a => /^--(?:index|i)(?:=|$)/.test(a));
-        const refs = tail.filter(a => /^--snapshot-ref(?:=|$)/.test(a));
+        const indexes = tail.filter((a) => /^--(?:index|i)(?:=|$)/.test(a));
+        const refs = tail.filter((a) => /^--snapshot-ref(?:=|$)/.test(a));
         if (indexes.length > 1 || refs.length > 1)
             die(cmd + ' 不允许重复定位参数。');
         if (refs.length || (cmd === 'greet' && indexes.length)) {
             const { opts } = parseOpts(tail);
-            if (!opts['snapshot-ref']?.trim() || !/^[1-9][0-9]*$/.test(opts.index ?? opts.i ?? '')) {
+            if (!opts['snapshot-ref']?.trim() ||
+                !/^[1-9][0-9]*$/.test(opts.index ?? opts.i ?? '')) {
                 die(cmd + ' 搜索池需要原 --index 和 --snapshot-ref。');
             }
         }
@@ -671,13 +690,18 @@ export async function executeCommand(argv) {
         const candidateTarget = rest.join(' ').trim();
         const indexRaw = opts.index;
         const candidateIndex = indexRaw === undefined ? undefined : Number(indexRaw);
-        if (candidateIndex !== undefined && (!Number.isSafeInteger(candidateIndex) || candidateIndex < 1)) {
+        if (candidateIndex !== undefined &&
+            (!Number.isSafeInteger(candidateIndex) || candidateIndex < 1)) {
             die(`❌ preview --index 必须是从 1 开始的整数，当前值: ${indexRaw}`);
         }
         if (!candidateTarget && candidateIndex === undefined) {
             die('❌ 用法: preview <姓名> 或 preview [姓名] --index <序号>');
         }
-        return implPreview({ candidateTarget, candidateIndex, snapshotRef: opts['snapshot-ref'] });
+        return implPreview({
+            candidateTarget,
+            candidateIndex,
+            snapshotRef: opts['snapshot-ref'],
+        });
     }
     if (cmd === 'recommend') {
         const { rest, opts, flags } = parseOpts(tail);
@@ -766,7 +790,8 @@ async function runInteractiveLoop() {
                 printHelp();
                 continue;
             }
-            if (/^(version|ver)$/i.test(trimmed) || /^(-v|--version)$/.test(trimmed)) {
+            if (/^(version|ver)$/i.test(trimmed) ||
+                /^(-v|--version)$/.test(trimmed)) {
                 await printVersionInfo();
                 continue;
             }

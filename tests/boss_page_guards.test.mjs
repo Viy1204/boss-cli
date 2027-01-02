@@ -84,7 +84,9 @@ test('风险页反弹超过阈值后熔断，不再无限跳回沟通页', async
   assert.equal(state.url, RISK_URL);
   assert.ok(stderr.messages.some((m) => m.includes('风控/验证页')));
 
-  const lastFetchEnable = page.cdpCalls.filter((c) => c.method === 'Fetch.enable').at(-1);
+  const lastFetchEnable = page.cdpCalls
+    .filter((c) => c.method === 'Fetch.enable')
+    .at(-1);
   const patterns = lastFetchEnable.params.patterns.map((p) => p.urlPattern);
   assert.ok(
     !patterns.some((p) => p.includes('verify')),
@@ -136,55 +138,90 @@ test('正常沟通页不触发熔断', async () => {
   assert.equal(page.gotos.length, 0);
 });
 
-test('导航中的旁页不影响会话，重新注入仅注册一次，活动页与预载失败必须抛出', async t => {
+test('导航中的旁页不影响会话，重新注入仅注册一次，活动页与预载失败必须抛出', async (t) => {
   const stderr = silenceStderr();
   t.after(stderr.restore);
   const active = createFakePage();
   const other = createFakePage('https://unrelated.invalid/');
   const browser = { pages: () => [other, active], on() {} };
-  const navigation = new Error('Execution context was destroyed, most likely because of a navigation.');
-  let registrations = 0, injections = 0;
-  other.evaluateOnNewDocument = async () => { registrations++; };
-  other.evaluate = async () => { if (++injections === 1) throw navigation; };
+  const navigation = new Error(
+    'Execution context was destroyed, most likely because of a navigation.',
+  );
+  let registrations = 0,
+    injections = 0;
+  other.evaluateOnNewDocument = async () => {
+    registrations++;
+  };
+  other.evaluate = async () => {
+    if (++injections === 1) throw navigation;
+  };
   await installBossBrowserPageGuards(browser, active);
   assert.ok(active.cdpCalls.length > 0);
-  assert.ok(stderr.messages.some(message => message.includes('导航')));
+  assert.ok(stderr.messages.some((message) => message.includes('导航')));
   await installBossBrowserPageGuards(browser, active);
   await installBossPageGuards(other);
   assert.deepEqual([registrations, injections], [1, 2]);
   const bad = createFakePage();
   browser.pages = () => [bad, active];
-  bad.evaluateOnNewDocument = async () => { throw navigation; };
-  await assert.rejects(installBossBrowserPageGuards(browser, active), navigation);
+  bad.evaluateOnNewDocument = async () => {
+    throw navigation;
+  };
+  await assert.rejects(
+    installBossBrowserPageGuards(browser, active),
+    navigation,
+  );
   bad.evaluateOnNewDocument = async () => {};
-  bad.evaluate = async () => { throw navigation; };
+  bad.evaluate = async () => {
+    throw navigation;
+  };
   await assert.rejects(installBossBrowserPageGuards(browser, bad), navigation);
-  bad.evaluate = async () => { throw Error('unexpected injection failure'); };
-  await assert.rejects(installBossBrowserPageGuards(browser, active), /unexpected injection failure/);
+  bad.evaluate = async () => {
+    throw Error('unexpected injection failure');
+  };
+  await assert.rejects(
+    installBossBrowserPageGuards(browser, active),
+    /unexpected injection failure/,
+  );
 });
 
 test('目标事件与会话并发安装时只注册一次', async () => {
   const page = createFakePage();
-  let registrations = 0, injections = 0;
-  page.evaluateOnNewDocument = async () => { registrations++; };
-  page.evaluate = async () => { injections++; };
+  let registrations = 0,
+    injections = 0;
+  page.evaluateOnNewDocument = async () => {
+    registrations++;
+  };
+  page.evaluate = async () => {
+    injections++;
+  };
   await Promise.all([installBossPageGuards(page), installBossPageGuards(page)]);
-  assert.deepEqual([registrations, injections, page.cdpCalls.length], [1, 1, 2]);
+  assert.deepEqual(
+    [registrations, injections, page.cdpCalls.length],
+    [1, 1, 2],
+  );
 });
 
-test('页面诊断在上下文销毁时静默，其他写入错误保留诊断', async t => {
+test('页面诊断在上下文销毁时静默，其他写入错误保留诊断', async (t) => {
   const stderr = silenceStderr();
   t.after(stderr.restore);
   const page = createFakePage();
   let paused, problem;
   page.createCDPSession = async () => ({
-    on: (name, cb) => { if (name === 'Fetch.requestPaused') paused = cb; },
-    send: async name => { if (name === 'Runtime.evaluate') throw new Error(problem); },
+    on: (name, cb) => {
+      if (name === 'Fetch.requestPaused') paused = cb;
+    },
+    send: async (name) => {
+      if (name === 'Runtime.evaluate') throw new Error(problem);
+    },
   });
   await installBossPageGuards(page);
-  for (problem of ['Cannot find context with specified id', 'Execution context was destroyed', 'unexpected protocol failure']) {
+  for (problem of [
+    'Cannot find context with specified id',
+    'Execution context was destroyed',
+    'unexpected protocol failure',
+  ]) {
     paused({ requestId: 'fixture', request: { url: RISK_URL, method: 'GET' } });
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
   }
   assert.equal(stderr.messages.length, 1);
   assert.match(stderr.messages[0], /CDP 诊断写入失败/);

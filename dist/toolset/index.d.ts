@@ -2,7 +2,7 @@ import { CHAT_LIST_TABS, parseChatListTab, type ChatListTab, type ListCandidates
 import { type ChatPageAction } from './action.js';
 import { type NormalSearchOptions, type SearchExclusionFilterKey, type SearchExclusionFilterSpec } from './normal-search.js';
 export { SEARCH_EXCLUSION_FILTERS, parseFilterLabels, normalizeFilterLabel, parseRangeArg, expTokenToIndex, degreeTokenToIndex, degreeSliderLabel, expSliderLabel, ageTokenToLabel, defaultSearchCityFromEnv, } from './normal-search.js';
-export type { NormalSearchOptions, SearchExclusionFilterKey, SearchExclusionFilterSpec };
+export type { NormalSearchOptions, SearchExclusionFilterKey, SearchExclusionFilterSpec, };
 export { runReload } from './reload.js';
 export { runFavorite, type FavoriteCommand } from './favorite.js';
 export type { ChatPageAction };

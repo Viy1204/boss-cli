@@ -771,8 +771,12 @@ export async function clickGreetDeepSearch(page, target) {
     }
 }
 function renderFormSnapshotOnly(snap) {
-    const core = snap.coreRequirements.length > 0 ? snap.coreRequirements.join('｜') : '（空）';
-    const bonus = snap.bonusRequirements.length > 0 ? snap.bonusRequirements.join('｜') : '（空）';
+    const core = snap.coreRequirements.length > 0
+        ? snap.coreRequirements.join('｜')
+        : '（空）';
+    const bonus = snap.bonusRequirements.length > 0
+        ? snap.bonusRequirements.join('｜')
+        : '（空）';
     return [
         '已更新深度搜索表单（未触发「立即匹配」）。',
         `职位：${snap.selectedJob || '未知职位'}`,
@@ -783,8 +787,12 @@ function renderFormSnapshotOnly(snap) {
     ].join('\n');
 }
 function renderSearchFormSummary(snap, actionLine) {
-    const core = snap.coreRequirements.length > 0 ? snap.coreRequirements.join('；') : '（空）';
-    const bonus = snap.bonusRequirements.length > 0 ? snap.bonusRequirements.join('；') : '（空）';
+    const core = snap.coreRequirements.length > 0
+        ? snap.coreRequirements.join('；')
+        : '（空）';
+    const bonus = snap.bonusRequirements.length > 0
+        ? snap.bonusRequirements.join('；')
+        : '（空）';
     return [
         actionLine,
         `职位：${snap.selectedJob || '未知职位'}`,
@@ -909,7 +917,9 @@ export async function runBossSearch(opts = {}) {
                 return renderSearchFormSummary(snap, actionLine);
             }
             const geeks = (await readDeepSearchGeekList(page)).slice(0, 20);
-            const listTitle = shouldMatch ? '本次新增推荐简历（最新20条）' : '推荐简历';
+            const listTitle = shouldMatch
+                ? '本次新增推荐简历（最新20条）'
+                : '推荐简历';
             return renderDeepSearchOutput(snap, geeks, actionLine, listTitle);
         });
     }

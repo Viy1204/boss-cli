@@ -1,7 +1,9 @@
 const id = process.env.API_KEY?.trim();
 const sec = process.env.SECRET_KEY?.trim();
 if (!id || !sec) {
-  console.error('缺少 API_KEY 或 SECRET_KEY（请使用 node --env-file=.env 运行）');
+  console.error(
+    '缺少 API_KEY 或 SECRET_KEY（请使用 node --env-file=.env 运行）',
+  );
   process.exit(1);
 }
 

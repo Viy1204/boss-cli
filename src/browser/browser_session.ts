@@ -23,7 +23,7 @@ async function pickOrCreatePage(b: Browser): Promise<Page> {
     return b.newPage();
   }
 
-  const urls = pages.map(page => page.url());
+  const urls = pages.map((page) => page.url());
 
   const zhipin = pages.find((p, i) => {
     const u = urls[i] ?? '';
@@ -44,11 +44,14 @@ async function pickOrCreatePage(b: Browser): Promise<Page> {
   return pages[0]!;
 }
 
-async function closeRedundantBlankPages(b: Browser, keep: Page | null): Promise<void> {
+async function closeRedundantBlankPages(
+  b: Browser,
+  keep: Page | null,
+): Promise<void> {
   const pages = (await b.pages()).filter((p) => !p.isClosed());
   if (pages.length <= 1) return;
 
-  const urls = pages.map(page => page.url());
+  const urls = pages.map((page) => page.url());
 
   const blankPages = pages.filter((_, i) => {
     const u = urls[i] ?? '';
@@ -99,7 +102,12 @@ export async function ensureAndGetBrowser(): Promise<Browser | null> {
 
 export async function ensureBrowserSession(): Promise<void> {
   if (browserRef?.connected) {
-    if (!pageRef || pageRef.isClosed() || pageRef.url() === 'about:blank' || !pageRef.url()) {
+    if (
+      !pageRef ||
+      pageRef.isClosed() ||
+      pageRef.url() === 'about:blank' ||
+      !pageRef.url()
+    ) {
       pageRef = await pickOrCreatePage(browserRef);
     }
     await installBossBrowserPageGuards(browserRef, pageRef);

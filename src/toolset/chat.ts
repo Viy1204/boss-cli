@@ -29,7 +29,10 @@ function chatRoleTag(from: ChatFrom): string {
   }
 }
 
-async function waitForChatHistoryPanelReady(page: Page, selectedTab?: string): Promise<void> {
+async function waitForChatHistoryPanelReady(
+  page: Page,
+  selectedTab?: string,
+): Promise<void> {
   const selectedTabLiteral = JSON.stringify(selectedTab ?? null);
   await page.waitForFunction(
     `(() => {
@@ -55,7 +58,9 @@ async function waitForChatHistoryPanelReady(page: Page, selectedTab?: string): P
   );
 }
 
-async function fetchColleagueChatHistorySection(page: Page): Promise<string | null> {
+async function fetchColleagueChatHistorySection(
+  page: Page,
+): Promise<string | null> {
   const clicked = (await page.evaluate(`(() => {
     function norm(v) {
       return (v ?? "").replace(/\\s+/g, " ").trim();
@@ -92,7 +97,10 @@ async function fetchColleagueChatHistorySection(page: Page): Promise<string | nu
     return null;
   }
 
-  await sleepRandom(CHAT_HISTORY_DIALOG_WAIT_MS.min, CHAT_HISTORY_DIALOG_WAIT_MS.max);
+  await sleepRandom(
+    CHAT_HISTORY_DIALOG_WAIT_MS.min,
+    CHAT_HISTORY_DIALOG_WAIT_MS.max,
+  );
 
   try {
     await waitForChatHistoryPanelReady(page);
@@ -135,16 +143,25 @@ async function fetchColleagueChatHistorySection(page: Page): Promise<string | nu
   };
 
   await clickTab('同事沟通');
-  await sleepRandom(CHAT_HISTORY_TAB_SWITCH_MS.min, CHAT_HISTORY_TAB_SWITCH_MS.max);
+  await sleepRandom(
+    CHAT_HISTORY_TAB_SWITCH_MS.min,
+    CHAT_HISTORY_TAB_SWITCH_MS.max,
+  );
   await waitForChatHistoryPanelReady(page, '同事沟通');
   const rowsColleague = await scrapeRows();
 
   await clickTab('我的沟通');
-  await sleepRandom(CHAT_HISTORY_TAB_SWITCH_MS.min, CHAT_HISTORY_TAB_SWITCH_MS.max);
+  await sleepRandom(
+    CHAT_HISTORY_TAB_SWITCH_MS.min,
+    CHAT_HISTORY_TAB_SWITCH_MS.max,
+  );
   await waitForChatHistoryPanelReady(page, '我的沟通');
   const rowsMine = await scrapeRows();
 
-  const fmt = (label: string, rows: Array<{ action: string; operat: string }>): string[] => {
+  const fmt = (
+    label: string,
+    rows: Array<{ action: string; operat: string }>,
+  ): string[] => {
     const lines = [`[${label}]`];
     if (rows.length === 0) {
       lines.push('(暂无)');
@@ -210,8 +227,9 @@ async function closeChatHistoryPopup(page: Page): Promise<void> {
         }
       })()`);
     }
-    await page.waitForFunction(
-      `(() => {
+    await page
+      .waitForFunction(
+        `(() => {
         const roots = Array.from(document.querySelectorAll(".boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history"));
         return roots.every((el) => {
           if (!(el instanceof HTMLElement)) return true;
@@ -220,9 +238,12 @@ async function closeChatHistoryPopup(page: Page): Promise<void> {
           return st.display === "none" || st.visibility === "hidden" || r.width <= 0 || r.height <= 0;
         });
       })()`,
-      { timeout: 3_000, polling: 100 },
-    ).catch(() => {});
-    const popupWrap = await page.$('.boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history');
+        { timeout: 3_000, polling: 100 },
+      )
+      .catch(() => {});
+    const popupWrap = await page.$(
+      '.boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history',
+    );
     if (popupWrap) {
       await page.evaluate(`(() => {
         const root =
@@ -231,8 +252,9 @@ async function closeChatHistoryPopup(page: Page): Promise<void> {
         const c = root?.querySelector(".boss-popup__close") ?? document.querySelector(".boss-popup__close");
         c?.click();
       })()`);
-      await page.waitForFunction(
-        `(() => {
+      await page
+        .waitForFunction(
+          `(() => {
           const roots = Array.from(document.querySelectorAll(".boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history"));
           return roots.every((el) => {
             if (!(el instanceof HTMLElement)) return true;
@@ -241,8 +263,9 @@ async function closeChatHistoryPopup(page: Page): Promise<void> {
             return st.display === "none" || st.visibility === "hidden" || r.width <= 0 || r.height <= 0;
           });
         })()`,
-        { timeout: 2_500, polling: 100 },
-      ).catch(() => {});
+          { timeout: 2_500, polling: 100 },
+        )
+        .catch(() => {});
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -324,7 +347,10 @@ async function fetchCandidateSummary(
   return scraped;
 }
 
-async function waitForOpenedCandidateChat(page: Page, expectedName: string): Promise<void> {
+async function waitForOpenedCandidateChat(
+  page: Page,
+  expectedName: string,
+): Promise<void> {
   const expectedNameLiteral = JSON.stringify(expectedName);
   await page.waitForFunction(
     `(() => {
@@ -376,7 +402,9 @@ async function waitForOpenedCandidateChat(page: Page, expectedName: string): Pro
   );
 }
 
-async function scrapeCurrentChatMessages(page: Page): Promise<ChatMessageSnapshot> {
+async function scrapeCurrentChatMessages(
+  page: Page,
+): Promise<ChatMessageSnapshot> {
   return (await page.evaluate(`(() => {
     const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
     const isVisible = (el) => {
@@ -439,7 +467,10 @@ async function scrapeCurrentChatMessages(page: Page): Promise<ChatMessageSnapsho
   })()`)) as ChatMessageSnapshot;
 }
 
-async function renderOpenedCandidateChat(page: Page, foundName: string): Promise<string> {
+async function renderOpenedCandidateChat(
+  page: Page,
+  foundName: string,
+): Promise<string> {
   const scraped = await scrapeCurrentChatMessages(page);
   const detailLines = scraped.messages.map((m) => {
     const tag = chatRoleTag(m.from);
@@ -501,7 +532,9 @@ export async function runOpenCandidateChatByIndex(
   },
 ): Promise<string> {
   if (!Number.isInteger(params.index) || params.index < 1) {
-    throw new Error(`聊天列表序号必须是从 1 开始的整数，当前值：${params.index}`);
+    throw new Error(
+      `聊天列表序号必须是从 1 开始的整数，当前值：${params.index}`,
+    );
   }
   const filter = params.filter ?? 'all';
   const expectedName = params.expectedName?.trim() ?? '';
@@ -509,7 +542,9 @@ export async function runOpenCandidateChatByIndex(
 
   await ensureChatListReady(page, 'all');
   if (!isBossChatIndexUrl(page.url())) {
-    throw new Error('当前不在沟通列表页（/web/chat/index），无法打开候选人聊天。');
+    throw new Error(
+      '当前不在沟通列表页（/web/chat/index），无法打开候选人聊天。',
+    );
   }
 
   const rowInfo = (await page.evaluate(`(() => {
@@ -546,7 +581,9 @@ export async function runOpenCandidateChatByIndex(
     );
   }
   if (expectedName) {
-    const matched = exact ? rowInfo.name === expectedName : rowInfo.name.includes(expectedName);
+    const matched = exact
+      ? rowInfo.name === expectedName
+      : rowInfo.name.includes(expectedName);
     if (!matched) {
       throw new Error(
         `聊天列表序号 ${params.index} 的候选人是「${rowInfo.name}」，与指定姓名「${expectedName}」不匹配。`,
@@ -555,7 +592,10 @@ export async function runOpenCandidateChatByIndex(
   }
 
   await page.mouse.click(rowInfo.x, rowInfo.y, { delay: 40 });
-  await sleepRandom(OPEN_CHAT_AFTER_ROW_CLICK_MS.min, OPEN_CHAT_AFTER_ROW_CLICK_MS.max);
+  await sleepRandom(
+    OPEN_CHAT_AFTER_ROW_CLICK_MS.min,
+    OPEN_CHAT_AFTER_ROW_CLICK_MS.max,
+  );
   await waitForOpenedCandidateChat(page, rowInfo.name);
   return renderOpenedCandidateChat(page, rowInfo.name);
 }
@@ -570,10 +610,13 @@ export async function runOpenCandidateChat(
   try {
     await ensureChatListReady(page);
     if (!isBossChatIndexUrl(page.url())) {
-      throw new Error('当前不在沟通列表页（/web/chat/index），无法打开候选人聊天。');
+      throw new Error(
+        '当前不在沟通列表页（/web/chat/index），无法打开候选人聊天。',
+      );
     }
 
-    const norm = (v: string | null | undefined) => (v ?? '').replace(/\s+/g, ' ').trim();
+    const norm = (v: string | null | undefined) =>
+      (v ?? '').replace(/\s+/g, ' ').trim();
     const matcher = (value: string) =>
       exact ? value === targetName : value.includes(targetName);
     let targetWrap: Awaited<ReturnType<typeof page.$>> | null = null;
@@ -625,9 +668,15 @@ export async function runOpenCandidateChat(
         stuckRounds = 0;
       }
       if (scrollState.atEnd) {
-        await sleepRandom(LIST_LAZY_LOAD_WAIT_MS.min, LIST_LAZY_LOAD_WAIT_MS.max);
+        await sleepRandom(
+          LIST_LAZY_LOAD_WAIT_MS.min,
+          LIST_LAZY_LOAD_WAIT_MS.max,
+        );
       }
-      await sleepRandom(OPEN_CHAT_SCROLL_GAP_MS.min, OPEN_CHAT_SCROLL_GAP_MS.max);
+      await sleepRandom(
+        OPEN_CHAT_SCROLL_GAP_MS.min,
+        OPEN_CHAT_SCROLL_GAP_MS.max,
+      );
     }
 
     if (!targetWrap) {
@@ -681,7 +730,10 @@ export async function runOpenCandidateChat(
     }
     await page.mouse.click(clickPoint.x, clickPoint.y, { delay: 40 });
 
-    await sleepRandom(OPEN_CHAT_AFTER_ROW_CLICK_MS.min, OPEN_CHAT_AFTER_ROW_CLICK_MS.max);
+    await sleepRandom(
+      OPEN_CHAT_AFTER_ROW_CLICK_MS.min,
+      OPEN_CHAT_AFTER_ROW_CLICK_MS.max,
+    );
 
     try {
       await waitForOpenedCandidateChat(page, foundName);

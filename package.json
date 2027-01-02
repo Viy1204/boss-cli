@@ -50,6 +50,10 @@
     "build": "tsc",
     "dev": "npm run build && node dist/cli/index.js",
     "deploy": "node scripts/deploy.mjs",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "prepare": "lefthook install 1>&2",
     "test": "npm run build && node scripts/check-comments.mjs && node --test tests/*.test.mjs",
     "test:baidu": "node --env-file=.env scripts/test-baidu-ocr.mjs"
   },
@@ -58,7 +62,9 @@
     "puppeteer-core": "^24.29.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^24.10.0",
+    "lefthook": "^2.3.3",
     "ssh2": "^1.17.0",
     "typescript": "^5.3.3"
   },

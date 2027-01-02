@@ -1,4 +1,4 @@
-import { GREET_PAYWALL_WAIT_MAX_MS, ONLINE_RESUME_IFRAME_WAIT_MAX_MS } from '../browser/human_delay.js';
+import { GREET_PAYWALL_WAIT_MAX_MS, ONLINE_RESUME_IFRAME_WAIT_MAX_MS, } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
 import { frameHasVisibleCResumeIframe } from './c_resume_capture.js';
 export const OVERLAY_ROOT_SELECTOR = '.boss-popup__wrapper, .boss-dialog__wrapper, .ui-dialog, .vip-filter-guide-dialog, .dialog-wrap.active, .dialog-container, [role="dialog"]';

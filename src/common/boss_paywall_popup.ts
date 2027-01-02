@@ -1,5 +1,8 @@
 import type { Page } from 'puppeteer-core';
-import { GREET_PAYWALL_WAIT_MAX_MS, ONLINE_RESUME_IFRAME_WAIT_MAX_MS } from '../browser/human_delay.js';
+import {
+  GREET_PAYWALL_WAIT_MAX_MS,
+  ONLINE_RESUME_IFRAME_WAIT_MAX_MS,
+} from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
 import { frameHasVisibleCResumeIframe } from './c_resume_capture.js';
 
@@ -123,7 +126,9 @@ export async function waitForBossPaywallPopup(
   return false;
 }
 
-export async function closeBossPaywallPopupIfPresent(page: Page): Promise<boolean> {
+export async function closeBossPaywallPopupIfPresent(
+  page: Page,
+): Promise<boolean> {
   const closed = (await page.evaluate(`(() => {
     ${buildFindPaywallRootScript()}
     const root = findPaywallRoot();

@@ -35,11 +35,20 @@ const SHORT_CAPTURE_PIXELS = 900 * 3000;
 test('recruiting-copilot#37 实测样本：正常截图判 ok，只有水印的空壳判 blank', () => {
   withEnv({ BOSS_RESUME_BLANK_BYTES_PER_PIXEL: undefined }, () => {
     for (const bytes of [90 * KB, 150 * KB, 300 * KB]) {
-      assert.equal(classifyResumeCaptureDensity(bytes, SHORT_CAPTURE_PIXELS).verdict, 'ok');
+      assert.equal(
+        classifyResumeCaptureDensity(bytes, SHORT_CAPTURE_PIXELS).verdict,
+        'ok',
+      );
     }
     for (const bytes of [3 * KB, 21 * KB, 24 * KB, 33 * KB, 35 * KB]) {
-      assert.equal(classifyResumeCaptureDensity(bytes, SHORT_CAPTURE_PIXELS).verdict, 'blank');
-      assert.equal(classifyResumeCaptureDensity(bytes, TALL_CAPTURE_PIXELS).verdict, 'blank');
+      assert.equal(
+        classifyResumeCaptureDensity(bytes, SHORT_CAPTURE_PIXELS).verdict,
+        'blank',
+      );
+      assert.equal(
+        classifyResumeCaptureDensity(bytes, TALL_CAPTURE_PIXELS).verdict,
+        'blank',
+      );
     }
   });
 });
@@ -52,22 +61,34 @@ test('过线但离阈值不到 2 倍的样本判 borderline，让调用方看见
       classifyResumeCaptureDensity(threshold * 1.5 * pixels, pixels).verdict,
       'borderline',
     );
-    assert.equal(classifyResumeCaptureDensity(threshold * 2.5 * pixels, pixels).verdict, 'ok');
-    assert.equal(classifyResumeCaptureDensity(threshold * pixels, pixels).verdict, 'borderline');
+    assert.equal(
+      classifyResumeCaptureDensity(threshold * 2.5 * pixels, pixels).verdict,
+      'ok',
+    );
+    assert.equal(
+      classifyResumeCaptureDensity(threshold * pixels, pixels).verdict,
+      'borderline',
+    );
   });
 });
 
 test('阈值设 0 关闭该检查，一切都判 ok', () => {
   withEnv({ BOSS_RESUME_BLANK_BYTES_PER_PIXEL: '0' }, () => {
     assert.equal(blankBytesPerPixelThreshold(), 0);
-    assert.equal(classifyResumeCaptureDensity(1, SHORT_CAPTURE_PIXELS).verdict, 'ok');
+    assert.equal(
+      classifyResumeCaptureDensity(1, SHORT_CAPTURE_PIXELS).verdict,
+      'ok',
+    );
   });
 });
 
 test('阈值可调高，用来在自己的样本上收紧判定', () => {
   withEnv({ BOSS_RESUME_BLANK_BYTES_PER_PIXEL: '0.05' }, () => {
     assert.equal(blankBytesPerPixelThreshold(), 0.05);
-    assert.equal(classifyResumeCaptureDensity(90 * KB, SHORT_CAPTURE_PIXELS).verdict, 'blank');
+    assert.equal(
+      classifyResumeCaptureDensity(90 * KB, SHORT_CAPTURE_PIXELS).verdict,
+      'blank',
+    );
   });
 });
 

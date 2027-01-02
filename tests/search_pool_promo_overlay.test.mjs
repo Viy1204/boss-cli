@@ -113,7 +113,9 @@ function createOverlayFixture(config = {}) {
       }
       const tagMatch = /^([a-z0-9]+)/i.exec(s);
       if (tagMatch && el._tag !== tagMatch[1].toLowerCase()) return false;
-      const clsMatches = [...s.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+      const clsMatches = [...s.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map(
+        (m) => m[1],
+      );
       if (clsMatches.length > 0) {
         const classes = (el.className || '').split(/\s+/).filter(Boolean);
         return clsMatches.every((c) => classes.includes(c));
@@ -128,7 +130,10 @@ function createOverlayFixture(config = {}) {
     return el;
   }
 
-  function buildVipFilterGuideDialog({ hidden = false, hiddenAncestor = false } = {}) {
+  function buildVipFilterGuideDialog({
+    hidden = false,
+    hiddenAncestor = false,
+  } = {}) {
     const root = makeEl('div', '', 'ui-dialog vip-filter-guide-dialog');
     const title = makeEl('h3', '过滤不符牛人', 'title');
     const desc = makeEl('p', '自动过滤不符牛人，急速提升工作效率', 'desc');
@@ -148,8 +153,10 @@ function createOverlayFixture(config = {}) {
     root.appendChild(banner);
     root.appendChild(cta);
     root.appendChild(closeBtn);
-    root.textContent = '过滤不符牛人 自动过滤不符牛人，急速提升工作效率 开通VIP立享该特权';
-    root.innerText = '过滤不符牛人\n自动过滤不符牛人，急速提升工作效率\n开通VIP立享该特权';
+    root.textContent =
+      '过滤不符牛人 自动过滤不符牛人，急速提升工作效率 开通VIP立享该特权';
+    root.innerText =
+      '过滤不符牛人\n自动过滤不符牛人，急速提升工作效率\n开通VIP立享该特权';
     if (hidden) {
       root.style.display = 'none';
     }
@@ -181,11 +188,22 @@ function createOverlayFixture(config = {}) {
     return root;
   }
 
-  function buildGreetDialog({ card = false, exhausted = false, customTitle, customConfirm, customBody } = {}) {
-    const dlg = makeEl('div', '', 'boss-popup__wrapper boss-dialog__wrapper common-job-list-dialog');
+  function buildGreetDialog({
+    card = false,
+    exhausted = false,
+    customTitle,
+    customConfirm,
+    customBody,
+  } = {}) {
+    const dlg = makeEl(
+      'div',
+      '',
+      'boss-popup__wrapper boss-dialog__wrapper common-job-list-dialog',
+    );
     const title = makeEl(
       'h3',
-      customTitle ?? (card ? '选择该牛人开聊职位' : '使用VVIP账号沟通权益联系牛人'),
+      customTitle ??
+        (card ? '选择该牛人开聊职位' : '使用VVIP账号沟通权益联系牛人'),
     );
     const list = makeEl('ul', '', 'select-list');
     const li = makeEl('li', '', 'active');
@@ -230,7 +248,7 @@ function createOverlayFixture(config = {}) {
   const close = makeEl('div', '×', 'boss-popup__close');
   close.click = () => {
     state.detail = false;
-    state.topOverlays = state.topOverlays.filter(el => el !== detailDrawer);
+    state.topOverlays = state.topOverlays.filter((el) => el !== detailDrawer);
   };
   detailDrawer.appendChild(close);
   const detail = makeEl('div', '', 'resume-simple-box');
@@ -238,7 +256,10 @@ function createOverlayFixture(config = {}) {
   const rightSide = makeEl('div', '', 'resume-right-side');
   const modesWrap = makeEl('div', '', 'change-chat-mode-wrap');
   const modes = ['account', 'card'].map((mode) => {
-    const el = makeEl('div', mode === 'account' ? '使用账号权益进行沟通' : '使用畅聊卡进行沟通');
+    const el = makeEl(
+      'div',
+      mode === 'account' ? '使用账号权益进行沟通' : '使用畅聊卡进行沟通',
+    );
     Object.defineProperty(el, 'className', {
       get: () => 'chat-mode' + (state.mode === mode ? ' checked' : ''),
     });
@@ -276,7 +297,9 @@ function createOverlayFixture(config = {}) {
     }
   };
   const card = makeEl('div', '', 'geek-info-card');
-  card.__vue__ = { $props: { geek: { geekCard: { encryptGeekId: 'candidate-1' } } } };
+  card.__vue__ = {
+    $props: { geek: { geekCard: { encryptGeekId: 'candidate-1' } } },
+  };
   card.appendChild(name);
   card.appendChild(summary);
   card.appendChild(contact);
@@ -285,13 +308,16 @@ function createOverlayFixture(config = {}) {
   const pageDoc = {
     elementFromPoint: (x) => {
       if (!state.dialog) return null;
-      const buttons = state.dialog.querySelectorAll("button");
-      return x >= 120 ? buttons.find(b => b.textContent !== "取消") : buttons.find(b => b.textContent === "取消");
+      const buttons = state.dialog.querySelectorAll('button');
+      return x >= 120
+        ? buttons.find((b) => b.textContent !== '取消')
+        : buttons.find((b) => b.textContent === '取消');
     },
     querySelector: (sel) => pageDoc.querySelectorAll(sel)[0] ?? null,
     querySelectorAll: (sel) => {
       const results = [];
-      if (sel.includes('iframe[name="searchFrame"]')) results.push(searchIframe);
+      if (sel.includes('iframe[name="searchFrame"]'))
+        results.push(searchIframe);
       const candidates = [
         ...(state.dialog ? [state.dialog] : []),
         ...state.topOverlays,
@@ -319,7 +345,9 @@ function createOverlayFixture(config = {}) {
 
   const topWindow = { document: pageDoc, getComputedStyle: (el) => el.style };
   topWindow.top = topWindow;
-  Object.defineProperty(topWindow, 'location', { get: () => new URL(state.url) });
+  Object.defineProperty(topWindow, 'location', {
+    get: () => new URL(state.url),
+  });
   const frameWindow = { top: topWindow, getComputedStyle: (el) => el.style };
 
   const evaluate = (script, document) => {
@@ -371,7 +399,11 @@ function createOverlayFixture(config = {}) {
 
 const greet = async (f, dryRun = false) => {
   const [row] = await searchPool.captureSearchPoolSnapshot(f.frame);
-  return greetSearchPoolOnPage(f.page, { index: 1, snapshotRef: row.snapshotRef, dryRun });
+  return greetSearchPoolOnPage(f.page, {
+    index: 1,
+    snapshotRef: row.snapshotRef,
+    dryRun,
+  });
 };
 
 test('dry-run 点击联系Ta出现 VIP 推广层时报告推广层文案而非无弹层，并安全关闭', async () => {
@@ -380,7 +412,7 @@ test('dry-run 点击联系Ta出现 VIP 推广层时报告推广层文案而非�
       state.topOverlays.push(buildVipFilterGuideDialog());
     },
   });
-  await assert.rejects(greet(f, true), err => {
+  await assert.rejects(greet(f, true), (err) => {
     assert.doesNotMatch(err.message, /未出现确认弹层/);
     assert.match(err.message, /VIP|推广/);
     assert.match(err.message, /过滤不符牛人/);
@@ -400,17 +432,14 @@ test('正式 greet 点击联系Ta出现 VIP 推广层时明确报错并关闭，
       state.topOverlays.push(buildVipFilterGuideDialog());
     },
   });
-  await assert.rejects(
-    greet(f, false),
-    (err) => {
-      assert.match(err.message, /VIP|推广/);
-      assert.match(err.message, /过滤不符牛人/);
-      assert.match(err.message, /开通VIP立享该特权/);
-      assert.match(err.message, /未确认/);
-      assert.match(err.message, /未重试/);
-      return true;
-    },
-  );
+  await assert.rejects(greet(f, false), (err) => {
+    assert.match(err.message, /VIP|推广/);
+    assert.match(err.message, /过滤不符牛人/);
+    assert.match(err.message, /开通VIP立享该特权/);
+    assert.match(err.message, /未确认/);
+    assert.match(err.message, /未重试/);
+    return true;
+  });
   assert.equal(f.state.promoCloses, 1);
   assert.equal(f.state.promoCtaClicks, 0);
   assert.equal(f.state.contacts, 1);
@@ -432,7 +461,10 @@ test('searchFrame 子文档内弹出 VIP 推广层同样识别并阻止重试', 
 });
 
 test('隐藏的 vip-filter-guide-dialog（自身或祖先不可见）不误判为推广层', async () => {
-  for (const cfg of [{ preHiddenPromo: true }, { preHiddenAncestorPromo: true }]) {
+  for (const cfg of [
+    { preHiddenPromo: true },
+    { preHiddenAncestorPromo: true },
+  ]) {
     const f = createOverlayFixture({
       ...cfg,
       onClick: ({ state, buildGreetDialog }) => {
@@ -463,7 +495,7 @@ test('点击后出现未识别可见弹层时输出脱敏诊断且不点击其�
         state.topOverlays.push(buildUnknownModal());
       },
     });
-    await assert.rejects(greet(f, dryRun), err => {
+    await assert.rejects(greet(f, dryRun), (err) => {
       assert.match(err.message, /未识别/);
       assert.match(err.message, /风险提示/);
       assert.match(err.message, /我知道了/);
@@ -488,16 +520,16 @@ test('未知权益状态的确认弹层报错包含脱敏弹层诊断且不泄�
       });
     },
   });
-  await assert.rejects(
-    greet(f, false),
-    (err) => {
-      assert.match(err.message, /无法可靠确认账号权益状态（新权益弹层 \/ 立即联系）/);
-      assert.match(err.message, /disabled=true/);
-      assert.match(err.message, /当前岗位需升级权益/);
-      assert.doesNotMatch(err.message, /13800138000/);
-      return true;
-    },
-  );
+  await assert.rejects(greet(f, false), (err) => {
+    assert.match(
+      err.message,
+      /无法可靠确认账号权益状态（新权益弹层 \/ 立即联系）/,
+    );
+    assert.match(err.message, /disabled=true/);
+    assert.match(err.message, /当前岗位需升级权益/);
+    assert.doesNotMatch(err.message, /13800138000/);
+    return true;
+  });
   assert.equal(f.state.cancels, 0);
   assert.equal(f.state.confirms, 0);
 });
@@ -512,14 +544,11 @@ test('切卡重试后遇到 VIP 推广层时明确报告推广层并关闭，不
       }
     },
   });
-  await assert.rejects(
-    greet(f, false),
-    (err) => {
-      assert.match(err.message, /VIP|推广/);
-      assert.match(err.message, /过滤不符牛人/);
-      return true;
-    },
-  );
+  await assert.rejects(greet(f, false), (err) => {
+    assert.match(err.message, /VIP|推广/);
+    assert.match(err.message, /过滤不符牛人/);
+    return true;
+  });
   assert.equal(f.state.contacts, 2);
   assert.equal(f.state.promoCloses, 1);
   assert.equal(f.state.confirms, 0);
@@ -528,12 +557,20 @@ test('切卡重试后遇到 VIP 推广层时明确报告推广层并关闭，不
 test('boss_paywall_popup 公共检测能识别并关闭 vip-filter-guide-dialog 且忽略隐藏实例', async () => {
   const hiddenFixture = createOverlayFixture({ preHiddenPromo: true });
   assert.equal(await detectBossPaywallPopup(hiddenFixture.page), false);
-  assert.equal(await describeBossPaywallPopupIfPresent(hiddenFixture.page, 'greet'), null);
+  assert.equal(
+    await describeBossPaywallPopupIfPresent(hiddenFixture.page, 'greet'),
+    null,
+  );
 
   const visibleFixture = createOverlayFixture();
-  visibleFixture.state.topOverlays.push(visibleFixture.buildVipFilterGuideDialog());
+  visibleFixture.state.topOverlays.push(
+    visibleFixture.buildVipFilterGuideDialog(),
+  );
   assert.equal(await detectBossPaywallPopup(visibleFixture.page), true);
-  const desc = await describeBossPaywallPopupIfPresent(visibleFixture.page, 'greet');
+  const desc = await describeBossPaywallPopupIfPresent(
+    visibleFixture.page,
+    'greet',
+  );
   assert.ok(desc);
   assert.match(desc, /过滤不符牛人|VIP/);
   assert.equal(await closeBossPaywallPopupIfPresent(visibleFixture.page), true);
@@ -549,5 +586,11 @@ test('不同 frame 的推广和未知层同时出现，两个层内均零点击'
     },
   });
   await assert.rejects(greet(f, true), /并存/);
-  assert.equal(f.state.promoCloses + f.state.promoCtaClicks + f.state.unknownButtonClicks + f.state.confirms, 0);
+  assert.equal(
+    f.state.promoCloses +
+      f.state.promoCtaClicks +
+      f.state.unknownButtonClicks +
+      f.state.confirms,
+    0,
+  );
 });

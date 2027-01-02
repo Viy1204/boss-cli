@@ -22,8 +22,12 @@ export function getPackageMeta() {
 }
 export function compareSemver(a, b) {
     const core = (s) => s.split('-')[0] ?? '';
-    const pa = core(a).split('.').map((x) => parseInt(x, 10));
-    const pb = core(b).split('.').map((x) => parseInt(x, 10));
+    const pa = core(a)
+        .split('.')
+        .map((x) => parseInt(x, 10));
+    const pb = core(b)
+        .split('.')
+        .map((x) => parseInt(x, 10));
     if (pa.some((n) => Number.isNaN(n)) || pb.some((n) => Number.isNaN(n))) {
         throw new Error(`无法解析的版本号: ${JSON.stringify(a)} / ${JSON.stringify(b)}`);
     }
@@ -53,7 +57,8 @@ export async function fetchNpmLatestVersion(packageName) {
     return data.version;
 }
 function getUpdateCheckStatePath() {
-    return process.env.BOSS_CLI_UPDATE_CHECK_STATE_PATH?.trim() || UPDATE_CHECK_STATE_FILE;
+    return (process.env.BOSS_CLI_UPDATE_CHECK_STATE_PATH?.trim() ||
+        UPDATE_CHECK_STATE_FILE);
 }
 function shouldCheckFromState(state, now, intervalMs) {
     if (!state) {

@@ -3,10 +3,11 @@ import { ensureBrowserSession, getBrowserRef, getPageRef, setSessionPage, } from
 import { bringToFrontUnlessMinimized } from '../browser/cdp_browser.js';
 import { CONTEXT_DESTROY_RETRY_MS } from '../browser/human_delay.js';
 import { sleepRandom } from '../browser/timing.js';
-import { getBossPageRiskState, installBossPageGuards } from './boss_page_guards.js';
+import { getBossPageRiskState, installBossPageGuards, } from './boss_page_guards.js';
 import { withBossSessionLock } from './boss_session_lock.js';
 export { getBossPageRiskState };
-const SHOULD_DISABLE_JS = process.env.BOSS_BROWSER_DISABLE_JS === 'true' || process.env.BOSS_BROWSER_DISABLE_JS === '1';
+const SHOULD_DISABLE_JS = process.env.BOSS_BROWSER_DISABLE_JS === 'true' ||
+    process.env.BOSS_BROWSER_DISABLE_JS === '1';
 const MENU_LIST_MOUNT_TIMEOUT_MS = 30_000;
 async function pickExistingPage(browser) {
     const pages = (await browser.pages()).filter((p) => !p.isClosed());
@@ -78,7 +79,8 @@ export async function ensureMenuListMountedAfterLoad(page) {
     }
     catch (e) {
         const err = e instanceof Error ? e : new Error(String(e));
-        const timedOut = err.name === 'TimeoutError' || /timeout|waiting failed/i.test(err.message);
+        const timedOut = err.name === 'TimeoutError' ||
+            /timeout|waiting failed/i.test(err.message);
         if (timedOut) {
             throw new Error(`在 ${MENU_LIST_MOUNT_TIMEOUT_MS / 1000}s 内未出现侧栏 .menu-list（页面或仍在加载，或未登录无法进入主壳）。`);
         }

@@ -7,15 +7,27 @@ const SHOULD_ALLOW_VERBOSE_CONSOLE = process.env.BOSS_BROWSER_ALLOW_VERBOSE_CONS
 const BLOCKED_SECURITY_SCRIPT_PATTERNS = [
     { urlPattern: '*zhipin-security/web/boss/*', requestStage: 'Request' },
     { urlPattern: '*zhipin-boss*risk-detection*', requestStage: 'Request' },
-    { urlPattern: '*bosszhipin.com/static/zhipin/geek/sdk/*', requestStage: 'Request' },
+    {
+        urlPattern: '*bosszhipin.com/static/zhipin/geek/sdk/*',
+        requestStage: 'Request',
+    },
 ];
 const REPORT_REQUEST_PATTERNS = [
     { urlPattern: '*logapi.zhipin.com/dap/api/json*', requestStage: 'Request' },
-    { urlPattern: '*logapi-dev.weizhipin.com/dap/api/json*', requestStage: 'Request' },
+    {
+        urlPattern: '*logapi-dev.weizhipin.com/dap/api/json*',
+        requestStage: 'Request',
+    },
     { urlPattern: '*apm-fe.zhipin.com/wapi/zpApm/*', requestStage: 'Request' },
-    { urlPattern: '*apm-fe-qa.weizhipin.com/wapi/zpApm/*', requestStage: 'Request' },
+    {
+        urlPattern: '*apm-fe-qa.weizhipin.com/wapi/zpApm/*',
+        requestStage: 'Request',
+    },
     { urlPattern: '*warlock.zhipin.com/wapi/warlock/*', requestStage: 'Request' },
-    { urlPattern: '*shink.zhipin.com/wapi/dapCommon/json*', requestStage: 'Request' },
+    {
+        urlPattern: '*shink.zhipin.com/wapi/dapCommon/json*',
+        requestStage: 'Request',
+    },
 ];
 const SHOULD_ALLOW_RISK_NAV = process.env.BOSS_BROWSER_ALLOW_RISK_NAV === 'true' ||
     process.env.BOSS_BROWSER_ALLOW_RISK_NAV === '1';
@@ -28,7 +40,10 @@ const RISK_NAVIGATION_PATTERNS = [
     { urlPattern: '*/web/passport/zp/security.html*', requestStage: 'Request' },
     { urlPattern: '*/web/passport/cm/403.html*', requestStage: 'Request' },
     { urlPattern: '*/web/passport/cm/verify.html*', requestStage: 'Request' },
-    { urlPattern: '*/web/passport/cm/security-check.html*', requestStage: 'Request' },
+    {
+        urlPattern: '*/web/passport/cm/security-check.html*',
+        requestStage: 'Request',
+    },
 ];
 const REPORT_REQUEST_RE = /(?:logapi(?:-dev)?\.(?:zhipin|weizhipin)\.com\/dap\/api\/json|apm-fe(?:-qa)?\.(?:zhipin|weizhipin)\.com\/wapi\/zpApm\/|warlock\.zhipin\.com\/wapi\/warlock\/|shink\.zhipin\.com\/wapi\/dapCommon\/json)/i;
 const RISK_NAVIGATION_RE = /about:blank|\/web\/common\/(?:403|nonsupport)\.html|\/web\/user\/safe\/verify|\/web\/passport\/(?:zp\/(?:403|verify|security)\.html|cm\/(?:403|verify|security-check)\.html)/i;
@@ -86,7 +101,10 @@ function buildNoContentResponseHeaders(headers) {
     return [
         { name: 'access-control-allow-origin', value: origin },
         { name: 'access-control-allow-credentials', value: 'true' },
-        { name: 'access-control-allow-methods', value: 'GET,POST,PUT,PATCH,DELETE,OPTIONS' },
+        {
+            name: 'access-control-allow-methods',
+            value: 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+        },
         { name: 'access-control-allow-headers', value: requestedHeaders },
         { name: 'cache-control', value: 'no-store' },
     ];
@@ -318,9 +336,7 @@ const BOSS_PAGE_GUARD_SCRIPT_TEMPLATE = `(function() {
   }
 })();`;
 function buildPageGuardScript() {
-    return BOSS_PAGE_GUARD_SCRIPT_TEMPLATE
-        .replace('__SHOULD_ALLOW_CONSOLE_CLEAR__', SHOULD_ALLOW_CONSOLE_CLEAR ? 'true' : 'false')
-        .replace('__SHOULD_ALLOW_VERBOSE_CONSOLE__', SHOULD_ALLOW_VERBOSE_CONSOLE ? 'true' : 'false');
+    return BOSS_PAGE_GUARD_SCRIPT_TEMPLATE.replace('__SHOULD_ALLOW_CONSOLE_CLEAR__', SHOULD_ALLOW_CONSOLE_CLEAR ? 'true' : 'false').replace('__SHOULD_ALLOW_VERBOSE_CONSOLE__', SHOULD_ALLOW_VERBOSE_CONSOLE ? 'true' : 'false');
 }
 const browsersWithTargetGuard = new WeakSet();
 const pendingGuards = new WeakMap();
@@ -344,8 +360,7 @@ async function relaxRiskNavigationBlocking(page) {
     const cdp = cdpSessionByPage.get(page);
     if (!cdp)
         return;
-    await cdp
-        .send('Fetch.enable', {
+    await cdp.send('Fetch.enable', {
         patterns: [...BLOCKED_SECURITY_SCRIPT_PATTERNS, ...REPORT_REQUEST_PATTERNS],
     });
 }
@@ -413,7 +428,9 @@ function ensurePageNavigationGuard(page) {
             });
             return;
         }
-        void page.goto(BOSS_CHAT_INDEX_URL, { waitUntil: 'load', timeout: 60_000 }).catch(() => {
+        void page
+            .goto(BOSS_CHAT_INDEX_URL, { waitUntil: 'load', timeout: 60_000 })
+            .catch(() => {
             console.error(`[boss-cli] 风险页导航恢复失败：${url}`);
         });
     });
@@ -510,7 +527,9 @@ async function installBackgroundPageGuards(page) {
         await installBossPageGuards(page);
     }
     catch (error) {
-        if (!pagesWithPreload.has(page) || pagesWithInitGuard.has(page) || !isFrameNavigationError(error))
+        if (!pagesWithPreload.has(page) ||
+            pagesWithInitGuard.has(page) ||
+            !isFrameNavigationError(error))
             throw error;
         console.error('[boss-cli] 其他标签页正在导航，当前文档上下文已销毁，新文档守卫已注册。');
     }

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { SEARCH_POOL_CONTACT_LABEL_PATTERN, isChatCardDialog } from '../dist/toolset/normal-search.js';
+import {
+  SEARCH_POOL_CONTACT_LABEL_PATTERN,
+  isChatCardDialog,
+} from '../dist/toolset/normal-search.js';
 
-const matches = (label) => new RegExp(SEARCH_POOL_CONTACT_LABEL_PATTERN).test(label);
+const matches = (label) =>
+  new RegExp(SEARCH_POOL_CONTACT_LABEL_PATTERN).test(label);
 
 test('认得出平台当前的开聊按钮文案', () => {
   assert.equal(matches('立即沟通(30/140)'), true);
@@ -38,7 +42,11 @@ test('认得出账权模式下的「联系Ta」', () => {
 test('分得清畅聊卡弹层与账号权益弹层', () => {
   assert.equal(isChatCardDialog('搜索畅聊卡(3/13)'), true);
   assert.equal(isChatCardDialog('搜索畅聊卡 3/34'), true);
-  assert.equal(isChatCardDialog('立即沟通'), false, '账号权益弹层不能当成畅聊卡');
+  assert.equal(
+    isChatCardDialog('立即沟通'),
+    false,
+    '账号权益弹层不能当成畅聊卡',
+  );
   assert.equal(isChatCardDialog('立即沟通(30/140)'), false);
   assert.equal(isChatCardDialog('取消'), false);
   assert.equal(isChatCardDialog(''), false);

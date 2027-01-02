@@ -7,7 +7,11 @@ function lockFile() {
 }
 export function acquireBusyLock(command) {
     mkdirSync(join(homedir(), '.recruit-browser'), { recursive: true });
-    writeFileSync(lockFile(), JSON.stringify({ pid: process.pid, command: `boss ${command}`, startedAt: Date.now() }));
+    writeFileSync(lockFile(), JSON.stringify({
+        pid: process.pid,
+        command: `boss ${command}`,
+        startedAt: Date.now(),
+    }));
 }
 export function releaseBusyLock() {
     try {

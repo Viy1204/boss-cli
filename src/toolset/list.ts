@@ -19,9 +19,7 @@ export const CHAT_LIST_TABS = ['全部', '新招呼', '沟通中', '已约面'] 
 export type ChatListTab = (typeof CHAT_LIST_TABS)[number];
 
 export type ListFetchMode =
-  | { kind: 'window' }
-  | { kind: 'limit'; limit: number }
-  | { kind: 'all' };
+  { kind: 'window' } | { kind: 'limit'; limit: number } | { kind: 'all' };
 
 export type ListCandidatesOptions = {
   unreadOnly?: boolean;
@@ -102,7 +100,12 @@ const TOP_CATEGORY_TAB_UTILS_JS = `
 
 async function waitForCandidateListSettled(
   page: Page,
-  opts: { timeoutMs: number; pollMsMin: number; pollMsMax: number; minMsBeforeReady: number },
+  opts: {
+    timeoutMs: number;
+    pollMsMin: number;
+    pollMsMax: number;
+    minMsBeforeReady: number;
+  },
 ): Promise<void> {
   const start = Date.now();
   let prevKey: string | null = null;
@@ -136,7 +139,10 @@ async function waitForCandidateListSettled(
   );
 }
 
-async function waitForTopCategoryTabSelected(page: Page, label: ChatListTab): Promise<void> {
+async function waitForTopCategoryTabSelected(
+  page: Page,
+  label: ChatListTab,
+): Promise<void> {
   const labelLiteral = JSON.stringify(label);
   await page.waitForFunction(
     `(() => {
@@ -150,7 +156,10 @@ async function waitForTopCategoryTabSelected(page: Page, label: ChatListTab): Pr
   );
 }
 
-async function ensureTopCategoryTab(page: Page, tab?: ChatListTab): Promise<void> {
+async function ensureTopCategoryTab(
+  page: Page,
+  tab?: ChatListTab,
+): Promise<void> {
   const targetTab: ChatListTab = tab ?? '全部';
   const required = tab !== undefined;
 
@@ -167,7 +176,9 @@ async function ensureTopCategoryTab(page: Page, tab?: ChatListTab): Promise<void
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (/timeout|waiting failed/i.test(msg)) {
-        throw new Error(`未找到顶部沟通分类栏（.chat-label .label-list），无法切换到分类「${targetTab}」。`);
+        throw new Error(
+          `未找到顶部沟通分类栏（.chat-label .label-list），无法切换到分类「${targetTab}」。`,
+        );
       }
       throw e;
     }
@@ -223,7 +234,10 @@ async function clickChatFilterTab(page: Page, label: string): Promise<void> {
   })()`);
 }
 
-async function waitForChatFilterTabSelected(page: Page, label: string): Promise<void> {
+async function waitForChatFilterTabSelected(
+  page: Page,
+  label: string,
+): Promise<void> {
   const labelLiteral = JSON.stringify(label);
   await page.waitForFunction(
     `(() => {
@@ -317,7 +331,10 @@ async function readDomListSnapshot(page: Page): Promise<DomListSnapshot> {
   })()`)) as DomListSnapshot;
 }
 
-function mergeCandidateRows(seen: Map<string, CandidateItem>, rows: CandidateItem[]): number {
+function mergeCandidateRows(
+  seen: Map<string, CandidateItem>,
+  rows: CandidateItem[],
+): number {
   let added = 0;
   for (const item of rows) {
     if (!item.name) continue;
@@ -412,9 +429,15 @@ export async function collectCandidateList(
       }
 
       if (scrollState.atEnd) {
-        await sleepRandom(LIST_LAZY_LOAD_WAIT_MS.min, LIST_LAZY_LOAD_WAIT_MS.max);
+        await sleepRandom(
+          LIST_LAZY_LOAD_WAIT_MS.min,
+          LIST_LAZY_LOAD_WAIT_MS.max,
+        );
       }
-      await sleepRandom(OPEN_CHAT_SCROLL_GAP_MS.min, OPEN_CHAT_SCROLL_GAP_MS.max);
+      await sleepRandom(
+        OPEN_CHAT_SCROLL_GAP_MS.min,
+        OPEN_CHAT_SCROLL_GAP_MS.max,
+      );
     }
 
     return {
@@ -464,7 +487,9 @@ export function formatCandidateListOutput(
     return meta ? `${base}｜${meta}` : base;
   });
   const previewText =
-    lines.length > 0 ? `候选人明细：\n${lines.join('\n')}` : '候选人明细：暂无。';
+    lines.length > 0
+      ? `候选人明细：\n${lines.join('\n')}`
+      : '候选人明细：暂无。';
 
   let header: string;
   if (mode.kind === 'window' && !opts.tab) {

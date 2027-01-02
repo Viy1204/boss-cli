@@ -176,7 +176,8 @@ async function closeChatHistoryPopup(page) {
         }
       })()`);
         }
-        await page.waitForFunction(`(() => {
+        await page
+            .waitForFunction(`(() => {
         const roots = Array.from(document.querySelectorAll(".boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history"));
         return roots.every((el) => {
           if (!(el instanceof HTMLElement)) return true;
@@ -184,7 +185,8 @@ async function closeChatHistoryPopup(page) {
           const r = el.getBoundingClientRect();
           return st.display === "none" || st.visibility === "hidden" || r.width <= 0 || r.height <= 0;
         });
-      })()`, { timeout: 3_000, polling: 100 }).catch(() => { });
+      })()`, { timeout: 3_000, polling: 100 })
+            .catch(() => { });
         const popupWrap = await page.$('.boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history');
         if (popupWrap) {
             await page.evaluate(`(() => {
@@ -194,7 +196,8 @@ async function closeChatHistoryPopup(page) {
         const c = root?.querySelector(".boss-popup__close") ?? document.querySelector(".boss-popup__close");
         c?.click();
       })()`);
-            await page.waitForFunction(`(() => {
+            await page
+                .waitForFunction(`(() => {
           const roots = Array.from(document.querySelectorAll(".boss-popup__wrapper.chat-history, .boss-dialog__wrapper.chat-history"));
           return roots.every((el) => {
             if (!(el instanceof HTMLElement)) return true;
@@ -202,7 +205,8 @@ async function closeChatHistoryPopup(page) {
             const r = el.getBoundingClientRect();
             return st.display === "none" || st.visibility === "hidden" || r.width <= 0 || r.height <= 0;
           });
-        })()`, { timeout: 2_500, polling: 100 }).catch(() => { });
+        })()`, { timeout: 2_500, polling: 100 })
+                .catch(() => { });
         }
     }
     catch (err) {
@@ -454,7 +458,9 @@ export async function runOpenCandidateChatByIndex(page, params) {
         throw new Error(`聊天列表序号 ${params.index} 不存在；当前${filter === 'unread' ? '未读' : '全部'}列表共 ${rowInfo.total} 条。`);
     }
     if (expectedName) {
-        const matched = exact ? rowInfo.name === expectedName : rowInfo.name.includes(expectedName);
+        const matched = exact
+            ? rowInfo.name === expectedName
+            : rowInfo.name.includes(expectedName);
         if (!matched) {
             throw new Error(`聊天列表序号 ${params.index} 的候选人是「${rowInfo.name}」，与指定姓名「${expectedName}」不匹配。`);
         }

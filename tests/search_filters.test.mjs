@@ -31,7 +31,9 @@ test('不设 BOSS_SEARCH_CITY 就完全不碰城市控件——不给别人硬�
 
 test('BOSS_SEARCH_CITY 生效，且两边空白被吃掉', () => {
   withCityEnv('深圳', () => assert.equal(defaultSearchCityFromEnv(), '深圳'));
-  withCityEnv('  深圳  ', () => assert.equal(defaultSearchCityFromEnv(), '深圳'));
+  withCityEnv('  深圳  ', () =>
+    assert.equal(defaultSearchCityFromEnv(), '深圳'),
+  );
 });
 
 test('空串等同于没设，不会拿空字符串去点城市控件', () => {
@@ -40,11 +42,17 @@ test('空串等同于没设，不会拿空字符串去点城市控件', () => {
 });
 
 test('--school 按逗号拆成多项', () => {
-  assert.deepEqual(parseFilterLabels('统招本科,985院校'), ['统招本科', '985院校']);
+  assert.deepEqual(parseFilterLabels('统招本科,985院校'), [
+    '统招本科',
+    '985院校',
+  ]);
 });
 
 test('--school 认全角逗号：中文输入法下顺手打出来的就是它', () => {
-  assert.deepEqual(parseFilterLabels('统招本科，985院校'), ['统招本科', '985院校']);
+  assert.deepEqual(parseFilterLabels('统招本科，985院校'), [
+    '统招本科',
+    '985院校',
+  ]);
   assert.deepEqual(parseFilterLabels('统招本科，211院校,985院校'), [
     '统招本科',
     '211院校',
@@ -53,7 +61,10 @@ test('--school 认全角逗号：中文输入法下顺手打出来的就是它',
 });
 
 test('--school 去空白、丢空项，末尾多打一个逗号不会变成一个空条件', () => {
-  assert.deepEqual(parseFilterLabels(' 统招本科 , , 985院校 ,'), ['统招本科', '985院校']);
+  assert.deepEqual(parseFilterLabels(' 统招本科 , , 985院校 ,'), [
+    '统招本科',
+    '985院校',
+  ]);
 });
 
 test('--school 没传就是空数组，不触发院校筛选', () => {
@@ -137,10 +148,25 @@ test('SEARCH_EXCLUSION_FILTERS 定义两个过滤项的 flag、ka、文案与查
   const mod = await import('../dist/toolset/index.js');
   assert.ok(Array.isArray(mod.SEARCH_EXCLUSION_FILTERS));
   assert.deepEqual(
-    mod.SEARCH_EXCLUSION_FILTERS.map(s => ({ flag: s.flag, ka: s.ka, label: s.label, queryParam: s.queryParam })),
+    mod.SEARCH_EXCLUSION_FILTERS.map((s) => ({
+      flag: s.flag,
+      ka: s.ka,
+      label: s.label,
+      queryParam: s.queryParam,
+    })),
     [
-      { flag: '--exclude-viewed', ka: 'search_change_view_resume', label: '过滤近14天查看', queryParam: 'viewResume' },
-      { flag: '--exclude-colleague-exchange', ka: 'search_change_exchange_resume', label: '近30天未和同事交换简历', queryParam: 'exchangeResume' },
+      {
+        flag: '--exclude-viewed',
+        ka: 'search_change_view_resume',
+        label: '过滤近14天查看',
+        queryParam: 'viewResume',
+      },
+      {
+        flag: '--exclude-colleague-exchange',
+        ka: 'search_change_exchange_resume',
+        label: '近30天未和同事交换简历',
+        queryParam: 'exchangeResume',
+      },
     ],
   );
 });

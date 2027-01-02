@@ -49,7 +49,10 @@ export function getUserEnvPathForBaidu(): string {
   return USER_ENV_PATH;
 }
 
-export function writeBaiduCredentialsToUserEnv(apiKey: string, secretKey: string): void {
+export function writeBaiduCredentialsToUserEnv(
+  apiKey: string,
+  secretKey: string,
+): void {
   mergeUserEnv({
     [BAIDU_ENV_KEYS.apiKey]: apiKey,
     [BAIDU_ENV_KEYS.secretKey]: secretKey,

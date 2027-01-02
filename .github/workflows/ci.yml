@@ -32,7 +32,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: "22"
           cache: npm
       - name: Setup Chrome 2.2.0
         id: chrome
@@ -42,6 +42,10 @@ jobs:
           install-dependencies: true
       - name: Install dependencies
         run: npm ci
+      - name: Lint and format check
+        run: |
+          npm run lint
+          npm run format:check
       - name: Prepare browser environment
         env:
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
@@ -114,7 +118,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: boss-cli-${{ matrix.os }}
-          path: '*.tgz'
+          path: "*.tgz"
           if-no-files-found: error
 
   landing:

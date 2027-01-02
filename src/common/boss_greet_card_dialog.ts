@@ -9,7 +9,8 @@ import {
   VIP_PAYWALL_UI_SELECTOR,
 } from './boss_paywall_popup.js';
 
-const DIALOG_ROOT_SELECTOR = '.common-job-list-dialog, .job-list-dialog-main-ui';
+const DIALOG_ROOT_SELECTOR =
+  '.common-job-list-dialog, .job-list-dialog-main-ui';
 export const TOAST_ROOT_SELECTOR =
   '.boss-toast, .toast-con, .bzl-toast, .el-message, .ui-toast, [role="alert"]';
 
@@ -43,8 +44,12 @@ const FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT = `(() => {
   return flushed;
 })()`;
 
-export async function flushStalledSearchPoolTransitions(page: Page): Promise<boolean> {
-  return Boolean(await page.evaluate(FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT));
+export async function flushStalledSearchPoolTransitions(
+  page: Page,
+): Promise<boolean> {
+  return Boolean(
+    await page.evaluate(FLUSH_STALLED_SEARCH_POOL_TRANSITIONS_SCRIPT),
+  );
 }
 
 export const SEARCH_CANDIDATE_READER_SCRIPT = `
@@ -77,7 +82,10 @@ export const SEARCH_CANDIDATE_READER_SCRIPT = `
   const rowReference = (id, index) => id + "." + index;
 `;
 
-export function validateSearchSnapshotScript(stage: string, targetIndexExpr?: string): string {
+export function validateSearchSnapshotScript(
+  stage: string,
+  targetIndexExpr?: string,
+): string {
   const targetCheck =
     targetIndexExpr !== undefined
       ? `
@@ -158,9 +166,17 @@ export function validateSearchSnapshotScript(stage: string, targetIndexExpr?: st
   `;
 }
 
-export type SearchPoolSelection = { snapshotId: string; frameBinding: string; index: number; name: string };
+export type SearchPoolSelection = {
+  snapshotId: string;
+  frameBinding: string;
+  index: number;
+  name: string;
+};
 
-export function validatedSearchSelectionScript(selection: SearchPoolSelection, stage = '详情校验'): string {
+export function validatedSearchSelectionScript(
+  selection: SearchPoolSelection,
+  stage = '详情校验',
+): string {
   return `
     const topWindow = window.top;
     if (topWindow.location.origin !== "https://www.zhipin.com" || topWindow.location.pathname.replace(/\\/+$/, "") !== "/web/chat/search") {
@@ -192,8 +208,10 @@ export function validatedSearchSelectionScript(selection: SearchPoolSelection, s
   `;
 }
 
-export const ACCOUNT_DIALOG_TITLE_PATTERN = /^使用(?:V?VIP)?账号沟通权益联系牛人$/;
-export const CARD_DIALOG_CONFIRM_PATTERN = /^搜索畅聊卡(?:[（(]\d+\/\d+[）)]| \d+\/\d+)$/;
+export const ACCOUNT_DIALOG_TITLE_PATTERN =
+  /^使用(?:V?VIP)?账号沟通权益联系牛人$/;
+export const CARD_DIALOG_CONFIRM_PATTERN =
+  /^搜索畅聊卡(?:[（(]\d+\/\d+[）)]| \d+\/\d+)$/;
 
 export type GreetCardDialogState = {
   present: boolean;
@@ -210,8 +228,10 @@ export type GreetCardDialogState = {
 export function isKnownGreetCardDialog(state: GreetCardDialogState): boolean {
   if (!state.present) return false;
   return (
-    (ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) && state.confirmLabel === '立即沟通') ||
-    (state.title === '选择该牛人开聊职位' && CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel))
+    (ACCOUNT_DIALOG_TITLE_PATTERN.test(state.title) &&
+      state.confirmLabel === '立即沟通') ||
+    (state.title === '选择该牛人开聊职位' &&
+      CARD_DIALOG_CONFIRM_PATTERN.test(state.confirmLabel))
   );
 }
 
@@ -314,12 +334,18 @@ const READ_DIALOG_SCRIPT = `(() => {
   };
 })()`;
 
-export async function readGreetCardDialog(page: Page): Promise<GreetCardDialogState> {
+export async function readGreetCardDialog(
+  page: Page,
+): Promise<GreetCardDialogState> {
   return (await page.evaluate(READ_DIALOG_SCRIPT)) as GreetCardDialogState;
 }
 
 function isDialogReady(state: GreetCardDialogState): boolean {
-  return state.present && state.confirmLabel.length > 0 && (state.jobs.length > 0 || state.confirmDisabled);
+  return (
+    state.present &&
+    state.confirmLabel.length > 0 &&
+    (state.jobs.length > 0 || state.confirmDisabled)
+  );
 }
 
 export async function waitForGreetCardDialog(
@@ -385,7 +411,10 @@ function capText(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-export function sanitizeDiagnosticText(text: string, redactions?: string[]): string {
+export function sanitizeDiagnosticText(
+  text: string,
+  redactions?: string[],
+): string {
   let out = collapseWhitespace(text);
   if (!out) return '';
   const targets = Array.from(
@@ -422,12 +451,17 @@ export function sanitizeOverlayDiagnostic(
     classes: capText(collapseWhitespace(raw.classes ?? ''), 120),
     title: capText(sanitizeDiagnosticText(raw.title ?? '', redactions), 60),
     buttons,
-    excerpt: capText(sanitizeDiagnosticText(raw.excerpt ?? '', redactions), 160),
+    excerpt: capText(
+      sanitizeDiagnosticText(raw.excerpt ?? '', redactions),
+      160,
+    ),
     closable: Boolean(raw.closable),
   };
 }
 
-export function formatOverlayDiagnostic(overlay: SearchPoolOverlayDiagnostic): string {
+export function formatOverlayDiagnostic(
+  overlay: SearchPoolOverlayDiagnostic,
+): string {
   const parts = [
     `位置=${overlay.scope}`,
     overlay.title ? `标题=${overlay.title}` : '',
@@ -469,9 +503,13 @@ export function formatNoneDiagnostic(diag: SearchPoolNoneDiagnostic): string {
   if (diag.hasPropCardChat !== undefined) {
     parts.push(`PropCardChat=${diag.hasPropCardChat ? '有' : '无'}`);
   }
-  parts.push(`提示=[${diag.toasts.length > 0 ? diag.toasts.join(' | ') : '无'}]`);
+  parts.push(
+    `提示=[${diag.toasts.length > 0 ? diag.toasts.join(' | ') : '无'}]`,
+  );
   const apis = diag.apis ?? [];
-  parts.push(`接口=[${apis.length > 0 ? apis.map(formatApiTrace).join(' | ') : '无相关响应'}]`);
+  parts.push(
+    `接口=[${apis.length > 0 ? apis.map(formatApiTrace).join(' | ') : '无相关响应'}]`,
+  );
   return parts.join('；');
 }
 
@@ -603,7 +641,8 @@ function getChildFrames(page: Page): Frame[] {
   return frames.filter((frame) => {
     if (!frame || typeof frame.evaluate !== 'function') return false;
     if (main && frame === main) return false;
-    if (typeof frame.parentFrame === 'function' && frame.parentFrame() === null) return false;
+    if (typeof frame.parentFrame === 'function' && frame.parentFrame() === null)
+      return false;
     if (
       !main &&
       typeof frame.name === 'function' &&
@@ -617,17 +656,25 @@ function getChildFrames(page: Page): Frame[] {
   });
 }
 
-async function readVisibleSearchPoolOverlays(page: Page): Promise<RawOverlayObservation[]> {
-  const results = (await page.evaluate(buildInspectVisibleOverlaysScript('top'))) as RawOverlayObservation[];
+async function readVisibleSearchPoolOverlays(
+  page: Page,
+): Promise<RawOverlayObservation[]> {
+  const results = (await page.evaluate(
+    buildInspectVisibleOverlaysScript('top'),
+  )) as RawOverlayObservation[];
   const frameScript = buildInspectVisibleOverlaysScript('frame');
   for (const frame of getChildFrames(page)) {
-    const frameList = (await frame.evaluate(frameScript)) as RawOverlayObservation[];
+    const frameList = (await frame.evaluate(
+      frameScript,
+    )) as RawOverlayObservation[];
     results.push(...frameList);
   }
   return results;
 }
 
-export async function snapshotVisibleSearchPoolOverlays(page: Page): Promise<string[]> {
+export async function snapshotVisibleSearchPoolOverlays(
+  page: Page,
+): Promise<string[]> {
   const overlays = await readVisibleSearchPoolOverlays(page);
   return Array.from(new Set(overlays.map((o) => o.key)));
 }
@@ -693,15 +740,20 @@ export async function waitForSearchPoolPostClickOutcome(
   let lastDialog = await readGreetCardDialog(page);
   for (;;) {
     if (isDialogReady(lastDialog)) {
-      if ((await readVisibleSearchPoolOverlays(page)).length) throw new Error('确认层与其他可见弹层并存；停止操作。');
+      if ((await readVisibleSearchPoolOverlays(page)).length)
+        throw new Error('确认层与其他可见弹层并存；停止操作。');
       return { kind: 'dialog', dialog: lastDialog };
     }
     if (!lastDialog.present) {
       const overlays = await readVisibleSearchPoolOverlays(page);
       const promo = overlays.find((o) => o.isPromo);
       if (promo) {
-        if (overlays.length !== 1) throw new Error('推广层与其他可见弹层并存；停止操作。');
-        return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
+        if (overlays.length !== 1)
+          throw new Error('推广层与其他可见弹层并存；停止操作。');
+        return {
+          kind: 'promo',
+          overlay: sanitizeOverlayDiagnostic(promo.raw, redactions),
+        };
       }
     }
     await collectToasts();
@@ -719,19 +771,28 @@ export async function waitForSearchPoolPostClickOutcome(
   const overlays = await readVisibleSearchPoolOverlays(page);
   const promo = overlays.find((o) => o.isPromo);
   if (promo) {
-    if (overlays.length !== 1) throw new Error('推广层与其他可见弹层并存；停止操作。');
-    return { kind: 'promo', overlay: sanitizeOverlayDiagnostic(promo.raw, redactions) };
+    if (overlays.length !== 1)
+      throw new Error('推广层与其他可见弹层并存；停止操作。');
+    return {
+      kind: 'promo',
+      overlay: sanitizeOverlayDiagnostic(promo.raw, redactions),
+    };
   }
   const unknown = overlays.find((o) => !o.isPromo && !ignore.has(o.key));
   if (unknown) {
-    return { kind: 'unknown_overlay', overlay: sanitizeOverlayDiagnostic(unknown.raw, redactions) };
+    return {
+      kind: 'unknown_overlay',
+      overlay: sanitizeOverlayDiagnostic(unknown.raw, redactions),
+    };
   }
   return {
     kind: 'none',
     diagnostic: {
       preOverlayCount: ignore.size,
       postOverlayCount: overlays.length,
-      ignoredOverlayCount: overlays.filter((o) => !o.isPromo && ignore.has(o.key)).length,
+      ignoredOverlayCount: overlays.filter(
+        (o) => !o.isPromo && ignore.has(o.key),
+      ).length,
       toasts,
     },
   };
@@ -814,7 +875,10 @@ export async function closeSearchPoolOverlay(
   return closed;
 }
 
-export async function selectGreetCardDialogJob(page: Page, keyword: string): Promise<string> {
+export async function selectGreetCardDialogJob(
+  page: Page,
+  keyword: string,
+): Promise<string> {
   const kw = keyword.trim();
   if (!kw) {
     return (await readGreetCardDialog(page)).activeJob;
@@ -847,7 +911,11 @@ export async function selectGreetCardDialogJob(page: Page, keyword: string): Pro
   return picked;
 }
 
-export async function cancelGreetCardDialog(page: Page, timeoutMs = 5_000, expected?: GreetCardDialogState): Promise<boolean> {
+export async function cancelGreetCardDialog(
+  page: Page,
+  timeoutMs = 5_000,
+  expected?: GreetCardDialogState,
+): Promise<boolean> {
   await page.evaluate(`(async () => {
     ${GREET_DIALOG_DOM}
     ${FLUSH_STALLED_VUE_LEAVE_HELPER}
@@ -903,7 +971,11 @@ export async function cancelGreetCardDialog(page: Page, timeoutMs = 5_000, expec
   return true;
 }
 
-export async function confirmGreetCardDialog(page: Page, expected?: GreetCardDialogState, searchSelection?: SearchPoolSelection): Promise<boolean> {
+export async function confirmGreetCardDialog(
+  page: Page,
+  expected?: GreetCardDialogState,
+  searchSelection?: SearchPoolSelection,
+): Promise<boolean> {
   const clicked = (await page.evaluate(`(async () => {
     const validateSelection = () => { ${searchSelection ? validatedSearchSelectionScript(searchSelection, '最终确认') : ''} };
     validateSelection();
@@ -992,7 +1064,9 @@ export function renderGreetCardDialog(state: GreetCardDialogState): string {
   if (state.jobs.length > 0) {
     lines.push('可选职位：');
     state.jobs.forEach((j) => {
-      lines.push(`  ${j.active ? '●' : '○'} ${j.index}. ${j.name}${j.detail ? `｜${j.detail}` : ''}`);
+      lines.push(
+        `  ${j.active ? '●' : '○'} ${j.index}. ${j.name}${j.detail ? `｜${j.detail}` : ''}`,
+      );
     });
   }
   return lines.join('\n');

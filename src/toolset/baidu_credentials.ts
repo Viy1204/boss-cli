@@ -1,7 +1,13 @@
-import { getUserEnvPathForBaidu, writeBaiduCredentialsToUserEnv } from '../common/baidu_user_env.js';
+import {
+  getUserEnvPathForBaidu,
+  writeBaiduCredentialsToUserEnv,
+} from '../common/baidu_user_env.js';
 import { clearBaiduTokenCache } from '../ocr/baidu_ocr.js';
 
-export function implSetBaiduCredentials(apiKey: string, secretKey: string): string {
+export function implSetBaiduCredentials(
+  apiKey: string,
+  secretKey: string,
+): string {
   const ak = apiKey.trim();
   const sk = secretKey.trim();
   if (!ak || !sk) {

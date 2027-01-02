@@ -5,7 +5,10 @@ import {
   sleepRandom,
   snapshotBossPageViewport,
 } from '../browser/index.js';
-import { closeBossModalIfPresent, waitAndCloseBossModalIfPresent } from '../common/boss_modal.js';
+import {
+  closeBossModalIfPresent,
+  waitAndCloseBossModalIfPresent,
+} from '../common/boss_modal.js';
 import {
   closeBossPaywallPopupIfPresent,
   describeBossPaywallPopupIfPresent,
@@ -43,7 +46,9 @@ async function assertNoGreetPaywallPopup(page: Page): Promise<void> {
     if (paywall) {
       throw new Error(paywall);
     }
-    throw new Error('页面出现 VIP/付费购买弹层，打招呼可能需开通权益或充值直豆。');
+    throw new Error(
+      '页面出现 VIP/付费购买弹层，打招呼可能需开通权益或充值直豆。',
+    );
   }
 }
 
@@ -59,27 +64,43 @@ export type GreetOptions = {
   dryRun?: boolean;
 };
 
-export async function runRecommendGreet(options: GreetOptions): Promise<string> {
+export async function runRecommendGreet(
+  options: GreetOptions,
+): Promise<string> {
   const t = options.candidateTarget.trim();
   if (!t && options.index === undefined) {
-    throw new Error('请提供打招呼目标（姓名），或在搜索池用 --index <序号> --snapshot-ref <引用>。');
+    throw new Error(
+      '请提供打招呼目标（姓名），或在搜索池用 --index <序号> --snapshot-ref <引用>。',
+    );
   }
   try {
-    return await withBossSessionPage((page) => greetOnPage(page, options), { ensureChatShell: false, ensureMenuList: false, retryOnContextDestroyed: false });
+    return await withBossSessionPage((page) => greetOnPage(page, options), {
+      ensureChatShell: false,
+      ensureMenuList: false,
+      retryOnContextDestroyed: false,
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     throw new Error(`执行打招呼失败：${message}`);
   }
 }
 
-export async function greetOnPage(page: Page, options: GreetOptions): Promise<string> {
+export async function greetOnPage(
+  page: Page,
+  options: GreetOptions,
+): Promise<string> {
   const t = options.candidateTarget.trim();
   const kw = (options.jobKeyword ?? '').trim();
   const url = page.url();
   if (options.dryRun && !isBossChatSearchUrl(url)) {
-    throw new Error(`--dry-run 仅支持搜索池 /web/chat/search；当前 URL：${url}。未点击任何按钮。`);
+    throw new Error(
+      `--dry-run 仅支持搜索池 /web/chat/search；当前 URL：${url}。未点击任何按钮。`,
+    );
   }
-  if ((options.snapshotRef !== undefined || options.index !== undefined) && !isBossChatSearchUrl(url)) {
+  if (
+    (options.snapshotRef !== undefined || options.index !== undefined) &&
+    !isBossChatSearchUrl(url)
+  ) {
     throw new Error('搜索池定位参数不能用于其他页面；未点击任何按钮。');
   }
   if (isBossChatSearchUrl(url)) {
@@ -112,7 +133,11 @@ export async function greetOnPage(page: Page, options: GreetOptions): Promise<st
     if (jobLine) {
       lines.unshift(jobLine);
     }
-    lines.push('', '当前深度搜索列表：', renderGeekListSection('深度搜索匹配结果', after));
+    lines.push(
+      '',
+      '当前深度搜索列表：',
+      renderGeekListSection('深度搜索匹配结果', after),
+    );
     return lines.join('\n');
   }
 
@@ -133,7 +158,13 @@ export async function greetOnPage(page: Page, options: GreetOptions): Promise<st
     const after = await readRecommendList(frame);
     markGreetProduced(before, after);
     await cleanupGreetModalIfPresent(page);
-    return [jobLine, greetResult.message, '', '当前推荐列表（来源分组）：', renderRecommendList(after)].join('\n');
+    return [
+      jobLine,
+      greetResult.message,
+      '',
+      '当前推荐列表（来源分组）：',
+      renderRecommendList(after),
+    ].join('\n');
   } finally {
     await resumeHeight(page, savedViewport);
   }

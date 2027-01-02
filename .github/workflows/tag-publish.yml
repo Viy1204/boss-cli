@@ -3,13 +3,13 @@ name: tag-publish
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Publish version without leading v (optional; defaults to package.json when manually dispatched)'
+        description: "Publish version without leading v (optional; defaults to package.json when manually dispatched)"
         required: false
         type: string
 
@@ -39,9 +39,9 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
-          cache: 'npm'
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          cache: "npm"
 
       - name: Upgrade npm for OIDC trusted publishing
         run: npm install -g npm@latest

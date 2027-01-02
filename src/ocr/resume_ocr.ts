@@ -10,7 +10,9 @@ export function isResumeOcrEnabled(): boolean {
 
 let ocrChain: Promise<unknown> = Promise.resolve();
 
-export async function ocrResumePngToTextFile(pngAbsPath: string): Promise<{ textPath: string; text: string }> {
+export async function ocrResumePngToTextFile(
+  pngAbsPath: string,
+): Promise<{ textPath: string; text: string }> {
   ensureAppDataLayout();
   if (!isBaiduOcrConfigured()) {
     throw new Error(

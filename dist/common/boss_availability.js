@@ -196,7 +196,10 @@ async function assertEntryPageMatches(params) {
     }
     catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        return { reasons: [`无法读取 ${params.pageLabel} ${params.url}：${msg}`], assetUrls: [] };
+        return {
+            reasons: [`无法读取 ${params.pageLabel} ${params.url}：${msg}`],
+            assetUrls: [],
+        };
     }
 }
 export async function assertBossCliAvailable() {

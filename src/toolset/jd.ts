@@ -106,7 +106,10 @@ type JobDetail = {
   workLocation: string;
 };
 
-function resolveTargetJob(jobs: JobListItem[], detailInput: string): JobListItem | null {
+function resolveTargetJob(
+  jobs: JobListItem[],
+  detailInput: string,
+): JobListItem | null {
   const raw = detailInput.trim();
   if (!raw) return null;
   const exact = jobs.find((job) => job.title === raw);
@@ -188,20 +191,29 @@ export async function readJobsFromFrame(frame: Frame): Promise<JobReadResult> {
   )) as JobReadResult;
 }
 
-async function readJobsFromPageAnyFrame(
-  page: Page,
-): Promise<JobListContext> {
+async function readJobsFromPageAnyFrame(page: Page): Promise<JobListContext> {
   const main = await readJobsFromFrame(page.mainFrame());
-  if (!isBossChatJobListUrl(main.url)) throw new Error('读取职位期间页面已离开 /web/chat/job/list；停止操作。');
-  const frames = page.frames().filter(frame => {
+  if (!isBossChatJobListUrl(main.url))
+    throw new Error('读取职位期间页面已离开 /web/chat/job/list；停止操作。');
+  const frames = page.frames().filter((frame) => {
     const url = new URL(frame.url());
-    return url.hostname === 'www.zhipin.com' && url.pathname === '/web/frame/job_v2/list';
+    return (
+      url.hostname === 'www.zhipin.com' &&
+      url.pathname === '/web/frame/job_v2/list'
+    );
   });
-  if (frames.length > 1) throw new Error('找到多个职位列表 frame；无法确定当前职位来源。');
+  if (frames.length > 1)
+    throw new Error('找到多个职位列表 frame；无法确定当前职位来源。');
   const frame = frames[0];
   if (frame) {
     const state = await readJobsFromFrame(frame);
-    return { frame, data: state, fromFrame: true, frameUrl: state.url, mainState: main };
+    return {
+      frame,
+      data: state,
+      fromFrame: true,
+      frameUrl: state.url,
+      mainState: main,
+    };
   }
 
   return {
@@ -221,8 +233,13 @@ export async function waitForJobRowsReady(
   while (Date.now() - start < timeoutMs) {
     const state = await readJobsFromPageAnyFrame(page);
     const total = state.data.totalText.match(/共\s*(\d+)\s*个职位/);
-    const parsedAllRows = state.data.rows > 0 && state.data.jobs.every(job => job.title.length > 0);
-    if (state.fromFrame && (parsedAllRows || (total?.[1] === '0' && state.data.rows === 0))) {
+    const parsedAllRows =
+      state.data.rows > 0 &&
+      state.data.jobs.every((job) => job.title.length > 0);
+    if (
+      state.fromFrame &&
+      (parsedAllRows || (total?.[1] === '0' && state.data.rows === 0))
+    ) {
       return state;
     }
     await sleepRandom(260, 520);
@@ -337,7 +354,10 @@ async function readJobDetailFromFrame(frame: Frame): Promise<JobDetail | null> {
   return detail;
 }
 
-export async function waitForJobDetailReady(page: Page, timeoutMs: number): Promise<JobDetail> {
+export async function waitForJobDetailReady(
+  page: Page,
+  timeoutMs: number,
+): Promise<JobDetail> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     for (const frame of page.frames()) {
@@ -355,17 +375,24 @@ export async function waitForJobDetailReady(page: Page, timeoutMs: number): Prom
   throw new Error('等待职位详情表单超时，未找到 .job-edit-container.edit-job');
 }
 
-async function closeJobDetailPanel(page: Page, timeoutMs = 8_000): Promise<void> {
+async function closeJobDetailPanel(
+  page: Page,
+  timeoutMs = 8_000,
+): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    const backClicked = (await page.evaluate(CLICK_JD_BACK_BUTTON_SCRIPT)) as boolean;
+    const backClicked = (await page.evaluate(
+      CLICK_JD_BACK_BUTTON_SCRIPT,
+    )) as boolean;
     if (backClicked) {
       return;
     }
     await sleepRandom(160, 360);
   }
 
-  throw new Error('已读取职位详情，但未找到 top-nav 内可点击的返回按钮（.history-back-container .back-btn > i.iboss-right）。');
+  throw new Error(
+    '已读取职位详情，但未找到 top-nav 内可点击的返回按钮（.history-back-container .back-btn > i.iboss-right）。',
+  );
 }
 
 function formatJobDetailMarkdown(job: JobListItem, detail: JobDetail): string {
@@ -419,11 +446,17 @@ export async function runListOpenPositions(
     return await withBossSessionPage(async (page) => {
       const currentUrl = page.url();
       if (!isBossChatJobListUrl(currentUrl)) {
-        await clickBossSidebarMenuToPath(page, '职位管理', '/web/chat/job/list');
+        await clickBossSidebarMenuToPath(
+          page,
+          '职位管理',
+          '/web/chat/job/list',
+        );
         await sleepRandom(settleMin, settleMax);
       }
       if (!isBossChatJobListUrl(page.url())) {
-        throw new Error('通过侧边栏“职位管理”进入职位页失败，请确认已登录并可访问 /web/chat/job/list。');
+        throw new Error(
+          '通过侧边栏“职位管理”进入职位页失败，请确认已登录并可访问 /web/chat/job/list。',
+        );
       }
       const ready = await waitForJobRowsReady(page, 16_000);
 
@@ -435,11 +468,20 @@ export async function runListOpenPositions(
         const id = it.id ? `｜ID:${it.id}` : '';
         return `${idx + 1}. ${it.title}｜状态:${it.status || '未知'}${tag}｜${info}｜${stats}${id}`;
       });
-      const details = jobLines.length > 0 ? jobLines.join('\n') : '当前页面未读取到职位。';
-      const openCount = jobs.filter((it) => it.status.includes('开放中')).length;
-      const waitOpenCount = jobs.filter((it) => it.status.includes('待开放')).length;
-      const closedCount = jobs.filter((it) => it.status.includes('已关闭')).length;
-      const totalText = ready.data.totalText ? `（页面统计：${ready.data.totalText}）` : '';
+      const details =
+        jobLines.length > 0 ? jobLines.join('\n') : '当前页面未读取到职位。';
+      const openCount = jobs.filter((it) =>
+        it.status.includes('开放中'),
+      ).length;
+      const waitOpenCount = jobs.filter((it) =>
+        it.status.includes('待开放'),
+      ).length;
+      const closedCount = jobs.filter((it) =>
+        it.status.includes('已关闭'),
+      ).length;
+      const totalText = ready.data.totalText
+        ? `（页面统计：${ready.data.totalText}）`
+        : '';
 
       if (!detailMode) {
         return [
@@ -451,7 +493,10 @@ export async function runListOpenPositions(
       }
       const targetJob = resolveTargetJob(jobs, detailName);
       if (!targetJob) {
-        const available = jobs.slice(0, 8).map((j) => j.title).join('｜');
+        const available = jobs
+          .slice(0, 8)
+          .map((j) => j.title)
+          .join('｜');
         throw new Error(
           `未找到职位“${detailName}”（支持名称和模糊匹配）。可选职位：${available || '（空）'}`,
         );
@@ -467,7 +512,8 @@ export async function runListOpenPositions(
       try {
         await closeJobDetailPanel(page);
       } catch (closeError) {
-        const msg = closeError instanceof Error ? closeError.message : String(closeError);
+        const msg =
+          closeError instanceof Error ? closeError.message : String(closeError);
         console.warn(`[boss-cli] jd detail close warning: ${msg}`);
       }
       return markdown;

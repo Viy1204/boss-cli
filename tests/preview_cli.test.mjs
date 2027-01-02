@@ -4,9 +4,15 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const source = await readFile(new URL('../src/cli/cliRouter.ts', import.meta.url), 'utf8');
+const source = await readFile(
+  new URL('../src/cli/cliRouter.ts', import.meta.url),
+  'utf8',
+);
 const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  },
 });
 
 function fixture() {
@@ -16,8 +22,10 @@ function fixture() {
     'node:process': {},
     '../browser/index.js': { resolveHeadlessFromEnv: () => false },
     '../toolset/index.js': {
-      implRecommendGreet: async options => { calls.push(JSON.parse(JSON.stringify(options))); },
-      implPreview: async options => {
+      implRecommendGreet: async (options) => {
+        calls.push(JSON.parse(JSON.stringify(options)));
+      },
+      implPreview: async (options) => {
         calls.push(JSON.parse(JSON.stringify(options)));
         return '预览完成';
       },
@@ -30,8 +38,11 @@ function fixture() {
   vm.runInNewContext(outputText, {
     exports,
     process: { env: {} },
-    require: specifier => {
-      assert.ok(Object.hasOwn(imports, specifier), '未隔离的依赖：' + specifier);
+    require: (specifier) => {
+      assert.ok(
+        Object.hasOwn(imports, specifier),
+        '未隔离的依赖：' + specifier,
+      );
       return imports[specifier];
     },
   });
@@ -58,9 +69,16 @@ test('preview 同时传递姓名与序号，由列表校验同一目标', async 
 
 test('preview 无效定位参数在访问浏览器前拒绝', async () => {
   for (const args of [
-    [], ['--index'], ['--index='], ['--index', '0'], ['--index=-1'],
-    ['--index', '1.5'], ['--index', 'NaN'], ['--index', '9007199254740992'],
-    ['张三', '--job', '研发'], ['张三', '--json'],
+    [],
+    ['--index'],
+    ['--index='],
+    ['--index', '0'],
+    ['--index=-1'],
+    ['--index', '1.5'],
+    ['--index', 'NaN'],
+    ['--index', '9007199254740992'],
+    ['张三', '--job', '研发'],
+    ['张三', '--json'],
   ]) {
     const f = fixture();
     await assert.rejects(f.execute(['preview', ...args]), /preview/);
@@ -71,8 +89,12 @@ test('preview 无效定位参数在访问浏览器前拒绝', async () => {
 test('搜索池预览、试跑、正式沟通透传同一行引用，缺参或重复参数拒绝', async () => {
   for (const cmd of ['preview', 'greet']) {
     const f = fixture();
-    for (const args of [['--snapshot-ref', 'x'], ['--index', '2', '--snapshot-ref='],
-      ['--index=2', '--index=1', '--snapshot-ref=x'], ['--snapshot-ref=x', '--index=1', '--snapshot-ref=y']]) {
+    for (const args of [
+      ['--snapshot-ref', 'x'],
+      ['--index', '2', '--snapshot-ref='],
+      ['--index=2', '--index=1', '--snapshot-ref=x'],
+      ['--snapshot-ref=x', '--index=1', '--snapshot-ref=y'],
+    ]) {
       await assert.rejects(f.execute([cmd, ...args]), /preview|greet/);
     }
     assert.deepEqual(f.calls, []);
@@ -80,7 +102,10 @@ test('搜索池预览、试跑、正式沟通透传同一行引用，缺参或�
     if (cmd === 'greet') {
       await assert.rejects(f.execute([cmd, '--index', '2']), /snapshot-ref/);
       await f.execute([cmd, '--index=2', '--snapshot-ref=row.2', '--dry-run']);
-      assert.deepEqual(f.calls.map(c => c.dryRun), [false, true]);
+      assert.deepEqual(
+        f.calls.map((c) => c.dryRun),
+        [false, true],
+      );
     }
     for (const call of f.calls) {
       assert.equal(call.snapshotRef, 'row.2');

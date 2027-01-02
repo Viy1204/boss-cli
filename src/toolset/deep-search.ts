@@ -85,7 +85,9 @@ async function waitForAiFormReady(page: Page): Promise<void> {
 
 export async function ensureInDeepSearchPage(page: Page): Promise<void> {
   if (!isBossChatAiFormUrl(page.url())) {
-    throw new Error('当前不在深度搜索页（/web/chat/aiform），请先通过侧栏进入「深度搜索」。');
+    throw new Error(
+      '当前不在深度搜索页（/web/chat/aiform），请先通过侧栏进入「深度搜索」。',
+    );
   }
   await waitForAiFormReady(page);
 }
@@ -103,7 +105,11 @@ function normFormText(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-async function ensureRequirementGroupRow(page: Page, titleKeyword: string, rowIndex: number): Promise<void> {
+async function ensureRequirementGroupRow(
+  page: Page,
+  titleKeyword: string,
+  rowIndex: number,
+): Promise<void> {
   const titleLiteral = JSON.stringify(titleKeyword);
   for (let round = 0; round < 5; round++) {
     const state = (await page.evaluate(`(() => {
@@ -138,9 +144,17 @@ async function ensureRequirementGroupRow(page: Page, titleKeyword: string, rowIn
       add.scrollIntoView({ block: "center", inline: "nearest" });
       const rect = add.getBoundingClientRect();
       return { ok: true, count, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    })()`)) as { ok: boolean; reason?: string; count: number; x: number; y: number };
+    })()`)) as {
+      ok: boolean;
+      reason?: string;
+      count: number;
+      x: number;
+      y: number;
+    };
     if (!state.ok) {
-      throw new Error(`未找到「${titleKeyword}」分组或添加条件按钮：${state.reason ?? 'unknown'}`);
+      throw new Error(
+        `未找到「${titleKeyword}」分组或添加条件按钮：${state.reason ?? 'unknown'}`,
+      );
     }
     if (state.count > rowIndex) {
       return;
@@ -345,7 +359,10 @@ async function fillRequirementGroupRow(
   return normFormText(shown) === normFormText(value);
 }
 
-async function readRequirementGroupRowCount(page: Page, titleKeyword: string): Promise<number> {
+async function readRequirementGroupRowCount(
+  page: Page,
+  titleKeyword: string,
+): Promise<number> {
   const titleLiteral = JSON.stringify(titleKeyword);
   return (await page.evaluate(`(() => {
     const titleKeyword = ${titleLiteral};
@@ -373,7 +390,11 @@ async function removeRequirementGroupRowsAfter(
   desiredCount: number,
 ): Promise<void> {
   const titleLiteral = JSON.stringify(titleKeyword);
-  for (let count = await readRequirementGroupRowCount(page, titleKeyword); count > desiredCount; count -= 1) {
+  for (
+    let count = await readRequirementGroupRowCount(page, titleKeyword);
+    count > desiredCount;
+    count -= 1
+  ) {
     if (count < 0) {
       throw new Error(`未找到「${titleKeyword}」分组。`);
     }
@@ -403,7 +424,9 @@ async function removeRequirementGroupRowsAfter(
       return null;
     })()`)) as { x: number; y: number } | null;
     if (!pos) {
-      throw new Error(`「${titleKeyword}」第 ${targetIndex + 1} 条条件未找到删除按钮。`);
+      throw new Error(
+        `「${titleKeyword}」第 ${targetIndex + 1} 条条件未找到删除按钮。`,
+      );
     }
     await page.mouse.click(pos.x, pos.y);
     await page.waitForFunction(
@@ -440,7 +463,11 @@ async function removeRequirementGroupRowsAfter(
   }
 }
 
-async function applyLinesToRequirementGroup(page: Page, titleKeyword: string, lines: string[]): Promise<void> {
+async function applyLinesToRequirementGroup(
+  page: Page,
+  titleKeyword: string,
+  lines: string[],
+): Promise<void> {
   let nextRowIndex = 0;
   for (const raw of lines) {
     const text = raw.trim();
@@ -448,9 +475,16 @@ async function applyLinesToRequirementGroup(page: Page, titleKeyword: string, li
       continue;
     }
     await ensureRequirementGroupRow(page, titleKeyword, nextRowIndex);
-    const ok = await fillRequirementGroupRow(page, titleKeyword, nextRowIndex, text);
+    const ok = await fillRequirementGroupRow(
+      page,
+      titleKeyword,
+      nextRowIndex,
+      text,
+    );
     if (!ok) {
-      throw new Error(`「${titleKeyword}」第 ${nextRowIndex + 1} 条条件未能写入：${text}`);
+      throw new Error(
+        `「${titleKeyword}」第 ${nextRowIndex + 1} 条条件未能写入：${text}`,
+      );
     }
     nextRowIndex += 1;
   }
@@ -557,7 +591,10 @@ async function waitForAiFormJobDropdownReady(page: Page): Promise<void> {
   );
 }
 
-async function waitForAiFormJobSearchResults(page: Page, keyword: string): Promise<void> {
+async function waitForAiFormJobSearchResults(
+  page: Page,
+  keyword: string,
+): Promise<void> {
   await page.waitForFunction(
     `(() => {
       const kw = ${JSON.stringify(keyword)};
@@ -577,7 +614,10 @@ async function waitForAiFormJobSearchResults(page: Page, keyword: string): Promi
   );
 }
 
-async function waitForAiFormJobSelected(page: Page, expectedLabel: string): Promise<void> {
+async function waitForAiFormJobSelected(
+  page: Page,
+  expectedLabel: string,
+): Promise<void> {
   await page.waitForFunction(
     `(() => {
       const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
@@ -589,7 +629,10 @@ async function waitForAiFormJobSelected(page: Page, expectedLabel: string): Prom
   await ensureInDeepSearchPage(page);
 }
 
-export async function selectAiFormJob(page: Page, keyword: string): Promise<string> {
+export async function selectAiFormJob(
+  page: Page,
+  keyword: string,
+): Promise<string> {
   const kw = keyword.trim();
   if (!kw) {
     throw new Error('岗位关键字不能为空。');
@@ -629,7 +672,10 @@ export async function selectAiFormJob(page: Page, keyword: string): Promise<stri
     return true;
   })()`)) as boolean;
   if (searched) {
-    await sleepRandom(JOB_SEARCH_ACTION_GAP_MS.min, JOB_SEARCH_ACTION_GAP_MS.max);
+    await sleepRandom(
+      JOB_SEARCH_ACTION_GAP_MS.min,
+      JOB_SEARCH_ACTION_GAP_MS.max,
+    );
     await waitForAiFormJobSearchResults(page, kw);
   }
 
@@ -676,7 +722,10 @@ export async function readAiFormSelectedJobLabel(page: Page): Promise<string> {
   })()`)) as string;
 }
 
-export async function openDeepSearchResumePreview(page: Page, target: string): Promise<boolean> {
+export async function openDeepSearchResumePreview(
+  page: Page,
+  target: string,
+): Promise<boolean> {
   const raw = target.trim();
   const targetLiteral = JSON.stringify(raw);
   const opened = (await page.evaluate(`(() => {
@@ -736,12 +785,17 @@ export async function openDeepSearchResumePreview(page: Page, target: string): P
     return false;
   })()`)) as boolean;
   if (opened) {
-    await sleepRandom(RESUME_PREVIEW_OPEN_GAP_MS.min, RESUME_PREVIEW_OPEN_GAP_MS.max);
+    await sleepRandom(
+      RESUME_PREVIEW_OPEN_GAP_MS.min,
+      RESUME_PREVIEW_OPEN_GAP_MS.max,
+    );
   }
   return opened;
 }
 
-export async function readDeepSearchGeekList(page: Page): Promise<DeepSearchGeekItem[]> {
+export async function readDeepSearchGeekList(
+  page: Page,
+): Promise<DeepSearchGeekItem[]> {
   return (await page.evaluate(`(() => {
     const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim();
     const items = Array.from(
@@ -771,7 +825,10 @@ export async function readDeepSearchGeekList(page: Page): Promise<DeepSearchGeek
   })()`)) as DeepSearchGeekItem[];
 }
 
-export function renderGeekListSection(title: string, items: DeepSearchGeekItem[]): string {
+export function renderGeekListSection(
+  title: string,
+  items: DeepSearchGeekItem[],
+): string {
   const lines: string[] = [title, `共 ${items.length} 人`, ''];
   items.forEach((g, i) => {
     const n = i + 1;
@@ -793,7 +850,10 @@ export function renderGeekListSection(title: string, items: DeepSearchGeekItem[]
   return lines.join('\n').trimEnd();
 }
 
-export async function clickGreetDeepSearch(page: Page, target: string): Promise<{ message: string }> {
+export async function clickGreetDeepSearch(
+  page: Page,
+  target: string,
+): Promise<{ message: string }> {
   const targetLiteral = JSON.stringify(target.trim());
   const result = (await page.evaluate(
     `(() => {
@@ -853,9 +913,13 @@ export async function clickGreetDeepSearch(page: Page, target: string): Promise<
 
   switch (result.kind) {
     case 'empty':
-      throw new Error('深度搜索暂无候选人列表，请先在页面点击「立即匹配」后再试。');
+      throw new Error(
+        '深度搜索暂无候选人列表，请先在页面点击「立即匹配」后再试。',
+      );
     case 'all_continue':
-      throw new Error('当前列表均为「继续沟通」状态，已无待打招呼人选（与 boss deep-search 列表展示一致）。');
+      throw new Error(
+        '当前列表均为「继续沟通」状态，已无待打招呼人选（与 boss deep-search 列表展示一致）。',
+      );
     case 'not_found':
       throw new Error(
         `未在可打招呼的深度搜索列表中找到目标：${result.target}（「继续沟通」人选已排除，请用 boss deep-search 核对姓名）。`,
@@ -863,9 +927,13 @@ export async function clickGreetDeepSearch(page: Page, target: string): Promise<
     case 'no_btn':
       throw new Error(`候选人 ${result.name} 缺少「打招呼」按钮，无法执行。`);
     case 'not_greet':
-      throw new Error(`候选人 ${result.name} 当前按钮为「${result.label}」，无法执行打招呼。`);
+      throw new Error(
+        `候选人 ${result.name} 当前按钮为「${result.label}」，无法执行打招呼。`,
+      );
     case 'disabled':
-      throw new Error(`候选人 ${result.name} 的打招呼不可用（可能已打过招呼）。`);
+      throw new Error(
+        `候选人 ${result.name} 的打招呼不可用（可能已打过招呼）。`,
+      );
     case 'clicked':
       return { message: `已对 ${result.name} 在深度搜索页点击「打招呼」。` };
     default: {
@@ -876,8 +944,14 @@ export async function clickGreetDeepSearch(page: Page, target: string): Promise<
 }
 
 function renderFormSnapshotOnly(snap: SearchFormSnapshot): string {
-  const core = snap.coreRequirements.length > 0 ? snap.coreRequirements.join('｜') : '（空）';
-  const bonus = snap.bonusRequirements.length > 0 ? snap.bonusRequirements.join('｜') : '（空）';
+  const core =
+    snap.coreRequirements.length > 0
+      ? snap.coreRequirements.join('｜')
+      : '（空）';
+  const bonus =
+    snap.bonusRequirements.length > 0
+      ? snap.bonusRequirements.join('｜')
+      : '（空）';
   return [
     '已更新深度搜索表单（未触发「立即匹配」）。',
     `职位：${snap.selectedJob || '未知职位'}`,
@@ -888,9 +962,18 @@ function renderFormSnapshotOnly(snap: SearchFormSnapshot): string {
   ].join('\n');
 }
 
-function renderSearchFormSummary(snap: SearchFormSnapshot, actionLine: string): string {
-  const core = snap.coreRequirements.length > 0 ? snap.coreRequirements.join('；') : '（空）';
-  const bonus = snap.bonusRequirements.length > 0 ? snap.bonusRequirements.join('；') : '（空）';
+function renderSearchFormSummary(
+  snap: SearchFormSnapshot,
+  actionLine: string,
+): string {
+  const core =
+    snap.coreRequirements.length > 0
+      ? snap.coreRequirements.join('；')
+      : '（空）';
+  const bonus =
+    snap.bonusRequirements.length > 0
+      ? snap.bonusRequirements.join('；')
+      : '（空）';
   return [
     actionLine,
     `职位：${snap.selectedJob || '未知职位'}`,
@@ -917,10 +1000,14 @@ function renderDeepSearchOutput(
 async function triggerAiFormMatch(page: Page): Promise<void> {
   const before = await readSearchFormSnapshot(page);
   if (before.coreRequirements.length === 0) {
-    throw new Error('深度搜索至少需要 1 条核心要求；请先使用 --core 添加核心要求。');
+    throw new Error(
+      '深度搜索至少需要 1 条核心要求；请先使用 --core 添加核心要求。',
+    );
   }
   if (before.remainingCount !== null && before.remainingCount <= 0) {
-    throw new Error(`今日匹配次数已用完：${before.remainingCountText || '0次'}`);
+    throw new Error(
+      `今日匹配次数已用完：${before.remainingCountText || '0次'}`,
+    );
   }
 
   const beforeCountLiteral = JSON.stringify(before.remainingCountText);
@@ -942,7 +1029,9 @@ async function triggerAiFormMatch(page: Page): Promise<void> {
   })()`)) as { ok: boolean; reason?: string; text?: string };
 
   if (!clicked.ok) {
-    throw new Error(`无法点击「立即匹配」：${clicked.reason ?? 'unknown'}${clicked.text ? `（${clicked.text}）` : ''}`);
+    throw new Error(
+      `无法点击「立即匹配」：${clicked.reason ?? 'unknown'}${clicked.text ? `（${clicked.text}）` : ''}`,
+    );
   }
 
   await sleepRandom(900, 1400);
@@ -1004,7 +1093,9 @@ export async function runBossSearchSet(opts: {
   }
 }
 
-export async function runBossSearch(opts: BossSearchOptions = {}): Promise<string> {
+export async function runBossSearch(
+  opts: BossSearchOptions = {},
+): Promise<string> {
   const jobKeyword = opts.jobKeyword?.trim();
   const coreReq = opts.coreRequirements;
   const bonusReq = opts.bonusRequirements;
@@ -1042,7 +1133,9 @@ export async function runBossSearch(opts: BossSearchOptions = {}): Promise<strin
         return renderSearchFormSummary(snap, actionLine);
       }
       const geeks = (await readDeepSearchGeekList(page)).slice(0, 20);
-      const listTitle = shouldMatch ? '本次新增推荐简历（最新20条）' : '推荐简历';
+      const listTitle = shouldMatch
+        ? '本次新增推荐简历（最新20条）'
+        : '推荐简历';
       return renderDeepSearchOutput(snap, geeks, actionLine, listTitle);
     });
   } catch (e) {

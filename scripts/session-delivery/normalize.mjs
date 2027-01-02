@@ -56,15 +56,14 @@ function rowToDeliverable(raw, { defaultSessionId, defaultUserAgent }) {
     req.metadata?.session_id ??
     defaultSessionId;
   if (!sessionId) {
-    throw new Error('缺少 session_id：请在数据行或 --default-session-id 中提供');
+    throw new Error(
+      '缺少 session_id：请在数据行或 --default-session-id 中提供',
+    );
   }
 
   const model = raw.model ?? req.model ?? raw.model_name ?? 'unknown';
   const requestId =
-    raw.request_id ??
-    req.request_id ??
-    raw.id?.toString?.() ??
-    randomUUID();
+    raw.request_id ?? req.request_id ?? raw.id?.toString?.() ?? randomUUID();
 
   const startTime =
     isoFromUnixOrString(raw.start_time) ??
@@ -73,7 +72,9 @@ function rowToDeliverable(raw, { defaultSessionId, defaultUserAgent }) {
     new Date().toISOString();
 
   const messages = Array.isArray(req.messages) ? req.messages : [];
-  const system = Array.isArray(req.system) ? req.system : req.system_prompt ?? [];
+  const system = Array.isArray(req.system)
+    ? req.system
+    : (req.system_prompt ?? []);
   const tools = Array.isArray(req.tools) ? req.tools : [];
 
   const responseParsed = parseJsonMaybe(raw.response);
@@ -105,7 +106,8 @@ function rowToDeliverable(raw, { defaultSessionId, defaultUserAgent }) {
 
   if (raw.user_id !== undefined) out.user_id = raw.user_id;
   if (raw.prompt_tokens !== undefined) out.prompt_tokens = raw.prompt_tokens;
-  if (raw.completion_tokens !== undefined) out.completion_tokens = raw.completion_tokens;
+  if (raw.completion_tokens !== undefined)
+    out.completion_tokens = raw.completion_tokens;
   if (raw.token_name !== undefined) out.token_name = raw.token_name;
 
   return out;
@@ -156,7 +158,10 @@ async function cmdExport(argv) {
     }
   }
 
-  if (!input) die('用法: normalize.mjs export --input <raw.json> --out <dir> [--default-session-id id] [--user-id id] [--model-pattern regex]');
+  if (!input)
+    die(
+      '用法: normalize.mjs export --input <raw.json> --out <dir> [--default-session-id id] [--user-id id] [--model-pattern regex]',
+    );
 
   const rawText = await readFile(path.resolve(input), 'utf8');
   const data = JSON.parse(rawText);
@@ -179,7 +184,9 @@ async function cmdExport(argv) {
   }
 
   for (const [sid, list] of bySession) {
-    list.sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+    list.sort((a, b) =>
+      String(a.start_time).localeCompare(String(b.start_time)),
+    );
   }
 
   for (const [sid, list] of bySession) {
@@ -189,7 +196,11 @@ async function cmdExport(argv) {
     let idx = 1;
     for (const item of list) {
       const name = buildFilename(idx, item.start_time, item.request_id);
-      await writeFile(path.join(sessionPath, name), JSON.stringify(item, null, 2), 'utf8');
+      await writeFile(
+        path.join(sessionPath, name),
+        JSON.stringify(item, null, 2),
+        'utf8',
+      );
       idx += 1;
     }
     console.error(`写入 ${list.length} 个文件 -> ${sessionPath}`);
@@ -226,7 +237,9 @@ async function cmdValidate(argv) {
     const p = path.join(root, d);
     const files = (await readdir(p)).filter((f) => f.endsWith('.json')).sort();
     if (files.length < minInteractions) {
-      console.error(`❌ ${d}: 仅 ${files.length} 个交互文件，需要 >= ${minInteractions}`);
+      console.error(
+        `❌ ${d}: 仅 ${files.length} 个交互文件，需要 >= ${minInteractions}`,
+      );
       ok = false;
       continue;
     }
@@ -235,7 +248,9 @@ async function cmdValidate(argv) {
       const j = JSON.parse(await readFile(lastPath, 'utf8'));
       const n = countUserMessages(j.messages);
       if (n < minUserMessages) {
-        console.error(`❌ ${d}: messages 中 user 条数 ${n}，需要 >= ${minUserMessages}`);
+        console.error(
+          `❌ ${d}: messages 中 user 条数 ${n}，需要 >= ${minUserMessages}`,
+        );
         ok = false;
       }
     }
