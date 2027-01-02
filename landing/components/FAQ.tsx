@@ -34,7 +34,7 @@ export default function FAQ() {
   const [open, setOpen] = useState<number | null>(null)
 
   return (
-    <section id="faq" className="py-24 px-6 border-t border-slate-800">
+    <section id="faq" className="py-24 px-6 border-t border-slate-800 scroll-mt-20">
       <div className="max-w-6xl mx-auto">
         <h2 className="text-3xl font-bold text-white mb-2">常见问题</h2>
         <p className="text-slate-400 mb-12">
@@ -49,23 +49,48 @@ export default function FAQ() {
           提出。
         </p>
 
-        <div className="divide-y divide-slate-800 border border-slate-800 rounded-lg overflow-hidden">
-          {faqs.map((item, i) => (
-            <div key={i}>
-              <button
-                onClick={() => setOpen(open === i ? null : i)}
-                className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-slate-900 transition-colors"
-              >
-                <span className="text-white text-sm font-medium">{item.q}</span>
-                <span className="text-muted text-xs ml-4 shrink-0">{open === i ? '-' : '+'}</span>
-              </button>
-              {open === i && (
-                <div className="px-6 py-4 bg-slate-900/50 text-slate-400 text-sm leading-relaxed border-t border-slate-800">
-                  {item.a}
-                </div>
-              )}
-            </div>
-          ))}
+        <div className="divide-y divide-slate-800 border border-slate-800 rounded-lg">
+          {faqs.map((item, i) => {
+            const isOpen = open === i
+            const buttonId = `faq-question-${i}`
+            const panelId = `faq-answer-${i}`
+            const isFirst = i === 0
+            const isLast = i === faqs.length - 1
+
+            return (
+              <div key={i}>
+                <h3>
+                  <button
+                    id={buttonId}
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    onClick={() => setOpen(isOpen ? null : i)}
+                    className={`relative w-full flex items-center justify-between px-6 py-4 text-left hover:bg-slate-900 transition-colors focus-visible:z-10 ${
+                      isFirst ? 'rounded-t-lg' : ''
+                    } ${isLast && !isOpen ? 'rounded-b-lg' : ''}`}
+                  >
+                    <span className="text-white text-sm font-medium">{item.q}</span>
+                    <span aria-hidden="true" className="text-muted text-xs ml-4 shrink-0">
+                      {isOpen ? '-' : '+'}
+                    </span>
+                  </button>
+                </h3>
+                {isOpen && (
+                  <div
+                    id={panelId}
+                    role="region"
+                    aria-labelledby={buttonId}
+                    className={`px-6 py-4 bg-slate-900/50 text-slate-400 text-sm leading-relaxed border-t border-slate-800 ${
+                      isLast ? 'rounded-b-lg' : ''
+                    }`}
+                  >
+                    {item.a}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
     </section>
