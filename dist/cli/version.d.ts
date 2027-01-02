@@ -11,18 +11,20 @@ export type PackageUpdateCheckResult = {
 };
 type CheckPackageUpdateOptions = {
     currentVersion?: string;
+    failureBackoffMs?: number;
     fetchLatestVersion?: (packageName: string) => Promise<string>;
     force?: boolean;
     intervalMs?: number;
     now?: Date;
     packageName?: string;
     statePath?: string;
+    timeoutMs?: number;
 };
-export declare function fetchNpmLatestVersion(packageName: string): Promise<string>;
+export declare function fetchNpmLatestVersion(packageName: string, timeoutMs?: number): Promise<string>;
 export declare function formatPackageUpdateNotice(result: PackageUpdateCheckResult): string;
 export declare function checkPackageUpdate(options?: CheckPackageUpdateOptions): Promise<PackageUpdateCheckResult>;
 export declare function printPackageUpdateNoticeIfDue(): Promise<void>;
-export declare function printVersionInfo(): Promise<void>;
+export declare function printVersionInfo(options?: Pick<CheckPackageUpdateOptions, 'fetchLatestVersion' | 'now' | 'statePath' | 'timeoutMs'>): Promise<void>;
 export declare function runPackageUpdate(): Promise<string>;
 export {};
 //# sourceMappingURL=version.d.ts.map

@@ -6,6 +6,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { CACHE_DIR } from '../config.js';
 const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const UPDATE_CHECK_FAILURE_BACKOFF_MS = 6 * 60 * 60 * 1000;
+const UPDATE_CHECK_TIMEOUT_MS = 1500;
 const UPDATE_CHECK_STATE_FILE = join(CACHE_DIR, 'version-check.json');
 function getPackageJsonPath() {
     return join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
@@ -37,11 +39,12 @@ export function compareSemver(a, b) {
     }
     return 0;
 }
-export async function fetchNpmLatestVersion(packageName) {
+export async function fetchNpmLatestVersion(packageName, timeoutMs = UPDATE_CHECK_TIMEOUT_MS) {
     const path = `${encodeURIComponent(packageName)}/latest`;
     const url = `https://registry.npmjs.org/${path}`;
     const res = await fetch(url, {
         headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
         throw new Error(`查询 npm 最新版本失败：HTTP ${res.status}（${url}）`);
@@ -55,33 +58,86 @@ export async function fetchNpmLatestVersion(packageName) {
 function getUpdateCheckStatePath() {
     return process.env.BOSS_CLI_UPDATE_CHECK_STATE_PATH?.trim() || UPDATE_CHECK_STATE_FILE;
 }
-function shouldCheckFromState(state, now, intervalMs) {
+function isUpdateCheckDisabled() {
+    return process.env.BOSS_CLI_NO_UPDATE_CHECK?.trim() === '1';
+}
+function shouldCheckFromState(state, now, intervalMs, failureBackoffMs) {
     if (!state) {
         return true;
     }
-    const checkedAtMs = Date.parse(state.checkedAt);
-    if (Number.isNaN(checkedAtMs)) {
-        throw new Error(`版本检查缓存 checkedAt 无法解析：${state.checkedAt}`);
+    if (state.lastFailedAt !== undefined) {
+        const lastFailedAtMs = Date.parse(state.lastFailedAt);
+        if (!Number.isNaN(lastFailedAtMs) && now.getTime() - lastFailedAtMs <= failureBackoffMs) {
+            return false;
+        }
     }
-    return now.getTime() - checkedAtMs > intervalMs;
+    if (state.checkedAt !== undefined) {
+        const checkedAtMs = Date.parse(state.checkedAt);
+        if (!Number.isNaN(checkedAtMs) && now.getTime() - checkedAtMs <= intervalMs) {
+            return false;
+        }
+    }
+    return true;
 }
 async function readUpdateCheckState(statePath) {
     if (!existsSync(statePath)) {
         return null;
     }
-    const raw = await readFile(statePath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (typeof parsed.checkedAt !== 'string' ||
-        typeof parsed.packageName !== 'string' ||
-        typeof parsed.currentVersion !== 'string' ||
-        typeof parsed.latestVersion !== 'string') {
-        throw new Error(`版本检查缓存格式无效：${statePath}`);
+    let raw;
+    try {
+        raw = await readFile(statePath, 'utf8');
+    }
+    catch {
+        return null;
+    }
+    let parsed;
+    try {
+        parsed = JSON.parse(raw);
+    }
+    catch {
+        return null;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return null;
+    }
+    const record = parsed;
+    if (typeof record.packageName !== 'string' || typeof record.currentVersion !== 'string') {
+        return null;
+    }
+    const checkedAt = record.checkedAt;
+    const latestVersion = record.latestVersion;
+    const lastFailedAt = record.lastFailedAt;
+    if (checkedAt !== undefined &&
+        (typeof checkedAt !== 'string' || Number.isNaN(Date.parse(checkedAt)))) {
+        return null;
+    }
+    if (latestVersion !== undefined) {
+        if (typeof latestVersion !== 'string' || latestVersion.length === 0) {
+            return null;
+        }
+        try {
+            compareSemver(latestVersion, latestVersion);
+        }
+        catch {
+            return null;
+        }
+    }
+    if (lastFailedAt !== undefined &&
+        (typeof lastFailedAt !== 'string' || Number.isNaN(Date.parse(lastFailedAt)))) {
+        return null;
+    }
+    if (checkedAt !== undefined && latestVersion === undefined) {
+        return null;
+    }
+    if (checkedAt === undefined && lastFailedAt === undefined) {
+        return null;
     }
     return {
-        checkedAt: parsed.checkedAt,
-        packageName: parsed.packageName,
-        currentVersion: parsed.currentVersion,
-        latestVersion: parsed.latestVersion,
+        packageName: record.packageName,
+        currentVersion: record.currentVersion,
+        ...(checkedAt !== undefined ? { checkedAt } : {}),
+        ...(latestVersion !== undefined ? { latestVersion } : {}),
+        ...(lastFailedAt !== undefined ? { lastFailedAt } : {}),
     };
 }
 async function writeUpdateCheckState(statePath, state) {
@@ -102,10 +158,12 @@ export async function checkPackageUpdate(options = {}) {
     const current = options.currentVersion ?? meta.version;
     const now = options.now ?? new Date();
     const intervalMs = options.intervalMs ?? UPDATE_CHECK_INTERVAL_MS;
+    const failureBackoffMs = options.failureBackoffMs ?? UPDATE_CHECK_FAILURE_BACKOFF_MS;
     const statePath = options.statePath ?? getUpdateCheckStatePath();
-    const fetchLatestVersion = options.fetchLatestVersion ?? fetchNpmLatestVersion;
+    const fetchLatestVersion = options.fetchLatestVersion ??
+        ((name) => fetchNpmLatestVersion(name, options.timeoutMs));
     const state = await readUpdateCheckState(statePath);
-    if (!options.force && !shouldCheckFromState(state, now, intervalMs)) {
+    if (!options.force && !shouldCheckFromState(state, now, intervalMs, failureBackoffMs)) {
         const latest = state?.latestVersion ?? null;
         return {
             checked: false,
@@ -114,7 +172,20 @@ export async function checkPackageUpdate(options = {}) {
             updateAvailable: latest ? compareSemver(latest, current) > 0 : false,
         };
     }
-    const latest = await fetchLatestVersion(packageName);
+    let latest;
+    try {
+        latest = await fetchLatestVersion(packageName);
+    }
+    catch (error) {
+        await writeUpdateCheckState(statePath, {
+            ...(state?.checkedAt !== undefined ? { checkedAt: state.checkedAt } : {}),
+            packageName,
+            currentVersion: current,
+            ...(state?.latestVersion !== undefined ? { latestVersion: state.latestVersion } : {}),
+            lastFailedAt: now.toISOString(),
+        });
+        throw error;
+    }
     const result = {
         checked: true,
         current,
@@ -130,6 +201,9 @@ export async function checkPackageUpdate(options = {}) {
     return result;
 }
 export async function printPackageUpdateNoticeIfDue() {
+    if (isUpdateCheckDisabled()) {
+        return;
+    }
     try {
         const result = await checkPackageUpdate();
         if (result.checked && result.updateAvailable) {
@@ -141,15 +215,21 @@ export async function printPackageUpdateNoticeIfDue() {
         console.error(`[boss-cli] 版本更新检查失败：${message}`);
     }
 }
-export async function printVersionInfo() {
+export async function printVersionInfo(options = {}) {
     const { name, version: current } = getPackageMeta();
     console.log(`${name} ${current}`);
-    const result = await checkPackageUpdate({ force: true });
-    if (result.updateAvailable) {
-        console.log(formatPackageUpdateNotice(result));
+    try {
+        const result = await checkPackageUpdate({ ...options, force: true });
+        if (result.updateAvailable) {
+            console.log(formatPackageUpdateNotice(result));
+        }
+        else if (result.latest) {
+            console.log(`未发现更新：当前 ${result.current}，npm latest ${result.latest}`);
+        }
     }
-    else if (result.latest) {
-        console.log(`未发现更新：当前 ${result.current}，npm latest ${result.latest}`);
+    catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        console.error(`[boss-cli] 版本更新检查失败：${message}`);
     }
 }
 export async function runPackageUpdate() {
