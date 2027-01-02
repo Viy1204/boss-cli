@@ -806,12 +806,12 @@ export async function runCli(argv) {
         await printVersionInfo();
         return;
     }
-    if (normalizeSubcommand(argv[0] ?? '') !== 'update') {
-        await printPackageUpdateNoticeIfDue();
-    }
     if (argv[0] === 'help' || argv[0] === '--help' || argv[0] === '-h') {
         printHelp();
         return;
+    }
+    if (normalizeSubcommand(argv[0] ?? '') !== 'update') {
+        await printPackageUpdateNoticeIfDue();
     }
     acquireBusyLock(argv[0] ?? '');
     try {

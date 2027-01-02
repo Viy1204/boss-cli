@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -20,17 +20,19 @@ const offlineGuard = 'data:text/javascript,' + encodeURIComponent(`
   syncBuiltinESMExports();
 `);
 
-function cliFixture(t) {
+function cliFixture(t, { seedUpdateCache = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'boss-cli-help-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const statePath = join(dir, 'version-check.json');
-  writeFileSync(statePath, JSON.stringify({
-    checkedAt: new Date().toISOString(),
-    packageName: name,
-    currentVersion: version,
-    latestVersion: version,
-  }));
-  return args => {
+  if (seedUpdateCache) {
+    writeFileSync(statePath, JSON.stringify({
+      checkedAt: new Date().toISOString(),
+      packageName: name,
+      currentVersion: version,
+      latestVersion: version,
+    }));
+  }
+  const run = args => {
     const result = spawnSync(process.execPath, ['--import', offlineGuard, cliPath, ...args], {
       cwd: dir,
       env: { ...process.env, HOME: dir, USERPROFILE: dir, BOSS_CLI_UPDATE_CHECK_STATE_PATH: statePath, npm_lifecycle_event: '' },
@@ -43,16 +45,20 @@ function cliFixture(t) {
     assert.doesNotMatch(result.stderr, /版本更新检查失败|离线帮助测试禁止/);
     return result;
   };
+  run.statePath = statePath;
+  return run;
 }
 
-test('help、--help 和 -h 离线输出一致，并说明当前能力与限制', t => {
+test('help、--help 和 -h 离线输出一致，无需预置版本检查缓存并说明当前能力与限制', t => {
   const run = cliFixture(t);
   const help = run(['help']);
   assert.equal(help.status, 0, help.stderr);
+  assert.equal(existsSync(run.statePath), false);
   for (const alias of ['--help', '-h']) {
     const result = run([alias]);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, help.stderr);
+    assert.equal(existsSync(run.statePath), false);
   }
 
   assert.match(help.stderr, /无参数不支持交互模式/);
@@ -118,7 +124,7 @@ test('search 接受排除开关 flag 并拒绝未知 flag 和带值的 --exclude
     assert.doesNotMatch(res.stderr, /用法: search/);
     assert.match(res.stderr, /离线帮助测试禁止|CDP|浏览器|fetch/);
   }
-  const run = cliFixture(t);
+  const run = cliFixture(t, { seedUpdateCache: true });
   for (const args of [
     ['search', '前端', '--unknown-flag'],
     ['search', '前端', '--exclude-viewed=1'],
